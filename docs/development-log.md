@@ -1,0 +1,352 @@
+﻿# 开发日志
+
+更新时间：2026-06-22 21:10:09 +08:00  
+当前分支：`main`  
+当前远端：`origin/main`  
+当前最新提交：`cd2651c 支持统一历史行情查询`
+
+## 项目目标
+
+本项目是个人使用的 A 股量化回测网站，目标是支持真实市场数据本地化、个股/大盘/板块历史数据查询，以及未来对单个个股、板块、大盘、任意股票组合应用策略。所有策略都必须绑定可选择的时间范围，后续要支持从开市以来到当日、任意历史区间、不同数据频率与复权方式。
+
+当前阶段先搭后端、数据底座和未来策略系统的统一输入协议，暂不做前端，也暂不做完整策略系统。
+
+## 开发环境
+
+开发目录：
+
+```text
+E:\quant-backtest-web
+```
+
+Python 环境：
+
+```text
+C:\Users\20111\miniconda3\envs\quant-backtest-web
+Python 3.10.20
+```
+
+常用启动命令：
+
+```powershell
+conda activate C:\Users\20111\miniconda3\envs\quant-backtest-web
+cd E:\quant-backtest-web
+python -m uvicorn app.main:app --reload
+```
+
+常用检查命令：
+
+```powershell
+python -m pytest
+python -m ruff check .
+```
+
+本地配置文件：
+
+```text
+.env
+config/settings.toml
+```
+
+这两个文件只在本机存在，不提交到 Git。仓库只提交 `.env.example` 和 `config/settings.example.toml`。
+
+## 已完成进度
+
+### 1. 仓库同步与环境搭建
+
+已从 GitHub 同步仓库到 `E:\quant-backtest-web`，并创建专用 conda 环境。依赖已安装并通过 `pip check`。
+
+主要依赖包括：FastAPI、Uvicorn、Pydantic、Pandas、NumPy、DuckDB、PyArrow、Tushare、SQLAlchemy、Alembic、APScheduler、Loguru、HTTPX、Click、Pytest、Ruff、Mypy。
+
+### 2. 后端项目骨架
+
+已建立 FastAPI 后端基础结构：
+
+```text
+app/
+  main.py
+  cli.py
+  core/
+    config.py
+    logging.py
+  api/
+    routes/
+      data.py
+```
+
+已实现：
+
+- `.env` + `config/settings.toml` 配置读取。
+- Windows UTF-8 BOM 兼容。
+- Loguru 日志初始化。
+- `GET /health` 健康检查接口。
+- `GET /data/status` 本地数据状态接口。
+
+### 3. 本地数据底座 MVP
+
+已建立数据层结构：
+
+```text
+app/data/
+  providers/
+    tushare_provider.py
+  storage/
+    parquet_store.py
+    duckdb_market_data.py
+  sync/
+    market_data.py
+```
+
+当前数据流：
+
+```text
+Tushare -> Provider -> Sync Function -> Parquet -> DuckDB Query
+```
+
+已支持基础表：
+
+- `trade_cal`：交易日历。
+- `stock_basic`：股票基础信息。
+
+真实同步结果：
+
+```text
+trade_cal: 2557 rows
+stock_basic: 5528 rows
+```
+
+本地数据位置：
+
+```text
+data/stock/trade_cal/exchange=SSE/data.parquet
+data/stock/basic/data.parquet
+```
+
+这些真实数据不提交到 Git。
+
+### 4. 统一历史行情查询
+
+已实现统一历史行情查询模型：
+
+```text
+asset_type + code + start_date + end_date
+```
+
+当前支持的 `asset_type`：
+
+```text
+stock   个股
+index   大盘/指数
+sector  板块/行业指数
+```
+
+已支持命令行：
+
+```powershell
+python -m app.cli data sync-stock-daily 000001.SZ --start-date 20240101 --end-date 20240131
+python -m app.cli data sync-index-daily 000001.SH --start-date 20240101 --end-date 20240131
+python -m app.cli data sync-sector-daily 801010.SI --start-date 20240101 --end-date 20240131
+
+python -m app.cli data history stock 000001.SZ --start-date 20240101 --end-date 20240110
+python -m app.cli data history index 000001.SH --start-date 20240101 --end-date 20240110
+python -m app.cli data history sector 801010.SI --start-date 20240101 --end-date 20240110
+```
+
+已支持 API：
+
+```text
+GET /data/history/{asset_type}/{code}?start_date=YYYYMMDD&end_date=YYYYMMDD
+```
+
+真实验证结果：
+
+```text
+stock 000001.SZ: 2024-01 样本 22 rows，同步成功
+index 000001.SH: 2024-01 样本 22 rows，同步成功
+sector 801010.SI: 代码已接入 sw_daily，但当前 Tushare token 没有 sw_daily 权限
+```
+
+板块行情当前状态：代码层已支持申万行业日线接口 `sw_daily`，但当前 token 缺少该接口权限。命令行会给出简洁错误提示。
+
+## 当前测试状态
+
+截至本日志时间：
+
+```text
+python -m pytest
+11 passed
+
+python -m ruff check .
+All checks passed
+```
+
+测试覆盖：
+
+- 配置读取。
+- 健康检查接口。
+- 数据状态接口。
+- 个股/指数/板块统一历史行情查询。
+- Parquet 写入。
+- DuckDB 查询。
+- 字段白名单校验。
+- Tushare token 未配置时的错误行为。
+
+## Git 提交记录
+
+```text
+cd2651c 支持统一历史行情查询
+724f1f2 补齐本地开发目录占位模板
+5a5b545 搭建后端骨架和数据层 MVP
+06ee3c1 初始化开发环境
+```
+
+## 仓库提交原则
+
+提交到 Git：
+
+- 应用源码。
+- 测试。
+- 文档。
+- `.env.example`。
+- `config/settings.example.toml`。
+- 空目录占位 `.gitkeep`。
+
+不提交到 Git：
+
+- `.env`
+- `config/settings.toml`
+- Tushare token
+- 本地 Parquet 数据
+- DuckDB/SQLite 本地数据库
+- 测试缓存
+- Python `__pycache__`
+
+当前 `.gitignore` 已保证根目录真实数据 `/data/*` 被忽略，但 `data/.gitkeep` 会保留目录结构；源码目录 `app/data/` 不会被误忽略。
+
+## 当前开发流程
+
+每一轮功能开发建议遵循：
+
+1. 先明确数据模型或接口边界。
+2. 先写后端能力，不急着做前端。
+3. 每个功能都要有测试。
+4. 本地真实数据只用于验证，不提交。
+5. 验证通过后提交 Git。
+6. 重要阶段更新开发日志。
+
+标准检查流程：
+
+```powershell
+python -m pytest
+python -m ruff check .
+git status --short --ignored
+```
+
+## 下一步计划
+
+用户提出的新要求：所有策略都需要在特定时间段内应用；从开市到当日，所有数据、所有日期时间段都要能任意选择。
+
+因此下一步不要直接写具体策略，而是先搭建策略输入基础设施。
+
+### 1. 市场范围与时间范围模型
+
+建议新增：
+
+```text
+app/market/
+  scope.py
+```
+
+核心模型：
+
+```text
+AssetRef
+MarketScope
+Frequency
+AdjustMode
+```
+
+第一版建议支持：
+
+```text
+frequency = daily
+adjust = none
+start_date 可选
+end_date 可选
+```
+
+约定：
+
+- `start_date` 不填：使用本地已有最早日期。
+- `end_date` 不填：使用本地已有最新日期。
+- 后续再扩展 `weekly`、`monthly`、`minute`、前复权、后复权。
+
+### 2. 多资产历史数据查询
+
+当前接口是单资产：
+
+```text
+GET /data/history/{asset_type}/{code}
+```
+
+下一步建议新增多资产查询：
+
+```text
+POST /data/history/query
+```
+
+请求示例：
+
+```json
+{
+  "assets": [
+    {"asset_type": "stock", "code": "000001.SZ"},
+    {"asset_type": "index", "code": "000001.SH"}
+  ],
+  "start_date": "20240101",
+  "end_date": "20240131",
+  "frequency": "daily",
+  "adjust": "none"
+}
+```
+
+这会成为未来策略系统的数据入口。
+
+### 3. 策略暂时只放测试/示例
+
+按照当前要求，下一步只搭建策略运行所需的输入结构，不做完整策略系统。
+
+可以先在测试中放一个极简策略示例，例如 `Buy and Hold`。目的不是做收益分析，而是验证：
+
+- 策略必须接收 `MarketScope`。
+- 策略必须绑定时间范围。
+- 策略可以接收单资产、多资产、指数、板块或组合。
+
+## 重要限制与注意事项
+
+1. 当前历史行情只支持日线。
+2. 当前数据未做复权。
+3. 板块行情依赖 Tushare `sw_daily` 权限，当前 token 暂无权限。
+4. 还没有做批量全市场日线同步。
+5. 还没有做复权因子、每日指标、停牌、涨跌停等回测必需数据。
+6. 策略系统尚未开始正式实现。
+7. 前端尚未开始。
+
+## 推荐下一次开发任务
+
+下一次开发从这里开始：
+
+```text
+实现 MarketScope / AssetRef / Frequency / AdjustMode
+实现 POST /data/history/query
+实现 CLI 多资产查询
+增加测试中的最小策略输入示例
+```
+
+目标是让未来任何策略都统一写成：
+
+```text
+run_strategy(strategy, scope)
+```
+
+而不是为个股、大盘、板块、组合分别写不同入口。
