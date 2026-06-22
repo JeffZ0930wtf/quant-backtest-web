@@ -9,12 +9,12 @@ __pycache__/
 
 config/settings.toml
 
-data/
-results/
-logs/
-cache/
-.cache/
-db/
+/data/
+/results/
+/logs/
+/cache/
+/.cache/
+/db/
 *.duckdb
 *.duckdb.wal
 *.duckdb.tmp

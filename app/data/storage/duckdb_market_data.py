@@ -1,0 +1,77 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+from pathlib import Path
+
+import duckdb
+import pandas as pd
+import pyarrow.parquet as pq
+
+from app.data.storage.parquet_store import MarketDataStore
+
+
+def _quote_identifier(name: str) -> str:
+    return '"' + name.replace('"', '""') + '"'
+
+
+@dataclass(frozen=True)
+class DuckDBMarketData:
+    store: MarketDataStore
+
+    def stock_basic(self, *, fields: list[str] | None = None) -> pd.DataFrame:
+        return self._select_from_parquet(self.store.stock_basic_path, fields=fields)
+
+    def trade_calendar(
+        self,
+        *,
+        exchange: str = "SSE",
+        start_date: str | None = None,
+        end_date: str | None = None,
+        fields: list[str] | None = None,
+    ) -> pd.DataFrame:
+        filters: list[tuple[str, str, str]] = []
+        if start_date:
+            filters.append(("cal_date", ">=", start_date))
+        if end_date:
+            filters.append(("cal_date", "<=", end_date))
+
+        return self._select_from_parquet(
+            self.store.trade_calendar_path(exchange),
+            fields=fields,
+            filters=filters,
+        )
+
+    def _select_from_parquet(
+        self,
+        path: Path,
+        *,
+        fields: list[str] | None = None,
+        filters: list[tuple[str, str, str]] | None = None,
+    ) -> pd.DataFrame:
+        if not path.exists():
+            return pd.DataFrame()
+
+        schema = pq.read_schema(path)
+        available_fields = set(schema.names)
+        selected_fields = fields or schema.names
+        unknown_fields = [field for field in selected_fields if field not in available_fields]
+        if unknown_fields:
+            msg = f"Unknown parquet fields: {', '.join(unknown_fields)}"
+            raise ValueError(msg)
+
+        select_clause = ", ".join(_quote_identifier(field) for field in selected_fields)
+        sql = f"SELECT {select_clause} FROM read_parquet(?)"
+        params: list[str] = [path.as_posix()]
+
+        if filters:
+            clauses = []
+            for field, operator, value in filters:
+                if field not in available_fields:
+                    msg = f"Unknown parquet filter field: {field}"
+                    raise ValueError(msg)
+                clauses.append(f"{_quote_identifier(field)} {operator} ?")
+                params.append(value)
+            sql += " WHERE " + " AND ".join(clauses)
+
+        with duckdb.connect(":memory:") as connection:
+            return connection.execute(sql, params).df()
