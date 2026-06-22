@@ -1,0 +1,19 @@
+[app]
+name = "quant-backtest-web"
+env = "development"
+
+[paths]
+data_dir = "D:/CloudDrive/quant-data"
+result_dir = "D:/CloudDrive/quant-results"
+log_dir = "logs"
+duckdb_meta_path = "db/meta.duckdb"
+
+[tushare]
+token = "replace-with-your-token"
+
+[database]
+url = "sqlite:///db/app.sqlite3"
+
+[scheduler]
+enabled = false
+timezone = "Asia/Shanghai"
