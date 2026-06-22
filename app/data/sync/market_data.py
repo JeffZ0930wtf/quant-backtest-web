@@ -1,12 +1,13 @@
-from __future__ import annotations
+﻿from __future__ import annotations
 
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
 import pandas as pd
+from pydantic import BaseModel
 
-from app.data.storage.parquet_store import AssetType, MarketDataStore
+from app.data.storage.parquet_store import MarketDataStore
+from app.market.scope import AssetType
 
 
 class MarketDataProvider(Protocol):
@@ -56,8 +57,7 @@ class MarketDataProvider(Protocol):
         ...
 
 
-@dataclass(frozen=True)
-class SyncResult:
+class SyncResult(BaseModel):
     dataset: str
     rows: int
     path: Path
@@ -99,7 +99,7 @@ def sync_stock_daily(
         start_date=start_date,
         end_date=end_date,
     )
-    return _write_daily_bars(store, data, asset_type="stock", code=ts_code)
+    return _write_daily_bars(store, data, asset_type=AssetType.STOCK, code=ts_code)
 
 
 def sync_index_daily(
@@ -115,7 +115,7 @@ def sync_index_daily(
         start_date=start_date,
         end_date=end_date,
     )
-    return _write_daily_bars(store, data, asset_type="index", code=index_code)
+    return _write_daily_bars(store, data, asset_type=AssetType.INDEX, code=index_code)
 
 
 def sync_sector_daily(
@@ -131,7 +131,7 @@ def sync_sector_daily(
         start_date=start_date,
         end_date=end_date,
     )
-    return _write_daily_bars(store, data, asset_type="sector", code=sector_code)
+    return _write_daily_bars(store, data, asset_type=AssetType.SECTOR, code=sector_code)
 
 
 def _write_daily_bars(
@@ -143,7 +143,7 @@ def _write_daily_bars(
 ) -> SyncResult:
     data = _normalize_daily_bars(data)
     path = store.write_daily_bars(data, asset_type=asset_type, code=code)
-    return SyncResult(dataset=f"{asset_type}.daily.{code}", rows=len(data), path=path)
+    return SyncResult(dataset=f"{asset_type.value}.daily.{code}", rows=len(data), path=path)
 
 
 def _normalize_daily_bars(data: pd.DataFrame) -> pd.DataFrame:

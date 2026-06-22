@@ -105,6 +105,34 @@ def test_history_query_endpoint_returns_multiple_assets(tmp_path) -> None:
     }
 
 
+def test_availability_endpoint_reports_local_coverage(tmp_path) -> None:
+    store = MarketDataStore(tmp_path)
+    store.write_daily_bars(_bars("000001.SZ"), asset_type="stock", code="000001.SZ")
+
+    test_app = create_app(Settings(paths=PathSettings(data_dir=tmp_path)))
+    response = TestClient(test_app).post(
+        "/data/availability",
+        json={
+            "assets": [{"asset_type": "stock", "code": "000001.SZ"}],
+            "start_date": "20260101",
+            "end_date": "20260131",
+            "frequency": "daily",
+            "adjust": "none",
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.json()["stock:000001.SZ"] == {
+        "asset": {"asset_type": "stock", "code": "000001.SZ"},
+        "exists": True,
+        "rows": 2,
+        "start_date": "20260102",
+        "end_date": "20260105",
+        "requested_start_date": "20260101",
+        "requested_end_date": "20260131",
+        "covers_requested_range": False,
+    }
+
 def _bars(code: str) -> pd.DataFrame:
     return pd.DataFrame(
         [
@@ -112,3 +140,4 @@ def _bars(code: str) -> pd.DataFrame:
             {"ts_code": code, "trade_date": "20260105", "close": 10.2},
         ]
     )
+

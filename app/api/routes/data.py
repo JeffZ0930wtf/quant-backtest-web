@@ -3,8 +3,11 @@
 from fastapi import APIRouter, Request
 
 from app.core.config import Settings
+from app.data.availability import DataAvailabilityService
+from app.data.providers.tushare_provider import TushareProvider
 from app.data.storage.duckdb_market_data import DuckDBMarketData
 from app.data.storage.parquet_store import MarketDataStore
+from app.data.sync.scope_sync import ScopeSyncService
 from app.market.history import MarketHistoryService
 from app.market.scope import AssetType, MarketScope
 
@@ -51,3 +54,24 @@ def history_query(request: Request, scope: MarketScope) -> dict[str, list[dict[s
 
     result = service.query(scope)
     return {asset_key: data.to_dict("records") for asset_key, data in result.items()}
+
+
+@router.post("/availability")
+def availability(request: Request, scope: MarketScope) -> dict[str, dict[str, object]]:
+    settings: Settings = request.app.state.settings
+    store = MarketDataStore(settings.paths.data_dir)
+    service = DataAvailabilityService(DuckDBMarketData(store))
+
+    result = service.check(scope)
+    return {asset_key: item.model_dump(mode="json") for asset_key, item in result.items()}
+
+
+@router.post("/ensure-scope")
+def ensure_scope(request: Request, scope: MarketScope) -> dict[str, dict[str, object]]:
+    settings: Settings = request.app.state.settings
+    store = MarketDataStore(settings.paths.data_dir)
+    provider = TushareProvider(settings.tushare.token)
+    service = ScopeSyncService(provider=provider, store=store)
+
+    result = service.ensure(scope)
+    return {asset_key: item.model_dump(mode="json") for asset_key, item in result.items()}

@@ -6,6 +6,7 @@ from collections.abc import Callable
 import click
 
 from app.core.config import get_settings
+from app.data.availability import DataAvailabilityService
 from app.data.providers.tushare_provider import TushareProvider
 from app.data.storage.duckdb_market_data import DuckDBMarketData
 from app.data.storage.parquet_store import MarketDataStore
@@ -17,6 +18,7 @@ from app.data.sync.market_data import (
     sync_stock_daily,
     sync_trade_calendar,
 )
+from app.data.sync.scope_sync import ScopeSyncService
 from app.market.history import MarketHistoryService
 from app.market.scope import AdjustMode, AssetRef, AssetType, Frequency, MarketScope
 
@@ -35,25 +37,18 @@ def data() -> None:
 def data_status() -> None:
     settings = get_settings()
     store = MarketDataStore(settings.paths.data_dir)
-    click.echo(
-        json.dumps(
-            {
-                "data_dir": settings.paths.data_dir.as_posix(),
-                "stock_basic": store.has_stock_basic(),
-                "trade_calendar_sse": store.has_trade_calendar("SSE"),
-            },
-            ensure_ascii=False,
-            indent=2,
-        )
+    _echo_records(
+        {
+            "data_dir": settings.paths.data_dir.as_posix(),
+            "stock_basic": store.has_stock_basic(),
+            "trade_calendar_sse": store.has_trade_calendar("SSE"),
+        }
     )
 
 
 @data.command("sync-stock-basic")
 def sync_stock_basic_command() -> None:
-    settings = get_settings()
-    provider = TushareProvider(settings.tushare.token)
-    store = MarketDataStore(settings.paths.data_dir)
-
+    provider, store = _provider_and_store()
     _run_sync(lambda: sync_stock_basic(provider, store))
 
 
@@ -66,10 +61,7 @@ def sync_trade_calendar_command(
     start_date: str | None,
     end_date: str | None,
 ) -> None:
-    settings = get_settings()
-    provider = TushareProvider(settings.tushare.token)
-    store = MarketDataStore(settings.paths.data_dir)
-
+    provider, store = _provider_and_store()
     _run_sync(
         lambda: sync_trade_calendar(
             provider,
@@ -90,10 +82,7 @@ def sync_stock_daily_command(
     start_date: str | None,
     end_date: str | None,
 ) -> None:
-    settings = get_settings()
-    provider = TushareProvider(settings.tushare.token)
-    store = MarketDataStore(settings.paths.data_dir)
-
+    provider, store = _provider_and_store()
     _run_sync(
         lambda: sync_stock_daily(
             provider,
@@ -114,10 +103,7 @@ def sync_index_daily_command(
     start_date: str | None,
     end_date: str | None,
 ) -> None:
-    settings = get_settings()
-    provider = TushareProvider(settings.tushare.token)
-    store = MarketDataStore(settings.paths.data_dir)
-
+    provider, store = _provider_and_store()
     _run_sync(
         lambda: sync_index_daily(
             provider,
@@ -138,10 +124,7 @@ def sync_sector_daily_command(
     start_date: str | None,
     end_date: str | None,
 ) -> None:
-    settings = get_settings()
-    provider = TushareProvider(settings.tushare.token)
-    store = MarketDataStore(settings.paths.data_dir)
-
+    provider, store = _provider_and_store()
     _run_sync(
         lambda: sync_sector_daily(
             provider,
@@ -152,6 +135,30 @@ def sync_sector_daily_command(
         )
     )
 
+
+def _scope_options(func):
+    func = click.option(
+        "--adjust",
+        type=click.Choice([item.value for item in AdjustMode]),
+        default=AdjustMode.NONE.value,
+        show_default=True,
+    )(func)
+    func = click.option(
+        "--frequency",
+        type=click.Choice([item.value for item in Frequency]),
+        default=Frequency.DAILY.value,
+        show_default=True,
+    )(func)
+    func = click.option("--end-date", default=None, help="End date in YYYYMMDD format.")(func)
+    func = click.option("--start-date", default=None, help="Start date in YYYYMMDD format.")(func)
+    func = click.option(
+        "--asset",
+        "assets",
+        multiple=True,
+        required=True,
+        help="Asset in '<asset_type>:<code>' format, for example stock:000001.SZ.",
+    )(func)
+    return func
 
 @data.command("history")
 @click.argument("asset_type", type=click.Choice([item.value for item in AssetType]))
@@ -166,8 +173,7 @@ def history_command(
     end_date: str | None,
     limit: int,
 ) -> None:
-    settings = get_settings()
-    store = MarketDataStore(settings.paths.data_dir)
+    store = _store()
     data_frame = DuckDBMarketData(store).history(
         asset_type=AssetType(asset_type),
         code=code,
@@ -179,27 +185,7 @@ def history_command(
 
 
 @data.command("history-query")
-@click.option(
-    "--asset",
-    "assets",
-    multiple=True,
-    required=True,
-    help="Asset in '<asset_type>:<code>' format, for example stock:000001.SZ.",
-)
-@click.option("--start-date", default=None, help="Start date in YYYYMMDD format.")
-@click.option("--end-date", default=None, help="End date in YYYYMMDD format.")
-@click.option(
-    "--frequency",
-    type=click.Choice([item.value for item in Frequency]),
-    default=Frequency.DAILY.value,
-    show_default=True,
-)
-@click.option(
-    "--adjust",
-    type=click.Choice([item.value for item in AdjustMode]),
-    default=AdjustMode.NONE.value,
-    show_default=True,
-)
+@_scope_options
 @click.option("--limit", default=10, show_default=True)
 def history_query_command(
     assets: tuple[str, ...],
@@ -216,9 +202,7 @@ def history_query_command(
         frequency=frequency,
         adjust=adjust,
     )
-    settings = get_settings()
-    store = MarketDataStore(settings.paths.data_dir)
-    result = MarketHistoryService(DuckDBMarketData(store)).query(scope)
+    result = MarketHistoryService(DuckDBMarketData(_store())).query(scope)
 
     _echo_records(
         {
@@ -226,6 +210,47 @@ def history_query_command(
             for asset_key, data_frame in result.items()
         }
     )
+
+
+@data.command("availability")
+@_scope_options
+def availability_command(
+    assets: tuple[str, ...],
+    start_date: str | None,
+    end_date: str | None,
+    frequency: str,
+    adjust: str,
+) -> None:
+    scope = _build_scope(
+        assets=assets,
+        start_date=start_date,
+        end_date=end_date,
+        frequency=frequency,
+        adjust=adjust,
+    )
+    result = DataAvailabilityService(DuckDBMarketData(_store())).check(scope)
+    _echo_records({asset_key: item.model_dump(mode="json") for asset_key, item in result.items()})
+
+
+@data.command("ensure-scope")
+@_scope_options
+def ensure_scope_command(
+    assets: tuple[str, ...],
+    start_date: str | None,
+    end_date: str | None,
+    frequency: str,
+    adjust: str,
+) -> None:
+    scope = _build_scope(
+        assets=assets,
+        start_date=start_date,
+        end_date=end_date,
+        frequency=frequency,
+        adjust=adjust,
+    )
+    provider, store = _provider_and_store()
+    result = ScopeSyncService(provider=provider, store=store).ensure(scope)
+    _echo_records({asset_key: item.model_dump(mode="json") for asset_key, item in result.items()})
 
 
 def _build_scope(
@@ -249,6 +274,15 @@ def _build_scope(
         raise click.ClickException(str(exc)) from exc
 
 
+def _provider_and_store() -> tuple[TushareProvider, MarketDataStore]:
+    settings = get_settings()
+    return TushareProvider(settings.tushare.token), MarketDataStore(settings.paths.data_dir)
+
+
+def _store() -> MarketDataStore:
+    return MarketDataStore(get_settings().paths.data_dir)
+
+
 def _echo_records(records: object) -> None:
     click.echo(json.dumps(records, ensure_ascii=False, indent=2, default=str))
 
@@ -268,3 +302,4 @@ def _run_sync(sync_call: Callable[[], SyncResult]) -> None:
 
 if __name__ == "__main__":
     cli()
+
