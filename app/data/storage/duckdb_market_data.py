@@ -1,4 +1,4 @@
-from __future__ import annotations
+﻿from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
@@ -7,7 +7,8 @@ import duckdb
 import pandas as pd
 import pyarrow.parquet as pq
 
-from app.data.storage.parquet_store import AssetType, MarketDataStore
+from app.data.storage.parquet_store import MarketDataStore
+from app.market.scope import AssetType
 
 
 def _quote_identifier(name: str) -> str:
@@ -45,7 +46,7 @@ class DuckDBMarketData:
     def history(
         self,
         *,
-        asset_type: AssetType,
+        asset_type: AssetType | str,
         code: str,
         start_date: str | None = None,
         end_date: str | None = None,

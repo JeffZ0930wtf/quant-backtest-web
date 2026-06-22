@@ -1,4 +1,4 @@
-import pandas as pd
+﻿import pandas as pd
 from fastapi.testclient import TestClient
 
 from app.core.config import PathSettings, Settings
@@ -72,3 +72,43 @@ def test_history_endpoint_returns_local_bars(tmp_path) -> None:
             "amount": 10500.0,
         }
     ]
+
+
+def test_history_query_endpoint_returns_multiple_assets(tmp_path) -> None:
+    store = MarketDataStore(tmp_path)
+    store.write_daily_bars(_bars("000001.SZ"), asset_type="stock", code="000001.SZ")
+    store.write_daily_bars(_bars("000001.SH"), asset_type="index", code="000001.SH")
+
+    test_app = create_app(Settings(paths=PathSettings(data_dir=tmp_path)))
+    response = TestClient(test_app).post(
+        "/data/history/query",
+        json={
+            "assets": [
+                {"asset_type": "stock", "code": "000001.SZ"},
+                {"asset_type": "index", "code": "000001.SH"},
+            ],
+            "start_date": "20260103",
+            "end_date": "20260131",
+            "frequency": "daily",
+            "adjust": "none",
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "stock:000001.SZ": [
+            {"ts_code": "000001.SZ", "trade_date": "20260105", "close": 10.2}
+        ],
+        "index:000001.SH": [
+            {"ts_code": "000001.SH", "trade_date": "20260105", "close": 10.2}
+        ],
+    }
+
+
+def _bars(code: str) -> pd.DataFrame:
+    return pd.DataFrame(
+        [
+            {"ts_code": code, "trade_date": "20260102", "close": 10.5},
+            {"ts_code": code, "trade_date": "20260105", "close": 10.2},
+        ]
+    )

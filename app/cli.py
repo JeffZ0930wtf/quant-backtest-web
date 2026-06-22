@@ -1,4 +1,4 @@
-from __future__ import annotations
+﻿from __future__ import annotations
 
 import json
 from collections.abc import Callable
@@ -8,16 +8,17 @@ import click
 from app.core.config import get_settings
 from app.data.providers.tushare_provider import TushareProvider
 from app.data.storage.duckdb_market_data import DuckDBMarketData
-from app.data.storage.parquet_store import AssetType
 from app.data.storage.parquet_store import MarketDataStore
 from app.data.sync.market_data import (
+    SyncResult,
     sync_index_daily,
     sync_sector_daily,
     sync_stock_basic,
     sync_stock_daily,
     sync_trade_calendar,
 )
-from app.data.sync.market_data import SyncResult
+from app.market.history import MarketHistoryService
+from app.market.scope import AdjustMode, AssetRef, AssetType, Frequency, MarketScope
 
 
 @click.group()
@@ -153,13 +154,13 @@ def sync_sector_daily_command(
 
 
 @data.command("history")
-@click.argument("asset_type", type=click.Choice(["stock", "index", "sector"]))
+@click.argument("asset_type", type=click.Choice([item.value for item in AssetType]))
 @click.argument("code")
 @click.option("--start-date", default=None, help="Start date in YYYYMMDD format.")
 @click.option("--end-date", default=None, help="End date in YYYYMMDD format.")
 @click.option("--limit", default=10, show_default=True)
 def history_command(
-    asset_type: AssetType,
+    asset_type: str,
     code: str,
     start_date: str | None,
     end_date: str | None,
@@ -168,20 +169,88 @@ def history_command(
     settings = get_settings()
     store = MarketDataStore(settings.paths.data_dir)
     data_frame = DuckDBMarketData(store).history(
-        asset_type=asset_type,
+        asset_type=AssetType(asset_type),
         code=code,
         start_date=start_date,
         end_date=end_date,
     )
 
-    click.echo(
-        json.dumps(
-            data_frame.head(limit).to_dict("records"),
-            ensure_ascii=False,
-            indent=2,
-            default=str,
-        )
+    _echo_records(data_frame.head(limit).to_dict("records"))
+
+
+@data.command("history-query")
+@click.option(
+    "--asset",
+    "assets",
+    multiple=True,
+    required=True,
+    help="Asset in '<asset_type>:<code>' format, for example stock:000001.SZ.",
+)
+@click.option("--start-date", default=None, help="Start date in YYYYMMDD format.")
+@click.option("--end-date", default=None, help="End date in YYYYMMDD format.")
+@click.option(
+    "--frequency",
+    type=click.Choice([item.value for item in Frequency]),
+    default=Frequency.DAILY.value,
+    show_default=True,
+)
+@click.option(
+    "--adjust",
+    type=click.Choice([item.value for item in AdjustMode]),
+    default=AdjustMode.NONE.value,
+    show_default=True,
+)
+@click.option("--limit", default=10, show_default=True)
+def history_query_command(
+    assets: tuple[str, ...],
+    start_date: str | None,
+    end_date: str | None,
+    frequency: str,
+    adjust: str,
+    limit: int,
+) -> None:
+    scope = _build_scope(
+        assets=assets,
+        start_date=start_date,
+        end_date=end_date,
+        frequency=frequency,
+        adjust=adjust,
     )
+    settings = get_settings()
+    store = MarketDataStore(settings.paths.data_dir)
+    result = MarketHistoryService(DuckDBMarketData(store)).query(scope)
+
+    _echo_records(
+        {
+            asset_key: data_frame.head(limit).to_dict("records")
+            for asset_key, data_frame in result.items()
+        }
+    )
+
+
+def _build_scope(
+    *,
+    assets: tuple[str, ...],
+    start_date: str | None,
+    end_date: str | None,
+    frequency: str,
+    adjust: str,
+) -> MarketScope:
+    try:
+        asset_refs = [AssetRef.parse(asset) for asset in assets]
+        return MarketScope(
+            assets=asset_refs,
+            start_date=start_date,
+            end_date=end_date,
+            frequency=Frequency(frequency),
+            adjust=AdjustMode(adjust),
+        )
+    except ValueError as exc:
+        raise click.ClickException(str(exc)) from exc
+
+
+def _echo_records(records: object) -> None:
+    click.echo(json.dumps(records, ensure_ascii=False, indent=2, default=str))
 
 
 def _echo_sync_result(result: SyncResult) -> None:
