@@ -6,7 +6,13 @@ import pytest
 from app.data.providers.tushare_provider import TushareProvider
 from app.data.storage.duckdb_market_data import DuckDBMarketData
 from app.data.storage.parquet_store import MarketDataStore
-from app.data.sync.market_data import sync_stock_basic, sync_trade_calendar
+from app.data.sync.market_data import (
+    sync_index_daily,
+    sync_sector_daily,
+    sync_stock_basic,
+    sync_stock_daily,
+    sync_trade_calendar,
+)
 
 
 class FakeProvider:
@@ -64,6 +70,66 @@ class FakeProvider:
             ]
         )
 
+    def fetch_stock_daily(
+        self,
+        *,
+        ts_code: str,
+        start_date: str | None = None,
+        end_date: str | None = None,
+    ) -> pd.DataFrame:
+        return _daily_frame(ts_code)
+
+    def fetch_index_daily(
+        self,
+        *,
+        index_code: str,
+        start_date: str | None = None,
+        end_date: str | None = None,
+    ) -> pd.DataFrame:
+        return _daily_frame(index_code)
+
+    def fetch_sector_daily(
+        self,
+        *,
+        sector_code: str,
+        start_date: str | None = None,
+        end_date: str | None = None,
+    ) -> pd.DataFrame:
+        return _daily_frame(sector_code)
+
+
+def _daily_frame(code: str) -> pd.DataFrame:
+    return pd.DataFrame(
+        [
+            {
+                "ts_code": code,
+                "trade_date": "20260102",
+                "open": 10.0,
+                "high": 11.0,
+                "low": 9.8,
+                "close": 10.5,
+                "pre_close": 9.9,
+                "change": 0.6,
+                "pct_chg": 6.06,
+                "vol": 1000.0,
+                "amount": 10500.0,
+            },
+            {
+                "ts_code": code,
+                "trade_date": "20260105",
+                "open": 10.5,
+                "high": 10.8,
+                "low": 10.1,
+                "close": 10.2,
+                "pre_close": 10.5,
+                "change": -0.3,
+                "pct_chg": -2.86,
+                "vol": 900.0,
+                "amount": 9180.0,
+            },
+        ]
+    )
+
 
 def test_sync_stock_basic_writes_parquet_and_queries_with_duckdb(tmp_path) -> None:
     store = MarketDataStore(tmp_path)
@@ -113,6 +179,47 @@ def test_duckdb_market_data_rejects_unknown_fields(tmp_path) -> None:
 
     with pytest.raises(ValueError, match="Unknown parquet fields"):
         DuckDBMarketData(store).stock_basic(fields=["missing"])
+
+
+@pytest.mark.parametrize(
+    ("sync_func", "asset_type", "code", "kwargs"),
+    [
+        (sync_stock_daily, "stock", "000001.SZ", {"ts_code": "000001.SZ"}),
+        (sync_index_daily, "index", "000001.SH", {"index_code": "000001.SH"}),
+        (sync_sector_daily, "sector", "801010.SI", {"sector_code": "801010.SI"}),
+    ],
+)
+def test_sync_daily_history_for_supported_asset_types(
+    tmp_path,
+    sync_func,
+    asset_type,
+    code,
+    kwargs,
+) -> None:
+    store = MarketDataStore(tmp_path)
+    result = sync_func(
+        FakeProvider(),
+        store,
+        start_date="20260101",
+        end_date="20260131",
+        **kwargs,
+    )
+
+    assert result.dataset == f"{asset_type}.daily.{code}"
+    assert result.rows == 2
+    assert store.has_daily_bars(asset_type, code)
+
+    data = DuckDBMarketData(store).history(
+        asset_type=asset_type,
+        code=code,
+        start_date="20260103",
+        end_date="20260131",
+        fields=["ts_code", "trade_date", "close"],
+    )
+
+    assert data.to_dict("records") == [
+        {"ts_code": code, "trade_date": "20260105", "close": 10.2}
+    ]
 
 
 def test_tushare_provider_requires_configured_token() -> None:

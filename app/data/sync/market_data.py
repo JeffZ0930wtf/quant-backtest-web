@@ -6,7 +6,7 @@ from typing import Protocol
 
 import pandas as pd
 
-from app.data.storage.parquet_store import MarketDataStore
+from app.data.storage.parquet_store import AssetType, MarketDataStore
 
 
 class MarketDataProvider(Protocol):
@@ -25,6 +25,33 @@ class MarketDataProvider(Protocol):
         exchange: str = "",
         list_status: str = "L",
         fields: str = ...,
+    ) -> pd.DataFrame:
+        ...
+
+    def fetch_stock_daily(
+        self,
+        *,
+        ts_code: str,
+        start_date: str | None = None,
+        end_date: str | None = None,
+    ) -> pd.DataFrame:
+        ...
+
+    def fetch_index_daily(
+        self,
+        *,
+        index_code: str,
+        start_date: str | None = None,
+        end_date: str | None = None,
+    ) -> pd.DataFrame:
+        ...
+
+    def fetch_sector_daily(
+        self,
+        *,
+        sector_code: str,
+        start_date: str | None = None,
+        end_date: str | None = None,
     ) -> pd.DataFrame:
         ...
 
@@ -57,3 +84,70 @@ def sync_stock_basic(provider: MarketDataProvider, store: MarketDataStore) -> Sy
     data = provider.fetch_stock_basic()
     path = store.write_stock_basic(data)
     return SyncResult(dataset="stock.basic", rows=len(data), path=path)
+
+
+def sync_stock_daily(
+    provider: MarketDataProvider,
+    store: MarketDataStore,
+    *,
+    ts_code: str,
+    start_date: str | None = None,
+    end_date: str | None = None,
+) -> SyncResult:
+    data = provider.fetch_stock_daily(
+        ts_code=ts_code,
+        start_date=start_date,
+        end_date=end_date,
+    )
+    return _write_daily_bars(store, data, asset_type="stock", code=ts_code)
+
+
+def sync_index_daily(
+    provider: MarketDataProvider,
+    store: MarketDataStore,
+    *,
+    index_code: str,
+    start_date: str | None = None,
+    end_date: str | None = None,
+) -> SyncResult:
+    data = provider.fetch_index_daily(
+        index_code=index_code,
+        start_date=start_date,
+        end_date=end_date,
+    )
+    return _write_daily_bars(store, data, asset_type="index", code=index_code)
+
+
+def sync_sector_daily(
+    provider: MarketDataProvider,
+    store: MarketDataStore,
+    *,
+    sector_code: str,
+    start_date: str | None = None,
+    end_date: str | None = None,
+) -> SyncResult:
+    data = provider.fetch_sector_daily(
+        sector_code=sector_code,
+        start_date=start_date,
+        end_date=end_date,
+    )
+    return _write_daily_bars(store, data, asset_type="sector", code=sector_code)
+
+
+def _write_daily_bars(
+    store: MarketDataStore,
+    data: pd.DataFrame,
+    *,
+    asset_type: AssetType,
+    code: str,
+) -> SyncResult:
+    data = _normalize_daily_bars(data)
+    path = store.write_daily_bars(data, asset_type=asset_type, code=code)
+    return SyncResult(dataset=f"{asset_type}.daily.{code}", rows=len(data), path=path)
+
+
+def _normalize_daily_bars(data: pd.DataFrame) -> pd.DataFrame:
+    normalized = data.copy()
+    if "pct_change" in normalized.columns and "pct_chg" not in normalized.columns:
+        normalized = normalized.rename(columns={"pct_change": "pct_chg"})
+    return normalized

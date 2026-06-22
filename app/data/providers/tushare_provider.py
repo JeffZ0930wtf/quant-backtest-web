@@ -18,6 +18,37 @@ DEFAULT_STOCK_BASIC_FIELDS = ",".join(
     ]
 )
 
+DEFAULT_DAILY_FIELDS = ",".join(
+    [
+        "ts_code",
+        "trade_date",
+        "open",
+        "high",
+        "low",
+        "close",
+        "pre_close",
+        "change",
+        "pct_chg",
+        "vol",
+        "amount",
+    ]
+)
+
+DEFAULT_SECTOR_DAILY_FIELDS = ",".join(
+    [
+        "ts_code",
+        "trade_date",
+        "open",
+        "high",
+        "low",
+        "close",
+        "change",
+        "pct_change",
+        "vol",
+        "amount",
+    ]
+)
+
 
 @dataclass
 class TushareProvider:
@@ -65,5 +96,50 @@ class TushareProvider:
         return self._client().stock_basic(
             exchange=exchange,
             list_status=list_status,
+            fields=fields,
+        )
+
+    def fetch_stock_daily(
+        self,
+        *,
+        ts_code: str,
+        start_date: str | None = None,
+        end_date: str | None = None,
+        fields: str = DEFAULT_DAILY_FIELDS,
+    ) -> pd.DataFrame:
+        return self._client().daily(
+            ts_code=ts_code,
+            start_date=start_date,
+            end_date=end_date,
+            fields=fields,
+        )
+
+    def fetch_index_daily(
+        self,
+        *,
+        index_code: str,
+        start_date: str | None = None,
+        end_date: str | None = None,
+        fields: str = DEFAULT_DAILY_FIELDS,
+    ) -> pd.DataFrame:
+        return self._client().index_daily(
+            ts_code=index_code,
+            start_date=start_date,
+            end_date=end_date,
+            fields=fields,
+        )
+
+    def fetch_sector_daily(
+        self,
+        *,
+        sector_code: str,
+        start_date: str | None = None,
+        end_date: str | None = None,
+        fields: str = DEFAULT_SECTOR_DAILY_FIELDS,
+    ) -> pd.DataFrame:
+        return self._client().sw_daily(
+            ts_code=sector_code,
+            start_date=start_date,
+            end_date=end_date,
             fields=fields,
         )

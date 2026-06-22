@@ -30,3 +30,45 @@ def test_data_status_reports_local_dataset_presence(tmp_path) -> None:
         "stock_basic": True,
         "trade_calendar_sse": False,
     }
+
+
+def test_history_endpoint_returns_local_bars(tmp_path) -> None:
+    store = MarketDataStore(tmp_path)
+    store.write_daily_bars(
+        pd.DataFrame(
+            [
+                {
+                    "ts_code": "000001.SZ",
+                    "trade_date": "20260102",
+                    "open": 10.0,
+                    "high": 11.0,
+                    "low": 9.8,
+                    "close": 10.5,
+                    "vol": 1000.0,
+                    "amount": 10500.0,
+                }
+            ]
+        ),
+        asset_type="stock",
+        code="000001.SZ",
+    )
+
+    test_app = create_app(Settings(paths=PathSettings(data_dir=tmp_path)))
+    response = TestClient(test_app).get(
+        "/data/history/stock/000001.SZ",
+        params={"start_date": "20260101", "end_date": "20260131"},
+    )
+
+    assert response.status_code == 200
+    assert response.json() == [
+        {
+            "ts_code": "000001.SZ",
+            "trade_date": "20260102",
+            "open": 10.0,
+            "high": 11.0,
+            "low": 9.8,
+            "close": 10.5,
+            "vol": 1000.0,
+            "amount": 10500.0,
+        }
+    ]

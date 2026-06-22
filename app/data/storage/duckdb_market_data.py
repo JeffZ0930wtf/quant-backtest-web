@@ -7,7 +7,7 @@ import duckdb
 import pandas as pd
 import pyarrow.parquet as pq
 
-from app.data.storage.parquet_store import MarketDataStore
+from app.data.storage.parquet_store import AssetType, MarketDataStore
 
 
 def _quote_identifier(name: str) -> str:
@@ -39,6 +39,29 @@ class DuckDBMarketData:
             self.store.trade_calendar_path(exchange),
             fields=fields,
             filters=filters,
+            order_by="cal_date",
+        )
+
+    def history(
+        self,
+        *,
+        asset_type: AssetType,
+        code: str,
+        start_date: str | None = None,
+        end_date: str | None = None,
+        fields: list[str] | None = None,
+    ) -> pd.DataFrame:
+        filters: list[tuple[str, str, str]] = []
+        if start_date:
+            filters.append(("trade_date", ">=", start_date))
+        if end_date:
+            filters.append(("trade_date", "<=", end_date))
+
+        return self._select_from_parquet(
+            self.store.daily_bars_path(asset_type, code),
+            fields=fields,
+            filters=filters,
+            order_by="trade_date",
         )
 
     def _select_from_parquet(
@@ -47,6 +70,7 @@ class DuckDBMarketData:
         *,
         fields: list[str] | None = None,
         filters: list[tuple[str, str, str]] | None = None,
+        order_by: str | None = None,
     ) -> pd.DataFrame:
         if not path.exists():
             return pd.DataFrame()
@@ -72,6 +96,12 @@ class DuckDBMarketData:
                 clauses.append(f"{_quote_identifier(field)} {operator} ?")
                 params.append(value)
             sql += " WHERE " + " AND ".join(clauses)
+
+        if order_by:
+            if order_by not in available_fields:
+                msg = f"Unknown parquet order field: {order_by}"
+                raise ValueError(msg)
+            sql += f" ORDER BY {_quote_identifier(order_by)}"
 
         with duckdb.connect(":memory:") as connection:
             return connection.execute(sql, params).df()
