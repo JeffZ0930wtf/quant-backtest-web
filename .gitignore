@@ -9,12 +9,18 @@ __pycache__/
 
 config/settings.toml
 
-/data/
-/results/
-/logs/
-/cache/
-/.cache/
-/db/
+/data/*
+!/data/.gitkeep
+/results/*
+!/results/.gitkeep
+/logs/*
+!/logs/.gitkeep
+/cache/*
+!/cache/.gitkeep
+/.cache/*
+!/.cache/.gitkeep
+/db/*
+!/db/.gitkeep
 *.duckdb
 *.duckdb.wal
 *.duckdb.tmp

@@ -3,8 +3,8 @@ name = "quant-backtest-web"
 env = "development"
 
 [paths]
-data_dir = "D:/CloudDrive/quant-data"
-result_dir = "D:/CloudDrive/quant-results"
+data_dir = "data"
+result_dir = "results"
 log_dir = "logs"
 duckdb_meta_path = "db/meta.duckdb"
 
