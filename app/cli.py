@@ -21,11 +21,18 @@ from app.data.sync.market_data import (
 from app.data.sync.scope_sync import ScopeSyncService
 from app.market.history import MarketHistoryService
 from app.market.scope import AdjustMode, AssetRef, AssetType, Frequency, MarketScope
+from app.strategy.registry import get_strategy
+from app.strategy.runner import run_strategy
 
 
 @click.group()
 def cli() -> None:
     """Quant backtest development commands."""
+
+
+@cli.group()
+def strategy() -> None:
+    """Run local strategies."""
 
 
 @cli.group()
@@ -159,6 +166,42 @@ def _scope_options(func):
         help="Asset in '<asset_type>:<code>' format, for example stock:000001.SZ.",
     )(func)
     return func
+
+
+@strategy.command("run")
+@click.argument("strategy_name")
+@_scope_options
+def strategy_run_command(
+    strategy_name: str,
+    assets: tuple[str, ...],
+    start_date: str | None,
+    end_date: str | None,
+    frequency: str,
+    adjust: str,
+) -> None:
+    scope = _build_scope(
+        assets=assets,
+        start_date=start_date,
+        end_date=end_date,
+        frequency=frequency,
+        adjust=adjust,
+    )
+    try:
+        result = run_strategy(
+            get_strategy(strategy_name),
+            scope,
+            MarketHistoryService(DuckDBMarketData(_store())),
+        )
+    except ValueError as exc:
+        raise click.ClickException(str(exc)) from exc
+
+    _echo_records(
+        {
+            "strategy_name": result.strategy_name,
+            "scope": result.scope.model_dump(mode="json"),
+            "payload": result.payload,
+        }
+    )
 
 @data.command("history")
 @click.argument("asset_type", type=click.Choice([item.value for item in AssetType]))

@@ -1,5 +1,83 @@
 ﻿# 开发日志
 
+## 2026-06-23 策略 CLI/API 入口与示例策略
+
+当前电脑：电脑A  
+当前开发目录：
+
+```text
+D:\Desktop\quant-backtest-web
+```
+
+本轮目标：
+
+- 在策略运行壳之上，提供外部可调用的最小入口。
+- 第一版只支持 `buy-and-hold` 示例策略，用于验证数据流，不做真实收益计算。
+
+新增模块：
+
+```text
+app/strategy/examples.py
+app/strategy/registry.py
+app/api/routes/strategy.py
+tests/test_strategy_entrypoints.py
+```
+
+新增能力：
+
+- 新增 `BuyAndHoldStrategy` 示例策略。
+- 新增 `get_strategy(name)` 策略名称分发。
+- 新增 CLI：
+
+```powershell
+python -m app.cli strategy run buy-and-hold --asset stock:000001.SZ --start-date 20260101 --end-date 20260131
+```
+
+- 新增 API：
+
+```text
+POST /strategy/run
+```
+
+请求结构：
+
+```json
+{
+  "strategy_name": "buy-and-hold",
+  "scope": {
+    "assets": [{"asset_type": "stock", "code": "000001.SZ"}],
+    "start_date": "20260101",
+    "end_date": "20260131",
+    "frequency": "daily",
+    "adjust": "none"
+  }
+}
+```
+
+当前返回：
+
+- `strategy_name`
+- `scope`
+- `payload.asset_count`
+- `payload.first_close`
+- `payload.last_close`
+
+测试覆盖：
+
+- CLI 可以运行 `buy-and-hold` 并返回 JSON。
+- API 可以运行 `buy-and-hold` 并返回 JSON。
+- CLI 测试会清理 `get_settings()` 缓存，避免测试进程复用默认 app 初始化时的本地配置。
+
+验证结果：
+
+```text
+python -m pytest
+33 passed, 1 warning
+
+python -m ruff check .
+All checks passed!
+```
+
 ## 2026-06-23 策略运行壳 MVP
 
 当前电脑：电脑A  
