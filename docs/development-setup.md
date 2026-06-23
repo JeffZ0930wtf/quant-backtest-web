@@ -1,59 +1,127 @@
-# Development Setup
+# 开发环境说明
 
-## Python
+## 当前开发目录
 
-This project uses Python 3.10 on this machine:
-
-```text
-C:\Users\赵一洲\AppData\Local\Programs\Python\Python310
-```
-
-Because the Windows username contains non-ASCII characters, the normal `venv`
-launcher may write an invalid interpreter path. This machine uses an ASCII
-junction as a stable launcher path:
+电脑A 后续统一使用：
 
 ```text
-D:\Desktop\backtrade\python310-link -> C:\Users\赵一洲\AppData\Local\Programs\Python\Python310
+D:\Desktop\quant-backtest-web
 ```
 
-Create the virtual environment:
+电脑B 当前日志记录的目录为：
 
-```powershell
-& 'D:\Desktop\backtrade\python310-link\python.exe' -m virtualenv .venv
+```text
+E:\quant-backtest-web
 ```
 
-Activate it:
+两台电脑目录可以不同，但必须通过本机 `.env` 或 `config/settings.toml` 配置数据目录，不要把真实本机路径写死进测试。
+
+## Python 环境
+
+推荐 Python 版本：
+
+```text
+Python 3.10.x
+```
+
+电脑A 已创建项目虚拟环境：
+
+```text
+D:\Desktop\quant-backtest-web\.venv
+```
+
+激活环境：
 
 ```powershell
+cd D:\Desktop\quant-backtest-web
 .\.venv\Scripts\Activate.ps1
 ```
 
-Install dependencies:
+安装开发依赖：
 
 ```powershell
 python -m pip install -r requirements-dev.txt
 ```
 
-For an exact package reproduction of this machine, use:
+如果需要尽量复现提交时的精确包版本：
 
 ```powershell
 python -m pip install -r requirements-lock.txt
 ```
 
-## Configuration
+## 本地配置
 
-Copy the templates and fill local secrets/paths:
+复制配置模板：
 
 ```powershell
 Copy-Item .env.example .env
 Copy-Item config/settings.example.toml config/settings.toml
 ```
 
-Do not commit `.env` or `config/settings.toml`.
+不要提交以下文件：
 
-## Data
+```text
+.env
+config/settings.toml
+```
 
-Do not store large market data in Git. Configure `QUANT_DATA_DIR` or
-`config/settings.toml` to point to a cloud-synced data directory.
+电脑A 建议本地配置：
 
-Recommended rule: only one computer should run data sync jobs at a time.
+```text
+QUANT_DATA_DIR=D:/Desktop/quant-backtest-web/data
+```
+
+电脑B 可以继续使用：
+
+```text
+QUANT_DATA_DIR=E:/quant-backtest-web/data
+```
+
+## 常用命令
+
+启动后端：
+
+```powershell
+python -m uvicorn app.main:app --reload
+```
+
+运行测试：
+
+```powershell
+python -m pytest
+```
+
+运行代码检查：
+
+```powershell
+python -m ruff check .
+```
+
+检查 Git 状态：
+
+```powershell
+git status --short --ignored
+```
+
+## Git 同步流程
+
+开始开发前：
+
+```powershell
+git pull --rebase
+```
+
+结束开发后：
+
+```powershell
+git add .
+git commit -m "描述本次改动"
+git push
+```
+
+## 数据同步原则
+
+- 真实 Parquet 行情数据不进 Git。
+- `.venv`、缓存、日志、本地数据库不进 Git。
+- 同一时间只允许一台电脑执行数据同步任务。
+- 若使用云盘同步数据，必须等待云盘显示同步完成后再切换电脑。

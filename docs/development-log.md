@@ -1,5 +1,103 @@
 ﻿# 开发日志
 
+## 2026-06-23 电脑A同步记录
+
+当前电脑：电脑A  
+主机名：`LAPTOP-58T6KUHO`  
+当前开发目录：
+
+```text
+D:\Desktop\quant-backtest-web
+```
+
+本轮操作：
+
+- 将 GitHub 私有仓库 `JeffZ0930wtf/quant-backtest-web` 克隆到电脑A的新开发目录。
+- 将原先占用 `D:\Desktop\quant-backtest-web` 的参考项目与环境联接归档到：
+
+```text
+D:\Desktop\quant-backtest-web-bootstrap-20260623
+```
+
+- 在新开发目录创建 `.venv` 并安装 `requirements-dev.txt`。
+- 阅读并同步 `docs/development-log.md` 中电脑B的开发记录。
+- 浏览后端项目结构，确认当前核心边界为 FastAPI API、CLI、Tushare Provider、Parquet Store、DuckDB 查询、MarketScope、多资产历史查询、数据可用性检查与 scope 自动补齐。
+- 修复 `tests/test_config.py` 中写死电脑B绝对路径的问题，使配置测试使用临时项目根和临时 TOML，避免依赖某一台电脑的本地目录。
+- 更新 `docs/development-setup.md`，明确后续电脑A开发目录为 `D:\Desktop\quant-backtest-web`。
+
+验证结果：
+
+```text
+python -m pytest
+29 passed, 1 warning
+
+python -m ruff check .
+All checks passed!
+```
+
+## 2026-06-22 21:35:03 +08:00 进展：数据可用性检查与 Scope 自动补齐
+
+本轮新增了策略执行前需要的“数据范围可靠性”能力。
+
+新增模块：
+
+```text
+app/data/availability.py
+app/data/sync/scope_sync.py
+```
+
+新增能力：
+
+- 输入 `MarketScope`，检查每个资产本地是否已有历史行情。
+- 返回每个资产的：
+  - 是否存在数据。
+  - 本地最早日期。
+  - 本地最晚日期。
+  - 行数。
+  - 是否覆盖请求区间。
+- 可按 `MarketScope` 自动同步缺失数据。
+- 自动同步支持：
+  - `stock`
+  - `index`
+  - `sector`
+- 可用性检查会参考交易日历，避免把非交易日起点误判为缺数据。
+
+新增 API：
+
+```text
+POST /data/availability
+POST /data/ensure-scope
+```
+
+新增 CLI：
+
+```powershell
+python -m app.cli data availability --asset stock:000001.SZ --asset index:000001.SH --start-date 20240101 --end-date 20240131
+python -m app.cli data ensure-scope --asset stock:000001.SZ --asset index:000001.SH --start-date 20240101 --end-date 20240131
+```
+
+真实验证：
+
+```text
+stock:000001.SZ 20240101-20240131 covers_requested_range = true
+index:000001.SH 20240101-20240131 covers_requested_range = true
+ensure-scope 对已覆盖数据 synced = false
+```
+
+注意：`20240101` 是非交易日，数据从 `20240102` 开始。系统现在会借助交易日历判断这属于有效覆盖，而不是缺数据。
+
+测试状态：
+
+```text
+python -m pytest
+29 passed
+
+python -m ruff check .
+All checks passed
+```
+
+下一步建议：开始搭建策略运行壳 `StrategyContext / StrategyResult / run_strategy(strategy, scope)`，但仍先用测试策略验证端到端流程，不急着做复杂策略。
+
 更新时间：2026-06-22 21:10:09 +08:00  
 当前分支：`main`  
 当前远端：`origin/main`  
@@ -351,65 +449,3 @@ run_strategy(strategy, scope)
 
 而不是为个股、大盘、板块、组合分别写不同入口。
 
-## 2026-06-22 21:35:03 +08:00 进展：数据可用性检查与 Scope 自动补齐
-
-本轮新增了策略执行前需要的“数据范围可靠性”能力。
-
-新增模块：
-
-```text
-app/data/availability.py
-app/data/sync/scope_sync.py
-```
-
-新增能力：
-
-- 输入 `MarketScope`，检查每个资产本地是否已有历史行情。
-- 返回每个资产的：
-  - 是否存在数据。
-  - 本地最早日期。
-  - 本地最晚日期。
-  - 行数。
-  - 是否覆盖请求区间。
-- 可按 `MarketScope` 自动同步缺失数据。
-- 自动同步支持：
-  - `stock`
-  - `index`
-  - `sector`
-- 可用性检查会参考交易日历，避免把非交易日起点误判为缺数据。
-
-新增 API：
-
-```text
-POST /data/availability
-POST /data/ensure-scope
-```
-
-新增 CLI：
-
-```powershell
-python -m app.cli data availability --asset stock:000001.SZ --asset index:000001.SH --start-date 20240101 --end-date 20240131
-python -m app.cli data ensure-scope --asset stock:000001.SZ --asset index:000001.SH --start-date 20240101 --end-date 20240131
-```
-
-真实验证：
-
-```text
-stock:000001.SZ 20240101-20240131 covers_requested_range = true
-index:000001.SH 20240101-20240131 covers_requested_range = true
-ensure-scope 对已覆盖数据 synced = false
-```
-
-注意：`20240101` 是非交易日，数据从 `20240102` 开始。系统现在会借助交易日历判断这属于有效覆盖，而不是缺数据。
-
-测试状态：
-
-```text
-python -m pytest
-29 passed
-
-python -m ruff check .
-All checks passed
-```
-
-下一步建议：开始搭建策略运行壳 `StrategyContext / StrategyResult / run_strategy(strategy, scope)`，但仍先用测试策略验证端到端流程，不急着做复杂策略。
