@@ -1,5 +1,61 @@
 ﻿# 开发日志
 
+## 2026-06-23 策略运行壳 MVP
+
+当前电脑：电脑A  
+当前开发目录：
+
+```text
+D:\Desktop\quant-backtest-web
+```
+
+本轮目标：
+
+- 搭建未来策略系统的最小统一入口。
+- 不实现真实回测、不做撮合、不计算收益，只验证策略运行必须绑定 `MarketScope`。
+
+新增模块：
+
+```text
+app/strategy/__init__.py
+app/strategy/base.py
+app/strategy/runner.py
+```
+
+新增核心对象：
+
+- `StrategyContext`：策略运行上下文，包含 `MarketScope` 和按资产 key 索引的历史行情。
+- `StrategyResult`：策略运行结果，包含策略名、原始 scope 和通用 payload。
+- `BaseStrategy`：策略抽象基类，约定策略必须实现 `run(context)`。
+- `run_strategy(strategy, scope, history_service)`：统一策略运行入口。
+
+当前约束：
+
+- 策略运行必须显式提供 `start_date` 和 `end_date`。
+- 当前 runner 只负责调用 `MarketHistoryService` 查询行情并把数据传给策略。
+- 暂不做收益曲线、持仓、交易、调仓、手续费、滑点和风控。
+
+新增测试：
+
+```text
+tests/test_strategy_runner.py
+```
+
+测试覆盖：
+
+- `run_strategy` 会把 `MarketScope` 和多资产历史行情传入测试策略。
+- `run_strategy` 会拒绝缺少显式时间范围的 scope。
+
+验证结果：
+
+```text
+python -m pytest
+31 passed, 1 warning
+
+python -m ruff check .
+All checks passed!
+```
+
 ## 2026-06-23 电脑A同步记录
 
 当前电脑：电脑A  
