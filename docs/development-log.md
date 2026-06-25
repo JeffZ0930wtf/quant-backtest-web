@@ -1,5 +1,60 @@
 ﻿# 开发日志
 
+## 2026-06-25 回测结果标准化与电脑A Python 环境修复
+
+当前电脑：电脑A  
+当前开发目录：
+
+```text
+D:\Desktop\quant-backtest-web
+```
+
+环境处理：
+
+- 发现旧 `.venv` 的 `pyvenv.cfg` 指向归档目录：
+
+```text
+D:\Desktop\quant-backtest-web-bootstrap-20260623\python310-link
+```
+
+- 直接用 `C:\Users\赵一洲\AppData\Local\Programs\Python\Python310` 重建 `.venv` 时，Windows venv 启动器会把中文用户名路径解析为问号，导致启动失败。
+- 在 `D:\Python310` 放置 Python 3.10.10，并用该路径重建项目虚拟环境：
+
+```powershell
+D:\Python310\python.exe -m venv --clear .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+```
+
+本轮目标：
+
+- 将策略运行结果从临时 `payload` 升级为统一回测结果结构。
+- 保持 CLI 与 API 返回同一套 JSON 协议。
+
+新增/调整结果字段：
+
+- `payload`：保留策略自定义轻量元信息。
+- `equity_curve`：标准净值曲线，包含 `trade_date`、`value`、`return_rate`。
+- `trades`：标准交易记录，包含交易日期、标的、方向、价格、数量、金额。
+- `metrics`：基础绩效指标，包含 `start_value`、`end_value`、`total_return`、`max_drawdown`。
+
+代码变更：
+
+- `app/strategy/base.py` 新增 `EquityPoint`、`TradeRecord`、`PerformanceMetrics`，并为 `StrategyResult` 增加 `to_dict()`。
+- `app/strategy/examples.py` 改造 `BuyAndHoldStrategy`，输出标准净值曲线、买入记录和基础绩效指标。
+- `app/cli.py` 改为通过 `StrategyResult.to_dict()` 输出策略运行结果。
+- `app/api/routes/strategy.py` 改为通过 `StrategyResult.to_dict()` 返回结果，并将未知策略转换为 HTTP 400。
+- `tests/test_strategy_entrypoints.py` 增加 CLI/API 标准回测结果断言，以及未知策略 API 400 测试。
+
+验证结果：
+
+```text
+python -m pytest
+34 passed, 1 warning
+
+python -m ruff check .
+All checks passed!
+```
+
 ## 2026-06-23 策略 CLI/API 入口与示例策略
 
 当前电脑：电脑A  

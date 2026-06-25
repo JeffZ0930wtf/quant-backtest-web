@@ -195,13 +195,7 @@ def strategy_run_command(
     except ValueError as exc:
         raise click.ClickException(str(exc)) from exc
 
-    _echo_records(
-        {
-            "strategy_name": result.strategy_name,
-            "scope": result.scope.model_dump(mode="json"),
-            "payload": result.payload,
-        }
-    )
+    _echo_records(result.to_dict())
 
 @data.command("history")
 @click.argument("asset_type", type=click.Choice([item.value for item in AssetType]))

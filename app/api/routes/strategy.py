@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
 from app.core.config import Settings
@@ -25,9 +25,8 @@ def strategy_run(request: Request, body: StrategyRunRequest) -> dict[str, object
     settings: Settings = request.app.state.settings
     store = MarketDataStore(settings.paths.data_dir)
     history_service = MarketHistoryService(DuckDBMarketData(store))
-    result = run_strategy(get_strategy(body.strategy_name), body.scope, history_service)
-    return {
-        "strategy_name": result.strategy_name,
-        "scope": result.scope.model_dump(mode="json"),
-        "payload": result.payload,
-    }
+    try:
+        result = run_strategy(get_strategy(body.strategy_name), body.scope, history_service)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return result.to_dict()

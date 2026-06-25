@@ -24,6 +24,20 @@ E:\quant-backtest-web
 Python 3.10.x
 ```
 
+电脑A 当前固定使用 D 盘纯英文路径 Python：
+
+```text
+D:\Python310\python.exe
+```
+
+这样可以避免 Windows 虚拟环境启动器在中文用户名路径下解析失败。若需要重建虚拟环境，使用：
+
+```powershell
+cd D:\Desktop\quant-backtest-web
+D:\Python310\python.exe -m venv --clear .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+```
+
 电脑A 已创建项目虚拟环境：
 
 ```text

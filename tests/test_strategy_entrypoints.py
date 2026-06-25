@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 
 import pandas as pd
+import pytest
 from click.testing import CliRunner
 from fastapi.testclient import TestClient
 
@@ -34,21 +35,15 @@ def test_strategy_run_cli_runs_buy_and_hold(tmp_path, monkeypatch) -> None:
 
     assert result.exit_code == 0
     payload = json.loads(result.output)
-    assert payload == {
-        "strategy_name": "buy-and-hold",
-        "scope": {
-            "assets": [{"asset_type": "stock", "code": "000001.SZ"}],
-            "start_date": "20260101",
-            "end_date": "20260131",
-            "frequency": "daily",
-            "adjust": "none",
-        },
-        "payload": {
-            "asset_count": 1,
-            "first_close": 10.5,
-            "last_close": 10.2,
-        },
+    assert payload["strategy_name"] == "buy-and-hold"
+    assert payload["scope"] == {
+        "assets": [{"asset_type": "stock", "code": "000001.SZ"}],
+        "start_date": "20260101",
+        "end_date": "20260131",
+        "frequency": "daily",
+        "adjust": "none",
     }
+    _assert_buy_and_hold_backtest_result(payload)
 
 
 def test_strategy_run_api_runs_buy_and_hold(tmp_path) -> None:
@@ -70,21 +65,69 @@ def test_strategy_run_api_runs_buy_and_hold(tmp_path) -> None:
     )
 
     assert response.status_code == 200
-    assert response.json() == {
-        "strategy_name": "buy-and-hold",
-        "scope": {
-            "assets": [{"asset_type": "stock", "code": "000001.SZ"}],
-            "start_date": "20260101",
-            "end_date": "20260131",
-            "frequency": "daily",
-            "adjust": "none",
-        },
-        "payload": {
-            "asset_count": 1,
-            "first_close": 10.5,
-            "last_close": 10.2,
-        },
+    payload = response.json()
+    assert payload["strategy_name"] == "buy-and-hold"
+    assert payload["scope"] == {
+        "assets": [{"asset_type": "stock", "code": "000001.SZ"}],
+        "start_date": "20260101",
+        "end_date": "20260131",
+        "frequency": "daily",
+        "adjust": "none",
     }
+    _assert_buy_and_hold_backtest_result(payload)
+
+
+def _assert_buy_and_hold_backtest_result(payload: dict) -> None:
+    assert payload["payload"] == {"asset_count": 1}
+    assert payload["equity_curve"] == [
+        {
+            "trade_date": "20260102",
+            "value": 1.0,
+            "return_rate": 0.0,
+        },
+        {
+            "trade_date": "20260105",
+            "value": pytest.approx(10.2 / 10.5),
+            "return_rate": pytest.approx((10.2 / 10.5) - 1),
+        },
+    ]
+    assert payload["trades"] == [
+        {
+            "trade_date": "20260102",
+            "asset": {"asset_type": "stock", "code": "000001.SZ"},
+            "side": "buy",
+            "price": 10.5,
+            "quantity": pytest.approx(1 / 10.5),
+            "amount": 1.0,
+        }
+    ]
+    assert payload["metrics"] == {
+        "start_value": 1.0,
+        "end_value": pytest.approx(10.2 / 10.5),
+        "total_return": pytest.approx((10.2 / 10.5) - 1),
+        "max_drawdown": pytest.approx(1 - (10.2 / 10.5)),
+    }
+
+
+def test_strategy_run_api_rejects_unknown_strategy(tmp_path) -> None:
+    test_app = create_app(Settings(paths=PathSettings(data_dir=tmp_path)))
+
+    response = TestClient(test_app).post(
+        "/strategy/run",
+        json={
+            "strategy_name": "missing-strategy",
+            "scope": {
+                "assets": [{"asset_type": "stock", "code": "000001.SZ"}],
+                "start_date": "20260101",
+                "end_date": "20260131",
+                "frequency": "daily",
+                "adjust": "none",
+            },
+        },
+    )
+
+    assert response.status_code == 400
+    assert response.json() == {"detail": "Unknown strategy: missing-strategy"}
 
 
 def _write_bars(data_dir) -> None:
