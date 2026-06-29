@@ -1,4 +1,70 @@
-﻿# 开发日志
+# 开发日志
+
+## 2026-06-29 回测引擎第一期
+
+当前电脑：电脑A  
+当前开发目录：
+
+```text
+D:\Desktop\quant-backtest-web
+```
+
+本轮目标：
+
+- 按设计文档第一阶段实施顺序，新增轻量日线回测引擎。
+- 将账户、成交、净值和指标计算从信号型策略中剥离。
+- 让 `ma5-cross` 从自算回测结果迁移为信号策略，由引擎统一执行。
+
+新增模块：
+
+```text
+app/backtest/__init__.py
+app/backtest/models.py
+app/backtest/portfolio.py
+app/backtest/engine.py
+tests/test_backtest_portfolio.py
+tests/test_backtest_engine.py
+docs/superpowers/plans/2026-06-29-backtest-engine-implementation.md
+```
+
+核心约定：
+
+- 第一阶段只支持日线、单资产、全仓买入、全仓卖出。
+- 初始资金按 `1.0` 归一化。
+- 信号策略只能看到当前交易日前的历史行情。
+- 当前交易日使用 `open` 成交，使用 `close` 估值。
+- 被忽略信号写入 `payload.ignored_signals`。
+- 历史不足诊断写入 `payload.warnings`。
+
+代码变更：
+
+- 新增 `Signal`、`BacktestContext`、`IgnoredSignal`、`BacktestWarning`。
+- 新增 `Portfolio`，统一维护现金、持仓、全仓买卖和被忽略信号。
+- 新增 `BacktestEngine`，统一生成 `StrategyResult` 的 `trades`、`equity_curve`、`metrics` 和诊断 payload。
+- 新增 `StrategyType`、`StrategySpec` 和 `SignalStrategy`。
+- `get_strategy()` 改为返回策略元信息。
+- `run_strategy()` 根据 `strategy_type` 分发到自定义策略或回测引擎。
+- `ma5-cross` 改为信号型策略，只负责生成 `buy`、`sell`、`hold`。
+- `.gitignore` 新增 `.obsidian/`，避免提交本地 Markdown 查看器配置。
+
+验证重点：
+
+- Portfolio 全仓买入、全仓卖出、重复信号忽略。
+- 引擎不向策略暴露当日完整 bar，避免未来信息泄露。
+- 引擎使用 `open` 成交、`close` 估值。
+- 引擎输出 `payload.ignored_signals` 和 `payload.warnings`。
+- `ma5-cross` 通过引擎完成上穿买入、下穿卖出。
+- CLI/API 返回结构保持兼容。
+
+验证结果：
+
+```text
+python -m pytest
+44 passed, 1 warning
+
+python -m ruff check .
+All checks passed!
+```
 
 ## 2026-06-29 MA5 上下穿策略
 
@@ -686,4 +752,3 @@ run_strategy(strategy, scope)
 ```
 
 而不是为个股、大盘、板块、组合分别写不同入口。
-

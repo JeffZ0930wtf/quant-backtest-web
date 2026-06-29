@@ -16,13 +16,14 @@ def test_ma5_cross_strategy_buys_on_cross_above_and_sells_on_cross_below(tmp_pat
     store.write_daily_bars(
         pd.DataFrame(
             [
-                {"ts_code": "000001.SZ", "trade_date": "20260101", "close": 10.0},
-                {"ts_code": "000001.SZ", "trade_date": "20260102", "close": 10.0},
-                {"ts_code": "000001.SZ", "trade_date": "20260105", "close": 10.0},
-                {"ts_code": "000001.SZ", "trade_date": "20260106", "close": 10.0},
-                {"ts_code": "000001.SZ", "trade_date": "20260107", "close": 9.0},
-                {"ts_code": "000001.SZ", "trade_date": "20260108", "close": 11.0},
-                {"ts_code": "000001.SZ", "trade_date": "20260109", "close": 8.0},
+                {"ts_code": "000001.SZ", "trade_date": "20260101", "open": 10.0, "close": 10.0},
+                {"ts_code": "000001.SZ", "trade_date": "20260102", "open": 10.0, "close": 10.0},
+                {"ts_code": "000001.SZ", "trade_date": "20260105", "open": 10.0, "close": 10.0},
+                {"ts_code": "000001.SZ", "trade_date": "20260106", "open": 10.0, "close": 10.0},
+                {"ts_code": "000001.SZ", "trade_date": "20260107", "open": 9.0, "close": 9.0},
+                {"ts_code": "000001.SZ", "trade_date": "20260108", "open": 11.0, "close": 11.0},
+                {"ts_code": "000001.SZ", "trade_date": "20260109", "open": 11.0, "close": 8.0},
+                {"ts_code": "000001.SZ", "trade_date": "20260112", "open": 8.0, "close": 8.0},
             ]
         ),
         asset_type="stock",
@@ -41,12 +42,24 @@ def test_ma5_cross_strategy_buys_on_cross_above_and_sells_on_cross_below(tmp_pat
     )
 
     assert result.strategy_name == "ma5-cross"
-    assert result.payload == {"asset_count": 1, "ma_window": 5}
+    assert result.payload == {
+        "asset_count": 1,
+        "ma_window": 5,
+        "ignored_signals": [],
+        "warnings": [
+            {
+                "code": "insufficient_history",
+                "message": "History length is below required_history_bars; signal treated as hold.",
+                "start_date": "20260101",
+                "end_date": "20260108",
+            }
+        ],
+    }
     assert [trade.side for trade in result.trades] == ["buy", "sell"]
-    assert result.trades[0].trade_date == "20260108"
+    assert result.trades[0].trade_date == "20260109"
     assert result.trades[0].price == 11.0
     assert result.trades[0].quantity == pytest.approx(1 / 11)
-    assert result.trades[1].trade_date == "20260109"
+    assert result.trades[1].trade_date == "20260112"
     assert result.trades[1].price == 8.0
     assert result.trades[1].quantity == pytest.approx(1 / 11)
     assert [point.trade_date for point in result.equity_curve] == [
@@ -57,6 +70,7 @@ def test_ma5_cross_strategy_buys_on_cross_above_and_sells_on_cross_below(tmp_pat
         "20260107",
         "20260108",
         "20260109",
+        "20260112",
     ]
     assert result.equity_curve[-1].value == pytest.approx(8 / 11)
     assert result.equity_curve[-1].return_rate == pytest.approx((8 / 11) - 1)

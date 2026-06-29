@@ -82,14 +82,18 @@ class BacktestEngine:
         if warning_start and warning_end:
             warnings.append(_insufficient_history_warning(warning_start, warning_end))
 
+        strategy_payload = strategy.result_payload() if hasattr(strategy, "result_payload") else {}
+        payload = {
+            "asset_count": len(scope.assets),
+            **strategy_payload,
+            "ignored_signals": portfolio.ignored_signals,
+            "warnings": [item.to_dict() for item in warnings],
+        }
+
         return StrategyResult(
             strategy_name=strategy.name,
             scope=scope,
-            payload={
-                "asset_count": len(scope.assets),
-                "ignored_signals": portfolio.ignored_signals,
-                "warnings": [item.to_dict() for item in warnings],
-            },
+            payload=payload,
             equity_curve=equity_curve,
             trades=trades,
             metrics=_metrics(equity_curve),

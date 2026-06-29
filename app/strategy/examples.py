@@ -2,12 +2,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-import pandas as pd
-
+from app.backtest.models import BacktestContext, Signal
 from app.strategy.base import (
     BaseStrategy,
     EquityPoint,
     PerformanceMetrics,
+    SignalStrategy,
     StrategyContext,
     StrategyResult,
     TradeRecord,
@@ -53,80 +53,32 @@ class BuyAndHoldStrategy(BaseStrategy):
 
 
 @dataclass(frozen=True)
-class Ma5CrossStrategy(BaseStrategy):
+class Ma5CrossStrategy(SignalStrategy):
     name: str = "ma5-cross"
     ma_window: int = 5
 
-    def run(self, context: StrategyContext) -> StrategyResult:
-        asset = context.scope.assets[0]
-        data = context.market_data[asset.key].sort_values("trade_date").copy()
+    @property
+    def required_history_bars(self) -> int:
+        return self.ma_window + 1
+
+    def generate_signal(self, context: BacktestContext) -> Signal:
+        data = context.history.sort_values("trade_date").copy()
         data["ma"] = data["close"].rolling(self.ma_window).mean()
+        previous = data.iloc[-2]
+        current = data.iloc[-1]
+        previous_close = float(previous["close"])
+        current_close = float(current["close"])
+        previous_ma = float(previous["ma"])
+        current_ma = float(current["ma"])
 
-        cash = 1.0
-        quantity = 0.0
-        trades: list[TradeRecord] = []
-        equity_curve: list[EquityPoint] = []
+        if previous_close <= previous_ma and current_close > current_ma:
+            return Signal.BUY
+        if previous_close >= previous_ma and current_close < current_ma:
+            return Signal.SELL
+        return Signal.HOLD
 
-        previous_close: float | None = None
-        previous_ma: float | None = None
-        for row in data.itertuples(index=False):
-            close = float(row.close)
-            ma = float(row.ma) if pd.notna(row.ma) else None
-            trade_date = str(row.trade_date)
-
-            if previous_close is not None and previous_ma is not None and ma is not None:
-                cross_above = previous_close <= previous_ma and close > ma
-                cross_below = previous_close >= previous_ma and close < ma
-                if quantity == 0 and cash > 0 and cross_above:
-                    quantity = cash / close
-                    trades.append(
-                        TradeRecord(
-                            trade_date=trade_date,
-                            asset=asset,
-                            side="buy",
-                            price=close,
-                            quantity=quantity,
-                            amount=cash,
-                        )
-                    )
-                    cash = 0.0
-                elif quantity > 0 and cross_below:
-                    amount = quantity * close
-                    trades.append(
-                        TradeRecord(
-                            trade_date=trade_date,
-                            asset=asset,
-                            side="sell",
-                            price=close,
-                            quantity=quantity,
-                            amount=amount,
-                        )
-                    )
-                    cash = amount
-                    quantity = 0.0
-
-            value = cash + (quantity * close)
-            equity_curve.append(
-                EquityPoint(
-                    trade_date=trade_date,
-                    value=value,
-                    return_rate=value - 1,
-                )
-            )
-            previous_close = close
-            previous_ma = ma
-
-        return StrategyResult(
-            strategy_name=self.name,
-            scope=context.scope,
-            payload={
-                "asset_count": len(context.scope.assets),
-                "ma_window": self.ma_window,
-            },
-            equity_curve=equity_curve,
-            trades=trades,
-            metrics=_metrics(equity_curve),
-        )
+    def result_payload(self) -> dict[str, int]:
+        return {"ma_window": self.ma_window}
 
 
 def _metrics(equity_curve: list[EquityPoint]) -> PerformanceMetrics:
