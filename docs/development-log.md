@@ -1,5 +1,54 @@
 ﻿# 开发日志
 
+## 2026-06-29 MA5 上下穿策略
+
+当前电脑：电脑A  
+当前开发目录：
+
+```text
+D:\Desktop\quant-backtest-web
+```
+
+本轮目标：
+
+- 新增一个最小可用的均线策略：股价上穿 MA5 买入，下穿 MA5 卖出。
+- 继续复用上一阶段已经标准化的 `equity_curve`、`trades`、`metrics` 回测结果结构。
+
+策略名称：
+
+```text
+ma5-cross
+```
+
+交易规则：
+
+- 使用收盘价计算 5 日简单移动平均线。
+- 当上一交易日收盘价小于等于上一交易日 MA5，且当前交易日收盘价大于当前 MA5 时，全仓买入。
+- 当上一交易日收盘价大于等于上一交易日 MA5，且当前交易日收盘价小于当前 MA5 时，全仓卖出。
+- 初始资金按 1.0 归一化处理，方便净值曲线计算。
+
+示例 CLI：
+
+```powershell
+python -m app.cli strategy run ma5-cross --asset stock:000001.SZ --start-date 20260101 --end-date 20260131
+```
+
+代码变更：
+
+- `app/strategy/examples.py` 新增 `Ma5CrossStrategy`。
+- `app/strategy/registry.py` 新增 `ma5-cross` 策略分发。
+- `tests/test_moving_average_strategy.py` 新增策略行为测试，覆盖上穿买入、下穿卖出、交易记录、净值和指标。
+
+验证结果：
+
+```text
+python -m pytest
+35 passed, 1 warning
+
+python -m ruff check .
+All checks passed!
+```
+
 ## 2026-06-25 回测结果标准化与电脑A Python 环境修复
 
 当前电脑：电脑A  
