@@ -1,5 +1,60 @@
 # 开发日志
 
+## 2026-06-29 回测结果持久化实现
+
+当前电脑：电脑A
+当前开发目录：
+
+```text
+D:\Desktop\quant-backtest-web
+```
+
+本轮目标：
+
+- 实现回测任务与结果的第一期本地 JSON 持久化。
+- 让 API/CLI 策略运行返回 `backtest_id`。
+- 新增历史回测列表和详情查询接口。
+
+新增模块：
+
+```text
+app/backtest/runs.py
+app/api/routes/backtests.py
+tests/test_backtest_runs.py
+tests/test_backtest_run_api.py
+tests/test_backtest_run_cli.py
+docs/superpowers/plans/2026-06-29-backtest-run-persistence-implementation.md
+```
+
+代码变更：
+
+- 新增 `BacktestRunStore`，支持 `running`、`success`、`failed` 记录生命周期。
+- 结果写入 `settings.paths.result_dir / "backtests"`。
+- 写入采用 `.tmp` 文件加 `os.replace()` 原子替换。
+- 时间戳统一保存为 UTC ISO 8601，并以 `+00:00` 结尾。
+- `list(limit=100, offset=0)` 返回倒序摘要，并安全提取 `total_return`、`max_drawdown`。
+- `POST /strategy/run` 成功响应新增 `backtest_id`。
+- `POST /strategy/run` 业务失败返回字符串 `detail` 和顶层 `backtest_id`，同时保存 failed 记录。
+- 非预期异常保存 `type`、`message`、`traceback`，API 返回 HTTP 500。
+- 新增 `GET /backtests` 和 `GET /backtests/{backtest_id}`。
+- CLI `strategy run` 成功输出新增 `backtest_id`，失败时写入 failed 记录后保持非零退出。
+
+验证进度：
+
+```text
+python -m pytest tests/test_backtest_runs.py tests/test_backtest_run_api.py tests/test_backtest_run_cli.py tests/test_strategy_entrypoints.py -q
+17 passed, 2 warnings
+
+python -m pytest
+58 passed, 2 warnings
+
+python -m ruff check . --no-cache
+All checks passed!
+
+git diff --check
+无空白错误
+```
+
 ## 2026-06-29 回测结果持久化设计
 
 当前电脑：电脑A

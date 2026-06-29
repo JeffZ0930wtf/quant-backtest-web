@@ -5,6 +5,7 @@ from collections.abc import Callable
 
 import click
 
+from app.backtest.runs import BacktestRunStatus, BacktestRunStore
 from app.core.config import get_settings
 from app.data.availability import DataAvailabilityService
 from app.data.providers.tushare_provider import TushareProvider
@@ -179,6 +180,7 @@ def strategy_run_command(
     frequency: str,
     adjust: str,
 ) -> None:
+    settings = get_settings()
     scope = _build_scope(
         assets=assets,
         start_date=start_date,
@@ -186,16 +188,28 @@ def strategy_run_command(
         frequency=frequency,
         adjust=adjust,
     )
+    run_store = BacktestRunStore(settings.paths.result_dir)
+    run_record = run_store.create(strategy_name, scope.model_dump(mode="json"))
     try:
         result = run_strategy(
             get_strategy(strategy_name),
             scope,
-            MarketHistoryService(DuckDBMarketData(_store())),
+            MarketHistoryService(DuckDBMarketData(MarketDataStore(settings.paths.data_dir))),
         )
     except ValueError as exc:
+        run_store.save_failure(run_record, exc)
+        raise click.ClickException(str(exc)) from exc
+    except Exception as exc:
+        run_store.save_failure(run_record, exc)
         raise click.ClickException(str(exc)) from exc
 
-    _echo_records(result.to_dict())
+    result_dict = result.to_dict()
+    saved = run_store.save_success(run_record, result_dict)
+    if saved.status is BacktestRunStatus.FAILED:
+        message = saved.error["message"] if saved.error else "Failed to serialize result"
+        raise click.ClickException(message)
+
+    _echo_records({"backtest_id": saved.backtest_id, **result_dict})
 
 @data.command("history")
 @click.argument("asset_type", type=click.Choice([item.value for item in AssetType]))

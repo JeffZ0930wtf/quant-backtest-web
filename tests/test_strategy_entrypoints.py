@@ -15,6 +15,16 @@ from app.main import create_app
 
 def test_strategy_run_cli_runs_buy_and_hold(tmp_path, monkeypatch) -> None:
     _write_bars(tmp_path)
+    config_path = tmp_path / "settings.toml"
+    config_path.write_text(
+        f"""
+[paths]
+data_dir = "{tmp_path.as_posix()}"
+result_dir = "{(tmp_path / "results").as_posix()}"
+""",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("QUANT_CONFIG_PATH", config_path.as_posix())
     monkeypatch.setenv("QUANT_DATA_DIR", tmp_path.as_posix())
     get_settings.cache_clear()
 
@@ -35,6 +45,7 @@ def test_strategy_run_cli_runs_buy_and_hold(tmp_path, monkeypatch) -> None:
 
     assert result.exit_code == 0
     payload = json.loads(result.output)
+    assert "backtest_id" in payload
     assert payload["strategy_name"] == "buy-and-hold"
     assert payload["scope"] == {
         "assets": [{"asset_type": "stock", "code": "000001.SZ"}],
@@ -48,7 +59,7 @@ def test_strategy_run_cli_runs_buy_and_hold(tmp_path, monkeypatch) -> None:
 
 def test_strategy_run_api_runs_buy_and_hold(tmp_path) -> None:
     _write_bars(tmp_path)
-    test_app = create_app(Settings(paths=PathSettings(data_dir=tmp_path)))
+    test_app = create_app(Settings(paths=PathSettings(data_dir=tmp_path, result_dir=tmp_path / "results")))
 
     response = TestClient(test_app).post(
         "/strategy/run",
@@ -66,6 +77,7 @@ def test_strategy_run_api_runs_buy_and_hold(tmp_path) -> None:
 
     assert response.status_code == 200
     payload = response.json()
+    assert "backtest_id" in payload
     assert payload["strategy_name"] == "buy-and-hold"
     assert payload["scope"] == {
         "assets": [{"asset_type": "stock", "code": "000001.SZ"}],
@@ -110,9 +122,10 @@ def _assert_buy_and_hold_backtest_result(payload: dict) -> None:
 
 
 def test_strategy_run_api_rejects_unknown_strategy(tmp_path) -> None:
-    test_app = create_app(Settings(paths=PathSettings(data_dir=tmp_path)))
+    test_app = create_app(Settings(paths=PathSettings(data_dir=tmp_path, result_dir=tmp_path / "results")))
+    client = TestClient(test_app)
 
-    response = TestClient(test_app).post(
+    response = client.post(
         "/strategy/run",
         json={
             "strategy_name": "missing-strategy",
@@ -127,7 +140,12 @@ def test_strategy_run_api_rejects_unknown_strategy(tmp_path) -> None:
     )
 
     assert response.status_code == 400
-    assert response.json() == {"detail": "Unknown strategy: missing-strategy"}
+    payload = response.json()
+    assert payload["detail"] == "Unknown strategy: missing-strategy"
+    assert "backtest_id" in payload
+    detail_response = client.get(f"/backtests/{payload['backtest_id']}")
+    assert detail_response.status_code == 200
+    assert detail_response.json()["status"] == "failed"
 
 
 def _write_bars(data_dir) -> None:
