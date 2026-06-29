@@ -74,8 +74,8 @@
 
 - 维护现金和单资产持仓数量。
 - 支持：
-  - `buy_all(asset, trade_date, price)`
-  - `sell_all(asset, trade_date, price)`
+  - `buy_all(asset, trade_date, execution_price)`
+  - `sell_all(asset, trade_date, execution_price)`
   - `value(close_price)`
 - 返回标准 `TradeRecord`。
 - 返回被忽略的信号记录，便于审查连续买入、连续卖出等情况。
@@ -169,15 +169,31 @@
 
 第一期引擎只能新增字段到 `payload`，不能删除或改名现有顶层字段。
 
+第一期新增到 `payload` 的引擎诊断字段：
+
+- `ignored_signals`: `list[dict]`
+  - `trade_date`
+  - `asset`
+  - `signal`
+  - `reason`
+- `warnings`: `list[dict]`
+  - `code`
+  - `message`
+  - `start_date`
+  - `end_date`
+
+历史数据不足 `required_history_bars` 时，引擎按 `hold` 处理并在 `payload.warnings` 中记录。若整个回测区间都因历史不足未调用策略，净值曲线预期保持 `1.0`，绩效指标预期为零。
+
 ## 数据流
 
 1. CLI/API 根据策略名和 `MarketScope` 调用策略运行入口。
 2. 策略运行入口从 `MarketHistoryService` 查询行情。
 3. 若策略是信号型策略，交给 `BacktestEngine` 执行。
 4. 引擎按日期遍历行情：
+   - 检查当前交易日是否可交易。第一期总是返回可交易。
+   - 若不可交易，记录诊断信息并跳过信号生成和交易执行。
    - 构造 `BacktestContext`。
    - 调用策略生成信号。
-   - 检查当前交易日是否可交易。第一期总是返回可交易。
    - `Portfolio` 使用当前 `open` 根据信号执行交易。
    - 使用当前 `close` 记录当日净值。
 5. 引擎计算 `PerformanceMetrics`。
@@ -212,6 +228,8 @@
 - `BacktestEngine` 的信号时序不包含当日 bar，避免未来信息泄露。
 - `BacktestEngine` 使用 `open` 成交、`close` 估值。
 - `BacktestEngine` 对非法信号和缺少价格字段给出明确错误。
+- `BacktestEngine` 输出的 `payload.ignored_signals` 包含被忽略信号。
+- `BacktestEngine` 输出的 `payload.warnings` 包含历史不足诊断。
 - `ma5-cross` 经由引擎运行后，仍能在上穿 MA5 时买入、下穿 MA5 时卖出。
 - CLI/API 输出结构保持兼容。
 - 全量 `pytest` 和 `ruff` 通过。
