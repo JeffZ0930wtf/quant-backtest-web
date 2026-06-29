@@ -1,5 +1,51 @@
 # 开发日志
 
+## 2026-06-29 回测历史 CLI 查询
+
+当前电脑：电脑A
+当前开发目录：
+
+```text
+D:\Desktop\quant-backtest-web
+```
+
+本轮目标：
+
+- 在后端持久化能力完成后，补齐最小 CLI 查询闭环。
+- 允许本地查看历史回测摘要和单条回测详情。
+
+新增命令：
+
+```powershell
+python -m app.cli backtest list
+python -m app.cli backtest list --limit 20 --offset 0
+python -m app.cli backtest show <backtest_id>
+```
+
+代码变更：
+
+- `app/cli.py` 新增 `backtest` 命令组。
+- 新增 `backtest list`，读取 `BacktestRunStore.list(limit, offset)` 并输出 JSON 摘要列表。
+- 新增 `backtest show <backtest_id>`，读取完整 `BacktestRunRecord` 并输出 JSON。
+- 缺失回测 ID 时返回非零退出，并输出 `Backtest run not found: <backtest_id>`。
+- `tests/test_backtest_run_cli.py` 补充 CLI 查询测试。
+
+验证进度：
+
+```text
+python -m pytest tests/test_backtest_run_cli.py -q
+6 passed, 1 warning
+
+python -m pytest
+62 passed, 2 warnings
+
+python -m ruff check . --no-cache
+All checks passed!
+
+git diff --check
+无空白错误
+```
+
 ## 2026-06-29 回测结果持久化实现
 
 当前电脑：电脑A

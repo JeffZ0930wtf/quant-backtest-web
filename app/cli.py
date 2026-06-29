@@ -41,6 +41,30 @@ def data() -> None:
     """Manage local market data."""
 
 
+@cli.group()
+def backtest() -> None:
+    """Inspect persisted backtest runs."""
+
+
+@backtest.command("list")
+@click.option("--limit", default=100, show_default=True, type=int)
+@click.option("--offset", default=0, show_default=True, type=int)
+def backtest_list_command(limit: int, offset: int) -> None:
+    """List persisted backtest run summaries."""
+    _echo_records([item.to_dict() for item in _backtest_store().list(limit=limit, offset=offset)])
+
+
+@backtest.command("show")
+@click.argument("backtest_id")
+def backtest_show_command(backtest_id: str) -> None:
+    """Show a persisted backtest run."""
+    try:
+        record = _backtest_store().get(backtest_id)
+    except FileNotFoundError as exc:
+        raise click.ClickException(f"Backtest run not found: {backtest_id}") from exc
+    _echo_records(record.to_dict())
+
+
 @data.command("status")
 def data_status() -> None:
     settings = get_settings()
@@ -332,6 +356,10 @@ def _provider_and_store() -> tuple[TushareProvider, MarketDataStore]:
 
 def _store() -> MarketDataStore:
     return MarketDataStore(get_settings().paths.data_dir)
+
+
+def _backtest_store() -> BacktestRunStore:
+    return BacktestRunStore(get_settings().paths.result_dir)
 
 
 def _echo_records(records: object) -> None:
