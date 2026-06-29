@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Quant Backtest</title>
+    <link rel="stylesheet" href="/static/styles.css">
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="topbar">
+        <div>
+          <p class="eyebrow">A-share research bench</p>
+          <h1>Quant Backtest</h1>
+        </div>
+        <button id="refresh-history" class="ghost-button" type="button">刷新历史</button>
+      </header>
+
+      <main class="workspace">
+        <aside class="left-rail">
+          <section class="panel">
+            <div class="panel-heading">
+              <h2>运行策略</h2>
+              <span class="panel-note">日线 / 单资产</span>
+            </div>
+            <form id="strategy-form" class="strategy-form">
+              <label>
+                策略
+                <select id="strategy-name" name="strategy-name"></select>
+              </label>
+              <label>
+                标的
+                <input id="asset-input" name="asset" value="stock:000001.SZ" autocomplete="off">
+              </label>
+              <div class="form-grid">
+                <label>
+                  开始日期
+                  <input id="start-date" name="start-date" value="20260101" inputmode="numeric">
+                </label>
+                <label>
+                  结束日期
+                  <input id="end-date" name="end-date" value="20260131" inputmode="numeric">
+                </label>
+              </div>
+              <button id="run-button" class="primary-button" type="submit">运行回测</button>
+            </form>
+          </section>
+
+          <section class="panel history-panel" id="history-panel">
+            <div class="panel-heading">
+              <h2>历史回测</h2>
+              <button id="toggle-history" class="text-button" type="button">展开</button>
+            </div>
+            <div id="history-loading" class="loading-note" hidden>加载历史中...</div>
+            <div id="history-list" class="history-list"></div>
+            <div id="history-limit-note" class="panel-note" hidden>仅显示最近 50 条</div>
+          </section>
+        </aside>
+
+        <section class="result-area">
+          <div id="message" class="message" hidden></div>
+
+          <section class="panel result-panel" id="result-panel">
+            <div class="panel-heading">
+              <h2>结果总览</h2>
+              <span id="selected-backtest-id" class="mono muted">未选择回测</span>
+            </div>
+            <div id="metrics-grid" class="metrics-grid">
+              <div class="metric">
+                <span>总收益</span>
+                <strong id="metric-total-return">--</strong>
+              </div>
+              <div class="metric">
+                <span>最大回撤</span>
+                <strong id="metric-max-drawdown">--</strong>
+              </div>
+              <div class="metric">
+                <span>起始净值</span>
+                <strong id="metric-start-value">--</strong>
+              </div>
+              <div class="metric">
+                <span>结束净值</span>
+                <strong id="metric-end-value">--</strong>
+              </div>
+            </div>
+          </section>
+
+          <section class="panel">
+            <div class="panel-heading">
+              <h2>净值曲线</h2>
+              <span id="chart-note" class="panel-note"></span>
+            </div>
+            <div class="chart">
+              <svg id="equity-chart" role="img" aria-label="净值曲线" viewBox="0 0 800 260"></svg>
+            </div>
+          </section>
+
+          <section class="panel">
+            <div class="panel-heading">
+              <h2>交易记录</h2>
+              <span id="trades-note" class="panel-note"></span>
+            </div>
+            <div class="table-scroll">
+              <table id="trades-table">
+                <thead>
+                  <tr>
+                    <th>日期</th>
+                    <th>标的</th>
+                    <th>方向</th>
+                    <th>价格</th>
+                    <th>数量</th>
+                    <th>金额</th>
+                  </tr>
+                </thead>
+                <tbody></tbody>
+              </table>
+            </div>
+          </section>
+
+          <section class="panel">
+            <div class="panel-heading">
+              <h2>诊断信息</h2>
+              <span class="panel-note">warnings / ignored signals / errors</span>
+            </div>
+            <div id="diagnostics" class="diagnostics">暂无诊断信息。</div>
+          </section>
+        </section>
+      </main>
+    </div>
+
+    <script src="/static/app.js"></script>
+  </body>
+</html>

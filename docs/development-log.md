@@ -1,5 +1,60 @@
 # 开发日志
 
+## 2026-06-29 静态前端最小闭环实现
+
+当前电脑：电脑A
+当前开发目录：
+
+```text
+D:\Desktop\quant-backtest-web
+```
+
+本轮目标：
+
+- 按静态前端最小闭环设计，实现 FastAPI 托管的本地工作台页面。
+- 通过浏览器页面完成策略运行、结果展示、历史列表和详情查看。
+- 保持无 React/Vite/Node 构建链，继续复用现有后端 API。
+
+新增文件：
+
+```text
+app/web/static/index.html
+app/web/static/styles.css
+app/web/static/app.js
+tests/test_static_frontend.py
+docs/superpowers/plans/2026-06-29-static-frontend-minimum-loop-implementation.md
+```
+
+代码变更：
+
+- `app/main.py` 新增 `/app` 页面入口和 `/static` 静态资源挂载。
+- 页面新增策略运行表单、历史回测列表、结果总览、净值曲线、交易记录和诊断信息区域。
+- 前端 JS 调用 `POST /strategy/run`、`GET /backtests`、`GET /backtests/{backtest_id}`。
+- 实现 `running` 防重复提交、30 秒超时、HTTP 422 解析、失败记录提示和数据不完整兜底。
+- 历史列表前端显示最近 50 条，净值曲线超过 500 点时降采样。
+- 移动端使用单列布局、历史折叠和交易表横向滚动。
+
+验证进度：
+
+```text
+python -m pytest tests/test_static_frontend.py -q
+7 passed, 2 warnings
+
+python -m pytest
+69 passed, 2 warnings
+
+python -m ruff check . --no-cache
+All checks passed!
+
+git diff --check
+无空白错误
+
+HTTP/HTML 冒烟
+/app 200，包含 strategy-form
+/static/app.js 200，包含 /strategy/run
+/health 200
+```
+
 ## 2026-06-29 静态前端最小闭环设计
 
 当前电脑：电脑A

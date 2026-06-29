@@ -1,0 +1,499 @@
+const STRATEGIES = [
+  { value: "buy-and-hold", label: "Buy and hold" },
+  { value: "ma5-cross", label: "MA5 cross" },
+];
+
+const DATE_PATTERN = /^(19|20)\d{2}(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])$/;
+const MAX_CHART_POINTS = 500;
+const HISTORY_LIMIT_TEXT = "仅显示最近 50 条";
+
+const STATE = {
+  history: [],
+  selectedBacktestId: null,
+  selectedRecord: null,
+  loading: false,
+  running: false,
+  error: null,
+  historyLimit: 50,
+  requestTimeoutMs: 30000,
+};
+
+const dom = {};
+
+document.addEventListener("DOMContentLoaded", () => {
+  bindDom();
+  populateStrategies();
+  bindEvents();
+  loadHistory({ autoSelectLatest: true });
+});
+
+function bindDom() {
+  dom.form = document.getElementById("strategy-form");
+  dom.strategyName = document.getElementById("strategy-name");
+  dom.assetInput = document.getElementById("asset-input");
+  dom.startDate = document.getElementById("start-date");
+  dom.endDate = document.getElementById("end-date");
+  dom.runButton = document.getElementById("run-button");
+  dom.refreshHistory = document.getElementById("refresh-history");
+  dom.toggleHistory = document.getElementById("toggle-history");
+  dom.historyPanel = document.getElementById("history-panel");
+  dom.historyList = document.getElementById("history-list");
+  dom.historyLoading = document.getElementById("history-loading");
+  dom.historyLimitNote = document.getElementById("history-limit-note");
+  dom.message = document.getElementById("message");
+  dom.resultPanel = document.getElementById("result-panel");
+  dom.selectedBacktestId = document.getElementById("selected-backtest-id");
+  dom.metricsGrid = document.getElementById("metrics-grid");
+  dom.metricTotalReturn = document.getElementById("metric-total-return");
+  dom.metricMaxDrawdown = document.getElementById("metric-max-drawdown");
+  dom.metricStartValue = document.getElementById("metric-start-value");
+  dom.metricEndValue = document.getElementById("metric-end-value");
+  dom.chartNote = document.getElementById("chart-note");
+  dom.equityChart = document.getElementById("equity-chart");
+  dom.tradesNote = document.getElementById("trades-note");
+  dom.tradesBody = document.querySelector("#trades-table tbody");
+  dom.diagnostics = document.getElementById("diagnostics");
+}
+
+function populateStrategies() {
+  dom.strategyName.innerHTML = STRATEGIES.map(
+    (item) => `<option value="${escapeHtml(item.value)}">${escapeHtml(item.label)}</option>`,
+  ).join("");
+}
+
+function bindEvents() {
+  dom.form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    runStrategy();
+  });
+
+  dom.refreshHistory.addEventListener("click", () => {
+    STATE.selectedBacktestId = null;
+    STATE.selectedRecord = null;
+    clearResult();
+    loadHistory({ autoSelectLatest: false });
+  });
+
+  dom.toggleHistory.addEventListener("click", () => {
+    dom.historyPanel.classList.toggle("is-expanded");
+    dom.toggleHistory.textContent = dom.historyPanel.classList.contains("is-expanded")
+      ? "收起"
+      : "展开";
+  });
+}
+
+async function loadHistory(options = {}) {
+  STATE.loading = true;
+  renderLoading();
+  try {
+    const history = await requestJson("/backtests");
+    STATE.history = Array.isArray(history) ? history : [];
+    renderHistory();
+    if (options.autoSelectLatest && STATE.history.length > 0) {
+      const latest = STATE.history[0];
+      if (latest.status === "running") {
+        STATE.selectedBacktestId = latest.backtest_id;
+        renderRunningDetail(latest.backtest_id);
+      } else {
+        await loadBacktest(latest.backtest_id);
+      }
+    }
+  } catch (error) {
+    renderError(error.message || "无法加载历史回测。");
+  } finally {
+    STATE.loading = false;
+    renderLoading();
+  }
+}
+
+async function runStrategy() {
+  if (STATE.running) {
+    return;
+  }
+
+  let payload;
+  try {
+    payload = buildStrategyRequest();
+  } catch (error) {
+    renderError(error.message);
+    return;
+  }
+
+  STATE.running = true;
+  renderRunningState();
+  clearMessage();
+
+  try {
+    const response = await requestJson("/strategy/run", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+      timeoutMs: STATE.requestTimeoutMs,
+    });
+    const record = {
+      backtest_id: response.backtest_id,
+      status: "success",
+      result: response,
+      error: null,
+    };
+    STATE.selectedBacktestId = response.backtest_id;
+    STATE.selectedRecord = record;
+    renderResult(record);
+    await loadHistory({ autoSelectLatest: false });
+  } catch (error) {
+    renderError(error.message, error.backtestId);
+    await loadHistory({ autoSelectLatest: false });
+  } finally {
+    STATE.running = false;
+    renderRunningState();
+  }
+}
+
+async function loadBacktest(backtestId) {
+  STATE.loading = true;
+  renderLoading();
+  try {
+    const record = await requestJson(`/backtests/${encodeURIComponent(backtestId)}`);
+    if (!record || !record.status) {
+      renderError("回测记录数据不完整。");
+      return;
+    }
+    STATE.selectedBacktestId = record.backtest_id;
+    STATE.selectedRecord = record;
+    if (record.status === "running") {
+      renderRunningDetail(record.backtest_id);
+    } else if (record.status === "success") {
+      renderResult(record);
+    } else if (record.status === "failed") {
+      renderFailure(record);
+    } else {
+      renderError("回测记录数据不完整。");
+    }
+    renderHistory();
+  } catch (error) {
+    renderError(error.message || "回测记录不存在或已被删除。", error.backtestId);
+  } finally {
+    STATE.loading = false;
+    renderLoading();
+  }
+}
+
+function buildStrategyRequest() {
+  const assetText = dom.assetInput.value.trim();
+  const startDate = dom.startDate.value.trim();
+  const endDate = dom.endDate.value.trim();
+  if (!assetText.includes(":")) {
+    throw new Error("标的格式应为 stock:000001.SZ");
+  }
+  if (!DATE_PATTERN.test(startDate) || !DATE_PATTERN.test(endDate)) {
+    throw new Error("日期格式应为 YYYYMMDD，例如 20260131");
+  }
+  const [assetType, code] = assetText.split(":");
+  if (!assetType || !code) {
+    throw new Error("标的格式应为 stock:000001.SZ");
+  }
+  return {
+    strategy_name: dom.strategyName.value,
+    scope: {
+      assets: [{ asset_type: assetType, code }],
+      start_date: startDate,
+      end_date: endDate,
+      frequency: "daily",
+      adjust: "none",
+    },
+  };
+}
+
+async function requestJson(url, options = {}) {
+  const timeoutMs = options.timeoutMs;
+  const controller = timeoutMs ? new AbortController() : null;
+  const timeoutId = controller
+    ? window.setTimeout(() => controller.abort(), timeoutMs)
+    : null;
+  try {
+    const response = await fetch(url, {
+      ...options,
+      signal: controller ? controller.signal : options.signal,
+    });
+    const text = await response.text();
+    let data = null;
+    if (text) {
+      try {
+        data = JSON.parse(text);
+      } catch (error) {
+        throw new Error(
+          `后端返回了无法解析的数据。HTTP ${response.status}: ${text.slice(0, 300)}`,
+        );
+      }
+    }
+    if (!response.ok) {
+      const parsed = parseErrorResponse(response.status, data);
+      const error = new Error(parsed.message);
+      error.backtestId = parsed.backtestId;
+      throw error;
+    }
+    return data;
+  } catch (error) {
+    if (error.name === "AbortError") {
+      throw new Error("请求已超过 30 秒，回测可能仍在运行，请稍后刷新历史。");
+    }
+    if (error instanceof TypeError) {
+      throw new Error("无法连接后端，请确认 FastAPI 服务正在运行。");
+    }
+    throw error;
+  } finally {
+    if (timeoutId) {
+      window.clearTimeout(timeoutId);
+    }
+  }
+}
+
+function parseErrorResponse(status, data) {
+  if (status === 422) {
+    const detail = data && data.detail;
+    if (Array.isArray(detail)) {
+      return {
+        message: detail.map(formatValidationError).join("；"),
+        backtestId: null,
+      };
+    }
+    return {
+      message: typeof detail === "string" ? detail : "请求参数未通过后端校验。",
+      backtestId: null,
+    };
+  }
+  if (status === 404) {
+    return {
+      message: data && data.detail ? data.detail : "回测记录不存在或已被删除。",
+      backtestId: null,
+    };
+  }
+  return {
+    message: data && data.detail ? data.detail : `请求失败，HTTP ${status}`,
+    backtestId: data && typeof data.backtest_id === "string" ? data.backtest_id : null,
+  };
+}
+
+function formatValidationError(item) {
+  const loc = Array.isArray(item.loc) && item.loc.length > 0 ? item.loc[item.loc.length - 1] : "";
+  return loc ? `${loc}: ${item.msg}` : item.msg;
+}
+
+function renderHistory() {
+  const visible = STATE.history.slice(0, STATE.historyLimit);
+  dom.historyLimitNote.hidden = STATE.history.length <= STATE.historyLimit;
+  dom.historyLimitNote.textContent = HISTORY_LIMIT_TEXT;
+  if (visible.length === 0) {
+    dom.historyList.innerHTML = '<div class="panel-note">暂无回测记录，先运行一次策略。</div>';
+    return;
+  }
+  dom.historyList.innerHTML = visible.map((item) => {
+    const selected = item.backtest_id === STATE.selectedBacktestId ? " is-selected" : "";
+    return `
+      <button class="history-item${selected}" type="button" data-backtest-id="${escapeHtml(item.backtest_id)}">
+        <strong>${escapeHtml(item.strategy_name || "unknown")}</strong>
+        <span class="status-${escapeHtml(item.status || "running")}">${escapeHtml(item.status || "running")}</span>
+        <span>${formatPercent(item.total_return)} / ${formatPercent(item.max_drawdown)}</span>
+        <span class="mono">${escapeHtml(item.created_at || "")}</span>
+      </button>
+    `;
+  }).join("");
+  dom.historyList.querySelectorAll("[data-backtest-id]").forEach((button) => {
+    button.addEventListener("click", () => loadBacktest(button.dataset.backtestId));
+  });
+}
+
+function renderResult(recordOrResponse) {
+  const result = recordOrResponse.result || recordOrResponse;
+  if (!result || !result.metrics) {
+    renderError("回测记录数据不完整。");
+    return;
+  }
+  clearMessage();
+  dom.selectedBacktestId.textContent = recordOrResponse.backtest_id || result.backtest_id || "未记录";
+  dom.metricTotalReturn.textContent = formatPercent(result.metrics.total_return);
+  dom.metricMaxDrawdown.textContent = formatPercent(result.metrics.max_drawdown);
+  dom.metricStartValue.textContent = formatNumber(result.metrics.start_value);
+  dom.metricEndValue.textContent = formatNumber(result.metrics.end_value);
+  renderChart(Array.isArray(result.equity_curve) ? result.equity_curve : []);
+  renderTrades(Array.isArray(result.trades) ? result.trades : []);
+  renderDiagnostics(result.payload || {});
+}
+
+function renderFailure(record) {
+  const error = record.error || {};
+  dom.selectedBacktestId.textContent = record.backtest_id || "失败记录";
+  resetMetrics();
+  renderChart([]);
+  renderTrades([]);
+  renderError(error.message || "回测失败。", record.backtest_id);
+  dom.diagnostics.innerHTML = `
+    <div>错误类型：${escapeHtml(error.type || "Error")}</div>
+    <div>错误消息：${escapeHtml(error.message || "")}</div>
+    <details>
+      <summary>traceback</summary>
+      <pre>${escapeHtml(error.traceback || "")}</pre>
+    </details>
+  `;
+}
+
+function renderRunningDetail(backtestId) {
+  STATE.selectedBacktestId = backtestId;
+  dom.selectedBacktestId.textContent = backtestId || "running";
+  resetMetrics();
+  renderChart([]);
+  renderTrades([]);
+  renderInfo("回测运行中，暂无结果");
+  dom.diagnostics.textContent = "回测运行中，暂无结果";
+}
+
+function renderChart(equityCurve) {
+  dom.equityChart.innerHTML = "";
+  dom.chartNote.textContent = "";
+  if (!equityCurve.length) {
+    dom.chartNote.textContent = "暂无净值曲线数据。";
+    return;
+  }
+  const sampled = downsampleCurve(equityCurve, MAX_CHART_POINTS);
+  if (sampled.length < equityCurve.length) {
+    dom.chartNote.textContent = "净值曲线已降采样显示";
+  }
+  const values = sampled.map((point) => Number(point.value)).filter((value) => Number.isFinite(value));
+  if (!values.length) {
+    dom.chartNote.textContent = "暂无净值曲线数据。";
+    return;
+  }
+  const min = Math.min(...values);
+  const max = Math.max(...values);
+  const spread = max - min || 1;
+  const width = 800;
+  const height = 260;
+  const points = sampled.map((point, index) => {
+    const value = Number(point.value);
+    const x = sampled.length === 1 ? 0 : (index / (sampled.length - 1)) * width;
+    const y = height - ((value - min) / spread) * (height - 24) - 12;
+    return `${index === 0 ? "M" : "L"} ${x.toFixed(2)} ${y.toFixed(2)}`;
+  }).join(" ");
+  dom.equityChart.innerHTML = `
+    <path d="${points}" fill="none" stroke="#C7A64B" stroke-width="3" stroke-linejoin="round" />
+  `;
+}
+
+function downsampleCurve(equityCurve, maxPoints) {
+  if (equityCurve.length <= maxPoints) {
+    return equityCurve;
+  }
+  const result = [equityCurve[0]];
+  const step = (equityCurve.length - 2) / (maxPoints - 2);
+  for (let index = 1; index < maxPoints - 1; index += 1) {
+    result.push(equityCurve[Math.round(index * step)]);
+  }
+  result.push(equityCurve[equityCurve.length - 1]);
+  return result;
+}
+
+function renderTrades(trades) {
+  if (!trades.length) {
+    dom.tradesNote.textContent = "本次回测没有产生交易。";
+    dom.tradesBody.innerHTML = "";
+    return;
+  }
+  dom.tradesNote.textContent = `${trades.length} 条交易`;
+  dom.tradesBody.innerHTML = trades.map((trade) => `
+    <tr>
+      <td>${escapeHtml(trade.trade_date || "")}</td>
+      <td>${escapeHtml(formatAsset(trade.asset))}</td>
+      <td>${escapeHtml(trade.side || "")}</td>
+      <td>${formatNumber(trade.price)}</td>
+      <td>${formatNumber(trade.quantity, 6)}</td>
+      <td>${formatNumber(trade.amount)}</td>
+    </tr>
+  `).join("");
+}
+
+function renderDiagnostics(payload) {
+  const diagnostics = {
+    warnings: payload.warnings || [],
+    ignored_signals: payload.ignored_signals || [],
+  };
+  if (!diagnostics.warnings.length && !diagnostics.ignored_signals.length) {
+    dom.diagnostics.textContent = "暂无诊断信息。";
+    return;
+  }
+  dom.diagnostics.textContent = JSON.stringify(diagnostics, null, 2);
+}
+
+function renderError(message, backtestId) {
+  STATE.error = message;
+  dom.message.hidden = false;
+  dom.message.className = "message message-error";
+  const hint = backtestId ? ` 可在历史记录中查看：${backtestId}` : "";
+  dom.message.textContent = `${message}${hint}`;
+}
+
+function renderInfo(message) {
+  dom.message.hidden = false;
+  dom.message.className = "message message-info";
+  dom.message.textContent = message;
+}
+
+function clearMessage() {
+  STATE.error = null;
+  dom.message.hidden = true;
+  dom.message.textContent = "";
+}
+
+function clearResult() {
+  dom.selectedBacktestId.textContent = "未选择回测";
+  resetMetrics();
+  renderChart([]);
+  renderTrades([]);
+  dom.diagnostics.textContent = "暂无诊断信息。";
+}
+
+function resetMetrics() {
+  dom.metricTotalReturn.textContent = "--";
+  dom.metricMaxDrawdown.textContent = "--";
+  dom.metricStartValue.textContent = "--";
+  dom.metricEndValue.textContent = "--";
+}
+
+function renderLoading() {
+  dom.historyLoading.hidden = !STATE.loading;
+}
+
+function renderRunningState() {
+  dom.runButton.disabled = STATE.running;
+  dom.runButton.classList.toggle("is-running", STATE.running);
+  dom.runButton.textContent = STATE.running ? "回测运行中..." : "运行回测";
+}
+
+function formatPercent(value) {
+  if (value === null || value === undefined || Number.isNaN(Number(value))) {
+    return "--";
+  }
+  return `${(Number(value) * 100).toFixed(2)}%`;
+}
+
+function formatNumber(value, digits = 4) {
+  if (value === null || value === undefined || Number.isNaN(Number(value))) {
+    return "--";
+  }
+  return Number(value).toFixed(digits);
+}
+
+function formatAsset(asset) {
+  if (!asset) {
+    return "";
+  }
+  return `${asset.asset_type || ""}:${asset.code || ""}`;
+}
+
+function escapeHtml(value) {
+  return String(value)
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#039;");
+}
