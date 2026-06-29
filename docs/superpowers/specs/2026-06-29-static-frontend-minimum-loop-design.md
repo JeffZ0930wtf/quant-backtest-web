@@ -57,6 +57,172 @@ FastAPI 在 `create_app()` 中挂载：
 
 不引入外部 CDN，避免网络依赖。净值曲线第一期使用内置 SVG 折线图渲染，不使用第三方图表库。
 
+## API 契约
+
+前端第一期只依赖以下后端字段。字段不存在或类型异常时，页面显示“数据不完整”，不抛出未捕获 JS 错误。
+
+### `POST /strategy/run`
+
+请求体：
+
+```json
+{
+  "strategy_name": "ma5-cross",
+  "scope": {
+    "assets": [{"asset_type": "stock", "code": "000001.SZ"}],
+    "start_date": "20260101",
+    "end_date": "20260131",
+    "frequency": "daily",
+    "adjust": "none"
+  }
+}
+```
+
+成功响应：HTTP 200。`backtest_id` 在顶层，回测结果字段也在顶层。
+
+```json
+{
+  "backtest_id": "9f3a5e0e713d4d9f90d0f7b4d2df3421",
+  "strategy_name": "ma5-cross",
+  "scope": {
+    "assets": [{"asset_type": "stock", "code": "000001.SZ"}],
+    "start_date": "20260101",
+    "end_date": "20260131",
+    "frequency": "daily",
+    "adjust": "none"
+  },
+  "payload": {
+    "warnings": [],
+    "ignored_signals": []
+  },
+  "equity_curve": [
+    {"trade_date": "20260105", "value": 1.02, "return_rate": 0.02}
+  ],
+  "trades": [
+    {
+      "trade_date": "20260105",
+      "asset": {"asset_type": "stock", "code": "000001.SZ"},
+      "side": "buy",
+      "price": 10.5,
+      "quantity": 0.0952380952,
+      "amount": 1.0
+    }
+  ],
+  "metrics": {
+    "start_value": 1.0,
+    "end_value": 1.02,
+    "total_return": 0.02,
+    "max_drawdown": 0.01
+  }
+}
+```
+
+数值语义：
+
+- `total_return`、`max_drawdown`、`return_rate` 均为小数，不是百分比字符串。前端展示时格式化为百分比。
+- `value`、`start_value`、`end_value` 是归一化净值。
+- `price`、`quantity`、`amount` 是数字，前端按最多 4 到 6 位小数展示。
+
+业务失败响应：HTTP 400。
+
+```json
+{
+  "detail": "Unknown strategy: missing-strategy",
+  "backtest_id": "9f3a5e0e713d4d9f90d0f7b4d2df3421"
+}
+```
+
+非预期失败响应：HTTP 500。结构与 HTTP 400 一致，`detail` 是错误消息，`backtest_id` 指向已保存的 failed 记录。
+
+参数校验失败可能由 FastAPI 在进入业务逻辑前返回 HTTP 422，此时通常没有 `backtest_id`。前端只展示校验错误，不提示“可在历史中查看”。
+
+### `GET /backtests`
+
+成功响应：HTTP 200，返回最近回测摘要数组。
+
+```json
+[
+  {
+    "backtest_id": "9f3a5e0e713d4d9f90d0f7b4d2df3421",
+    "strategy_name": "ma5-cross",
+    "status": "success",
+    "created_at": "2026-06-29T02:00:00+00:00",
+    "finished_at": "2026-06-29T02:00:01+00:00",
+    "total_return": 0.12,
+    "max_drawdown": 0.03
+  }
+]
+```
+
+字段类型：
+
+- `status`: `"running" | "success" | "failed"`
+- `created_at`: UTC ISO 8601 字符串。
+- `finished_at`: UTC ISO 8601 字符串或 `null`。
+- `total_return`: `number | null`
+- `max_drawdown`: `number | null`
+
+前端第一期只显示最近 50 条；如果后端返回超过 50 条，列表底部显示“仅显示最近 50 条”。
+
+### `GET /backtests/{backtest_id}`
+
+成功响应：HTTP 200，返回完整记录。
+
+```json
+{
+  "backtest_id": "9f3a5e0e713d4d9f90d0f7b4d2df3421",
+  "strategy_name": "ma5-cross",
+  "scope": {
+    "assets": [{"asset_type": "stock", "code": "000001.SZ"}],
+    "start_date": "20260101",
+    "end_date": "20260131",
+    "frequency": "daily",
+    "adjust": "none"
+  },
+  "status": "success",
+  "created_at": "2026-06-29T02:00:00+00:00",
+  "started_at": "2026-06-29T02:00:00+00:00",
+  "finished_at": "2026-06-29T02:00:01+00:00",
+  "result": {
+    "strategy_name": "ma5-cross",
+    "scope": {},
+    "payload": {},
+    "equity_curve": [],
+    "trades": [],
+    "metrics": {}
+  },
+  "error": null
+}
+```
+
+失败记录示例：
+
+```json
+{
+  "backtest_id": "9f3a5e0e713d4d9f90d0f7b4d2df3421",
+  "strategy_name": "missing-strategy",
+  "scope": {},
+  "status": "failed",
+  "created_at": "2026-06-29T02:00:00+00:00",
+  "started_at": "2026-06-29T02:00:00+00:00",
+  "finished_at": "2026-06-29T02:00:01+00:00",
+  "result": null,
+  "error": {
+    "type": "ValueError",
+    "message": "Unknown strategy: missing-strategy",
+    "traceback": "Traceback ..."
+  }
+}
+```
+
+详情 404 响应：
+
+```json
+{
+  "detail": "Backtest run not found: missing-id"
+}
+```
+
 ## 页面结构
 
 页面首屏就是工作台，不做营销落地页。
@@ -87,6 +253,13 @@ FastAPI 在 `create_app()` 中挂载：
 ```text
 策略运行 -> 结果总览 -> 净值曲线 -> 交易记录 -> 历史列表
 ```
+
+移动端约束：
+
+- 历史列表放在结果内容后方，标题行提供“展开/收起历史”按钮，默认收起。
+- 交易记录表格外层使用 `overflow-x: auto`，不允许撑破屏幕。
+- 指标区使用两列网格；小于 420px 时退化为单列。
+- 净值曲线保持固定高度 240px，宽度自适应容器。
 
 ## 视觉方向
 
@@ -125,6 +298,7 @@ FastAPI 在 `create_app()` 中挂载：
 3. JS 调用 `GET /backtests`。
 4. 历史列表为空时显示空状态：“暂无回测记录，先运行一次策略。”
 5. 历史列表非空时默认加载最新一条详情。
+6. 如果历史记录超过 50 条，前端只渲染前 50 条，并显示截断提示。
 
 ### 运行策略
 
@@ -145,8 +319,11 @@ FastAPI 在 `create_app()` 中挂载：
 ```
 
 3. 调用 `POST /strategy/run`。
-4. 成功时渲染结果，并刷新历史列表。
-5. 失败时展示后端返回的 `detail` 和 `backtest_id`，并刷新历史列表，让用户可查看失败详情。
+4. 请求发出后设置 `running=true`，禁用运行按钮，按钮文案改为“回测运行中…”。
+5. 使用 `AbortController` 设置 30 秒前端超时。超时后显示：“请求已超过 30 秒，回测可能仍在运行，请稍后刷新历史。”
+6. 成功时渲染结果，并刷新历史列表。
+7. 失败时展示后端返回的 `detail`；仅当响应包含 `backtest_id` 时，才提示用户可在历史中查看失败详情。
+8. 请求结束或超时后恢复运行按钮。
 
 ### 查看历史详情
 
@@ -165,7 +342,10 @@ JS 内部维护简单状态对象：
   selectedBacktestId: null,
   selectedRecord: null,
   loading: false,
-  error: null
+  running: false,
+  error: null,
+  historyLimit: 50,
+  requestTimeoutMs: 30000
 }
 ```
 
@@ -190,6 +370,7 @@ stock:000001.SZ
 
 解析规则：
 
+- 输入先执行 `trim()`。
 - `asset_type` 是冒号前缀，如 `stock`。
 - `code` 是冒号后缀，如 `000001.SZ`。
 - 输入不含冒号时前端直接提示：“标的格式应为 stock:000001.SZ”。
@@ -205,7 +386,22 @@ stock:000001.SZ
 YYYYMMDD
 ```
 
-第一期不做交易日校验，只做非空和 8 位数字校验。更深的行情可用性错误由后端返回。
+日期前端校验规则：
+
+```text
+^(19|20)\d{2}(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])$
+```
+
+第一期不做交易日校验，也不校验 2 月 30 日这类日历细节；只提前拦截明显格式、月份、日期范围错误。更深的行情可用性错误由后端返回。
+
+策略下拉选项由 JS 常量维护：
+
+```js
+const STRATEGIES = [
+  { value: "buy-and-hold", label: "Buy and hold" },
+  { value: "ma5-cross", label: "MA5 cross" }
+];
+```
 
 ## 结果渲染
 
@@ -243,13 +439,37 @@ YYYYMMDD
 暂无净值曲线数据。
 ```
 
+### 净值曲线 SVG
+
+曲线使用单个 `<path>` 的 `d` 属性绘制，不为每个点创建 DOM 节点。
+
+坐标纸背景使用 CSS 背景实现，避免 SVG `<pattern>` 重绘成本：
+
+```css
+.chart {
+  background-image:
+    linear-gradient(#d7ded2 1px, transparent 1px),
+    linear-gradient(90deg, #d7ded2 1px, transparent 1px);
+  background-size: 48px 48px;
+}
+```
+
+数据点处理：
+
+- `equity_curve.length <= 500`：全部绘制。
+- `equity_curve.length > 500`：按索引等距降采样到最多 500 个点，并保留首尾点。
+- 降采样后在图表角落显示：“净值曲线已降采样显示”。
+
 ## 错误处理
 
 - 网络错误：显示“无法连接后端，请确认 FastAPI 服务正在运行。”
 - HTTP 400：显示后端 `detail`，并在有 `backtest_id` 时提示可在历史中查看失败记录。
 - HTTP 500：显示后端 `detail`，并保留 `backtest_id`。
+- HTTP 422：显示“请求参数未通过后端校验”，并列出后端返回的字段错误；不提示历史中查看。
 - 历史详情 404：显示“回测记录不存在或已被删除。”
-- JSON 解析失败：显示“后端返回了无法解析的数据。”
+- 历史详情返回 200 但缺少 `status`、`result` 或 `error` 等关键字段：显示“回测记录数据不完整。”
+- JSON 解析失败：显示“后端返回了无法解析的数据”，附加 HTTP 状态码和截断到 300 字符的原始响应预览。
+- 请求超时：显示“请求已超过 30 秒，回测可能仍在运行，请稍后刷新历史。”
 
 所有错误都保留页面可操作，不阻塞用户刷新历史或重新运行策略。
 
@@ -279,6 +499,18 @@ YYYYMMDD
 
 - `index.html` 包含策略表单、历史列表容器、结果容器。
 - `app.js` 包含对 `/strategy/run`、`/backtests`、`/backtests/{backtest_id}` 的调用。
+- `app.js` 包含 `AbortController` 和 30 秒超时逻辑。
+- `app.js` 包含 `running` 防重复提交逻辑。
+- `app.js` 包含历史列表 50 条截断逻辑。
+- `app.js` 包含净值曲线 500 点降采样逻辑。
+- `app.js` 包含 `trim()` 标的解析和日期正则校验。
+
+端到端冒烟测试：
+
+- 使用 Playwright 或等价浏览器测试打开 `/app`。
+- 检查策略下拉、标的输入、日期输入、运行按钮、历史列表、结果容器存在。
+- 使用测试后端或现有测试数据触发一次 `buy-and-hold` 运行。
+- 断言页面出现 `backtest_id`、指标区和历史列表记录。
 
 浏览器验证：
 
@@ -286,18 +518,22 @@ YYYYMMDD
 - 打开 `/app`。
 - 页面首屏无布局重叠。
 - 历史列表可加载。
+- 运行按钮提交期间禁用，并显示“回测运行中…”。
 - 使用已有本地行情运行 `buy-and-hold`，页面可显示 `backtest_id` 和指标。
 - 点击历史记录可加载详情。
+- 将浏览器宽度缩小到移动端尺寸，确认单列布局、历史折叠和交易表横向滚动正常。
 
 如果本地行情不足导致运行失败，也应能展示失败信息和 `backtest_id`。
 
 ## 第一阶段实施顺序
 
-1. 新增静态前端路由失败测试。
+1. 编写静态路由的自动化测试。
 2. 实现 FastAPI 静态文件挂载和 `/app`。
 3. 新增静态页面骨架。
-4. 实现 API 客户端和表单提交。
-5. 实现历史列表与详情加载。
-6. 实现指标、净值曲线、交易记录和错误状态渲染。
-7. 更新开发日志。
-8. 运行 `pytest`、`ruff`，并用浏览器验证 `/app`。
+4. 实现 API 客户端，明确处理 HTTP 200、400、422、500、404、网络错误和 JSON 解析失败。
+5. 实现表单校验、运行中状态、防重复提交和 30 秒超时。
+6. 实现历史列表、50 条截断和详情加载。
+7. 实现指标、净值曲线、500 点降采样、交易记录和错误状态渲染。
+8. 实现移动端单列、历史折叠和交易表横向滚动。
+9. 更新开发日志。
+10. 运行 `pytest`、`ruff`，并用浏览器验证 `/app`。
