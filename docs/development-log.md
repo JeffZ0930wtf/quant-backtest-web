@@ -1,5 +1,47 @@
 # 开发日志
 
+## 2026-06-29 回测结果持久化设计
+
+当前电脑：电脑A
+当前开发目录：
+
+```text
+D:\Desktop\quant-backtest-web
+```
+
+本轮目标：
+
+- 为回测历史记录、结果详情和后续前端展示设计第一期本地持久化方案。
+- 保持同步执行和本地 JSON 文件存储，不引入数据库、异步队列或用户系统。
+- 明确失败记录、原子写入、时间戳、摘要字段和 API/CLI 兼容性边界。
+
+新增文档：
+
+```text
+docs/superpowers/specs/2026-06-29-backtest-run-persistence-design.md
+```
+
+核心约定：
+
+- 每次策略运行生成唯一 `backtest_id`。
+- 结果文件保存到 `settings.paths.result_dir / "backtests"`。
+- 写入采用 `.tmp` 文件加 `Path.replace()` 原子替换。
+- 持久层统一保存 UTC ISO 8601 时间。
+- `GET /backtests` 默认返回最近 100 条摘要。
+- 摘要指标从 `result["metrics"]["total_return"]` 和 `result["metrics"]["max_drawdown"]` 提取，缺失时为 `null`。
+- 失败响应保持字符串 `detail`，并在顶层新增 `backtest_id`。
+- 进程异常终止导致的 `running` 残留第一期只展示，不自动清理。
+
+验证结果：
+
+```text
+git diff --check
+无空白错误
+
+文档检索
+未发现 TBD、TODO、待定、Asia/Shanghai、+08:00 或嵌套 detail 旧格式残留
+```
+
 ## 2026-06-29 回测引擎第一期
 
 当前电脑：电脑A  

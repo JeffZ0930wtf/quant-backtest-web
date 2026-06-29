@@ -26,6 +26,9 @@
 - 用户、权限、共享。
 - 回测结果删除、重跑、标签、备注。
 - 前端页面。
+- 多进程高并发文件锁。
+- `running` 残留记录的自动清理或自动修复。
+- 大规模历史记录索引、数据库分页或查询优化。
 
 这些能力在文件存储模型稳定后再进入后续阶段。
 
@@ -38,6 +41,15 @@ results/backtests/<backtest_id>.json
 ```
 
 `results/` 目录已经被 `.gitignore` 忽略，真实回测结果不会进入 Git。
+
+所有写入采用原子替换：
+
+```text
+results/backtests/<backtest_id>.tmp
+results/backtests/<backtest_id>.json
+```
+
+写入流程为先写完整 `.tmp` 文件，再用 `Path.replace()` 原子替换目标 `.json` 文件。`list()` 和 `get()` 只读取 `.json` 文件并忽略 `.tmp` 文件。这样进程崩溃时最多留下旧的完整 JSON 或临时文件，不会读取半写入的目标文件。
 
 `backtest_id` 使用 UUID4 hex 字符串，例如：
 
@@ -63,20 +75,23 @@ results/backtests/<backtest_id>.json
 
 - `backtest_id`: `str`
 - `strategy_name`: `str`
-- `scope`: `dict`
+- `scope`: `dict`，保存本次策略运行请求的范围与参数。
 - `status`: `BacktestRunStatus`
-- `created_at`: ISO 8601 字符串，Asia/Shanghai 本地时间。
-- `started_at`: ISO 8601 字符串。
-- `finished_at`: ISO 8601 字符串或 `null`。
-- `result`: `dict` 或 `null`，成功时保存 `StrategyResult.to_dict()`。
+- `created_at`: ISO 8601 UTC 字符串。
+- `started_at`: ISO 8601 UTC 字符串。
+- `finished_at`: ISO 8601 UTC 字符串或 `null`。
+- `result`: `dict` 或 `null`，成功时保存 `StrategyResult.to_dict()` 的 JSON 可序列化结果。
 - `error`: `dict` 或 `null`。
+
+第一期为同步执行，创建 `running` 记录时同时设置 `created_at` 和 `started_at`，两者通常相同。持久层统一存 UTC 时间，展示层如需本地时间再转换。
 
 `error` 结构：
 
 - `type`: `str`
 - `message`: `str`
+- `traceback`: `str | null`
 
-第一期只保存可 JSON 序列化内容，不保存 DataFrame、Python 对象或异常堆栈。
+第一期只保存可 JSON 序列化内容，不保存 DataFrame 或 Python 对象。异常堆栈以字符串形式保存在本地文件中，便于开发排查；API 对外可以只返回错误消息，不必展示 `traceback`。
 
 ## 存储服务
 
@@ -86,12 +101,13 @@ results/backtests/<backtest_id>.json
 
 职责：
 
-- 根据 `result_dir` 创建 `results/backtests/`。
+- 根据 `result_dir` 创建 `results/backtests/`。如果 `result_dir` 是相对路径，则基于项目根目录解析。
 - 创建 `running` 记录。
 - 保存成功结果。
 - 保存失败错误。
 - 读取单条记录。
 - 按 `created_at` 倒序列出记录摘要。
+- 使用 `.tmp` 文件加 `Path.replace()` 完成原子写入。
 
 方法：
 
@@ -99,9 +115,11 @@ results/backtests/<backtest_id>.json
 - `save_success(record, result) -> BacktestRunRecord`
 - `save_failure(record, error) -> BacktestRunRecord`
 - `get(backtest_id) -> BacktestRunRecord`
-- `list() -> list[BacktestRunSummary]`
+- `list(limit=100) -> list[BacktestRunSummary]`
 
 `get()` 找不到文件时抛出 `FileNotFoundError`，API 层转换为 HTTP 404。
+
+如果进程在创建 `running` 记录后被强制终止，该记录可能永久停留在 `running` 状态。第一期不自动删除、不自动改为失败；`list()` 继续按原状态返回，后续异步任务阶段再引入超时与清理机制。
 
 ### `BacktestRunSummary`
 
@@ -117,7 +135,12 @@ results/backtests/<backtest_id>.json
 - `total_return`
 - `max_drawdown`
 
-若回测失败或结果为空，`total_return` 和 `max_drawdown` 为 `null`。
+摘要指标从完整结果中提取：
+
+- `total_return`: `record.result["metrics"]["total_return"]`
+- `max_drawdown`: `record.result["metrics"]["max_drawdown"]`
+
+若回测失败、结果为空、字段缺失或结构异常，`total_return` 和 `max_drawdown` 为 `null`。
 
 ## API 设计
 
@@ -145,14 +168,12 @@ results/backtests/<backtest_id>.json
 
 - 原有顶层结果字段保留。
 - 只新增 `backtest_id`。
-- 如果策略运行失败，第一期继续返回 HTTP 400，同时保存 `failed` 记录。失败响应可以包含 `backtest_id`：
+- 如果策略运行失败，第一期继续返回 HTTP 400，同时保存 `failed` 记录。当前错误响应的 `detail` 保持字符串，以兼容 FastAPI 现有错误格式；`backtest_id` 放在顶层：
 
 ```json
 {
-  "detail": {
-    "backtest_id": "9f3a5e0e713d4d9f90d0f7b4d2df3421",
-    "message": "Unknown strategy: missing-strategy"
-  }
+  "detail": "Unknown strategy: missing-strategy",
+  "backtest_id": "9f3a5e0e713d4d9f90d0f7b4d2df3421"
 }
 ```
 
@@ -166,8 +187,8 @@ results/backtests/<backtest_id>.json
     "backtest_id": "9f3a5e0e713d4d9f90d0f7b4d2df3421",
     "strategy_name": "ma5-cross",
     "status": "success",
-    "created_at": "2026-06-29T10:00:00+08:00",
-    "finished_at": "2026-06-29T10:00:01+08:00",
+    "created_at": "2026-06-29T02:00:00+00:00",
+    "finished_at": "2026-06-29T02:00:01+00:00",
     "total_return": 0.12,
     "max_drawdown": 0.03
   }
@@ -190,14 +211,21 @@ results/backtests/<backtest_id>.json
 
 CLI 也将结果保存到 `settings.paths.result_dir / "backtests"`。
 
+当前 CLI 已经通过 `_echo_records` 输出 JSON；第一期只在现有 JSON 顶层增加 `backtest_id`，不切换输出格式，也不新增 `--json` 标志。
+
 第一期不新增历史列表 CLI；后续如需要再增加 `backtest list` 和 `backtest show`。
 
 ## 错误处理
 
 - `result_dir` 不存在：自动创建。
+- `result_dir` 为相对路径：基于项目根目录解析，避免因当前工作目录不同写入到非预期位置。
 - 回测成功但保存文件失败：向调用方抛出错误，因为结果无法进入系统历史。
 - 策略名错误、scope 错误、行情错误：保存 `failed` 记录，并由 API/CLI 返回原有错误语义。
 - JSON 文件损坏：`get()` 和 `list()` 抛出 `ValueError`；API 返回 HTTP 500。第一期不做自动修复。
+- `.tmp` 临时文件：`list()` 和 `get()` 忽略，不作为有效回测记录。
+- `running` 残留：如果进程在运行中被强制终止，记录会停留在 `running`。第一期只展示原状态，不自动判断 stale，也不自动改写。
+- 结果序列化：只持久化 `StrategyResult.to_dict()` 返回的 JSON 可序列化结构；如出现 `numpy` 标量等不可序列化对象，应在 `to_dict()` 边界转换。
+- 文件规模：第一期面向个人使用，假设记录数小于 1000。10 年日线回测约 2500 个净值点，单条 JSON 体量通常可接受。列表默认返回最近 100 条，后续再引入索引文件、分页或数据库。
 
 ## 测试策略
 
@@ -206,18 +234,25 @@ CLI 也将结果保存到 `settings.paths.result_dir / "backtests"`。
 - `BacktestRunStore` 能创建 running 记录。
 - `save_success()` 保存完整结果并能读取。
 - `save_failure()` 保存错误信息。
+- `save_failure()` 将异常堆栈字符串写入文件。
+- 写入使用 `.tmp` 加原子替换，`list()` 忽略 `.tmp` 文件。
 - `list()` 按 `created_at` 倒序返回摘要。
+- `list()` 默认限制最近 100 条。
+- `list()` 从 `result["metrics"]["total_return"]` 和 `result["metrics"]["max_drawdown"]` 安全提取摘要指标，缺失时返回 `null`。
+- `running` 残留记录会按 `running` 原状态返回，不做自动清理。
+- 时间戳为 UTC ISO 8601 字符串。
+- 相对 `result_dir` 会被解析到项目根目录下。
 - `POST /strategy/run` 成功时返回 `backtest_id` 并写入文件。
-- `POST /strategy/run` 失败时保存 failed 记录。
+- `POST /strategy/run` 失败时保存 failed 记录，并返回字符串 `detail` 与顶层 `backtest_id`。
 - `GET /backtests` 返回摘要列表。
 - `GET /backtests/{backtest_id}` 返回详情。
 - CLI `strategy run` 输出 `backtest_id` 并写入文件。
 
 ## 第一阶段实施顺序
 
-1. 新增 `app/backtest/runs.py`，实现文件存储模型和 `BacktestRunStore`。
+1. 新增 `app/backtest/runs.py`，实现文件存储模型、UTC 时间戳、原子写入、默认列表限制和 `BacktestRunStore`。
 2. 新增 `app/api/routes/backtests.py`，实现列表与详情查询。
-3. 改造 `POST /strategy/run`，保存成功和失败记录，并返回 `backtest_id`。
+3. 改造 `POST /strategy/run`，保存成功和失败记录，成功响应新增 `backtest_id`，失败响应保持字符串 `detail` 并新增顶层 `backtest_id`。
 4. 改造 CLI `strategy run`，保存成功结果并输出 `backtest_id`。
 5. 更新开发日志。
 6. 运行 `pytest` 和 `ruff`。
