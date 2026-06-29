@@ -14,6 +14,7 @@ D:\Desktop\quant-backtest-web
 - 为回测历史记录、结果详情和后续前端展示设计第一期本地持久化方案。
 - 保持同步执行和本地 JSON 文件存储，不引入数据库、异步队列或用户系统。
 - 明确失败记录、原子写入、时间戳、摘要字段和 API/CLI 兼容性边界。
+- 补充跨平台原子替换、异常兜底、结果序列化验证和列表扩展边界。
 
 新增文档：
 
@@ -25,11 +26,13 @@ docs/superpowers/specs/2026-06-29-backtest-run-persistence-design.md
 
 - 每次策略运行生成唯一 `backtest_id`。
 - 结果文件保存到 `settings.paths.result_dir / "backtests"`。
-- 写入采用 `.tmp` 文件加 `Path.replace()` 原子替换。
-- 持久层统一保存 UTC ISO 8601 时间。
-- `GET /backtests` 默认返回最近 100 条摘要。
+- 写入采用 `.tmp` 文件加 `os.replace()` 原子替换。
+- 持久层统一保存 UTC ISO 8601 时间，并以 `+00:00` 结尾。
+- `GET /backtests` 第一阶段不暴露分页参数，默认返回最近 100 条摘要；Store 预留 `offset=0`。
 - 摘要指标从 `result["metrics"]["total_return"]` 和 `result["metrics"]["max_drawdown"]` 提取，缺失时为 `null`。
-- 失败响应保持字符串 `detail`，并在顶层新增 `backtest_id`。
+- 业务失败响应保持字符串 `detail`，并通过 `JSONResponse` 在顶层新增 `backtest_id`。
+- 非预期异常和结果 JSON 序列化失败也会保存 `failed` 记录，记录 `traceback`，API 返回 HTTP 500。
+- `GET /backtests/{backtest_id}` 在本地单用户模式下返回完整 `error.traceback`。
 - 进程异常终止导致的 `running` 残留第一期只展示，不自动清理。
 
 验证结果：
