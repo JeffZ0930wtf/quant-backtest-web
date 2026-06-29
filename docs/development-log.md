@@ -1,5 +1,35 @@
 # 开发日志
 
+## 2026-06-29 静态前端最小闭环设计
+
+当前电脑：电脑A
+当前开发目录：
+
+```text
+D:\Desktop\quant-backtest-web
+```
+
+本轮目标：
+
+- 为前端最小闭环编写设计文档。
+- 确定第一期采用 FastAPI 静态页面，不引入 React/Vite/Node 构建链。
+- 明确 `/app` 页面结构、视觉方向、数据流、错误处理和测试策略。
+
+新增文档：
+
+```text
+docs/superpowers/specs/2026-06-29-static-frontend-minimum-loop-design.md
+```
+
+核心约定：
+
+- 页面入口为 `/app`。
+- 静态资源目录为 `app/web/static/`。
+- 第一阶段复用现有 `POST /strategy/run`、`GET /backtests`、`GET /backtests/{backtest_id}`。
+- 页面支持策略运行、结果展示、历史列表和历史详情。
+- 净值曲线第一期使用内置 SVG 渲染，不引入图表库。
+- 页面视觉方向为本地量化研究工作台，强调密集、可扫描和数据对齐。
+
 ## 2026-06-29 回测历史 CLI 查询
 
 当前电脑：电脑A
