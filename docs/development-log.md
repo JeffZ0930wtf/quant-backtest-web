@@ -34,6 +34,10 @@ docs/superpowers/specs/2026-06-29-static-frontend-minimum-loop-design.md
 - 历史列表第一期前端只显示最近 50 条。
 - 净值曲线超过 500 个点时前端降采样显示。
 - 移动端使用单列布局、历史折叠和交易表横向滚动。
+- 补充 `renderResult()` 对运行成功响应和历史详情 `record.result` 的归一化规则。
+- 补充 HTTP 422 `detail` 数组解析、`AbortError` 超时处理和 `running/loading` 状态职责。
+- 明确点击“刷新历史”会清空当前详情且不自动加载最新记录。
+- 说明 Playwright 仅作为本地验证工具，不进入第一期前端构建链。
 
 ## 2026-06-29 回测历史 CLI 查询
 

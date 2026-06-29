@@ -134,7 +134,30 @@ FastAPI 在 `create_app()` 中挂载：
 
 非预期失败响应：HTTP 500。结构与 HTTP 400 一致，`detail` 是错误消息，`backtest_id` 指向已保存的 failed 记录。
 
+如果未来某类 500 发生在回测记录创建前，`backtest_id` 可能缺失或为 `null`。前端仅在 `backtest_id` 为非空字符串时提示“可在历史中查看”。
+
 参数校验失败可能由 FastAPI 在进入业务逻辑前返回 HTTP 422，此时通常没有 `backtest_id`。前端只展示校验错误，不提示“可在历史中查看”。
+
+HTTP 422 默认响应结构：
+
+```json
+{
+  "detail": [
+    {
+      "loc": ["body", "scope", "start_date"],
+      "msg": "field required",
+      "type": "value_error.missing"
+    }
+  ]
+}
+```
+
+前端解析规则：
+
+- 如果 `detail` 是数组，逐项读取 `msg`。
+- 如果存在 `loc`，取最后一段字段名作为前缀，例如 `start_date: field required`。
+- 如果 `detail` 是字符串，直接展示。
+- 如果结构未知，展示“请求参数未通过后端校验”。
 
 ### `GET /backtests`
 
@@ -261,6 +284,22 @@ FastAPI 在 `create_app()` 中挂载：
 - 指标区使用两列网格；小于 420px 时退化为单列。
 - 净值曲线保持固定高度 240px，宽度自适应容器。
 
+指标区 CSS 约定：
+
+```css
+.metrics-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+@media (max-width: 420px) {
+  .metrics-grid {
+    grid-template-columns: 1fr;
+  }
+}
+```
+
 ## 视觉方向
 
 主题：个人量化研究工作台。受众是自己和后续可能协作的策略开发者，页面任务是快速提交回测、检查净值和交易结果。
@@ -299,6 +338,7 @@ FastAPI 在 `create_app()` 中挂载：
 4. 历史列表为空时显示空状态：“暂无回测记录，先运行一次策略。”
 5. 历史列表非空时默认加载最新一条详情。
 6. 如果历史记录超过 50 条，前端只渲染前 50 条，并显示截断提示。
+7. 如果最新记录状态为 `running`，详情区显示“回测运行中，暂无结果”，不尝试按成功结果渲染。
 
 ### 运行策略
 
@@ -329,8 +369,16 @@ FastAPI 在 `create_app()` 中挂载：
 
 1. 用户点击历史列表中的一条记录。
 2. JS 调用 `GET /backtests/{backtest_id}`。
-3. 使用 `record.result` 渲染成功结果。
-4. 使用 `record.error` 渲染失败详情。
+3. 若 `record.status === "running"`，显示“回测运行中，暂无结果”。
+4. 若 `record.status === "success"`，使用 `record.result` 渲染成功结果。
+5. 若 `record.status === "failed"`，使用 `record.error` 渲染失败详情。
+
+### 刷新历史
+
+1. 用户点击顶栏“刷新历史”。
+2. 清空 `selectedBacktestId` 和 `selectedRecord`。
+3. 重新请求 `GET /backtests`。
+4. 只更新历史列表，不自动加载最新详情，避免用户正在查看的详情被静默替换。
 
 ## 前端状态模型
 
@@ -348,6 +396,12 @@ JS 内部维护简单状态对象：
   requestTimeoutMs: 30000
 }
 ```
+
+状态职责：
+
+- `loading=true`：正在加载历史列表或历史详情，历史列表标题旁显示加载指示符。
+- `running=true`：正在提交 `POST /strategy/run`，仅禁用运行按钮和表单提交，不阻止用户浏览历史。
+- 两者相互独立，可以同时为 `true`。
 
 不使用全局复杂状态管理。DOM 更新由几个明确函数负责：
 
@@ -419,6 +473,18 @@ const STRATEGIES = [
 - `payload.warnings`
 - `payload.ignored_signals`
 
+`renderResult()` 的输入归一化规则：
+
+- 运行成功响应是平铺结构，直接包含 `strategy_name`、`scope`、`payload`、`equity_curve`、`trades`、`metrics`。
+- 历史详情成功记录通过 `record.result` 提供同样字段。
+- 调用方先归一化为：
+
+```js
+const result = recordOrResponse.result || recordOrResponse;
+```
+
+- 渲染函数只按 `result.strategy_name`、`result.scope`、`result.payload`、`result.equity_curve`、`result.trades`、`result.metrics` 读取数据。
+
 失败结果显示：
 
 - `backtest_id`
@@ -459,6 +525,7 @@ const STRATEGIES = [
 - `equity_curve.length <= 500`：全部绘制。
 - `equity_curve.length > 500`：按索引等距降采样到最多 500 个点，并保留首尾点。
 - 降采样后在图表角落显示：“净值曲线已降采样显示”。
+- 等距降采样可能平滑掉短期局部高低点。第一期接受这个限制；后续可替换为最大-最小保形降采样或 LTTB。
 
 ## 错误处理
 
@@ -470,6 +537,7 @@ const STRATEGIES = [
 - 历史详情返回 200 但缺少 `status`、`result` 或 `error` 等关键字段：显示“回测记录数据不完整。”
 - JSON 解析失败：显示“后端返回了无法解析的数据”，附加 HTTP 状态码和截断到 300 字符的原始响应预览。
 - 请求超时：显示“请求已超过 30 秒，回测可能仍在运行，请稍后刷新历史。”
+- `AbortError`：视为请求超时，不归类为网络连接失败。
 
 所有错误都保留页面可操作，不阻塞用户刷新历史或重新运行策略。
 
@@ -511,6 +579,7 @@ const STRATEGIES = [
 - 检查策略下拉、标的输入、日期输入、运行按钮、历史列表、结果容器存在。
 - 使用测试后端或现有测试数据触发一次 `buy-and-hold` 运行。
 - 断言页面出现 `backtest_id`、指标区和历史列表记录。
+- Playwright 仅作为开发者本地验证工具，不加入项目前端构建链，也不作为第一期 CI 前置依赖；如环境不可用，可用 Selenium 或手动浏览器验证清单替代。
 
 浏览器验证：
 
