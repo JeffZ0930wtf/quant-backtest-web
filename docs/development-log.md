@@ -1,5 +1,66 @@
 # 开发日志
 
+## 2026-06-29 当日开发汇总
+
+当前电脑：电脑A
+当前开发目录：
+
+```text
+D:\Desktop\quant-backtest-web
+```
+
+今日主线：
+
+- 完成回测结果持久化设计、边界修订和实现。
+- 完成回测历史 API 与 CLI 查询闭环。
+- 完成静态前端最小闭环设计、边界修订和实现。
+- 当前本地 `main` 已包含上述所有开发内容，准备同步到 GitHub。
+
+已完成能力：
+
+- 每次策略运行生成 `backtest_id`。
+- 回测记录保存为本地 JSON，支持 `running`、`success`、`failed`。
+- 持久化写入使用 `.tmp` 文件加 `os.replace()` 原子替换。
+- `POST /strategy/run` 成功响应新增 `backtest_id`。
+- `GET /backtests` 返回历史摘要列表。
+- `GET /backtests/{backtest_id}` 返回完整详情。
+- CLI 新增 `backtest list` 和 `backtest show <backtest_id>`。
+- FastAPI 新增 `/app` 静态页面入口和 `/static` 静态资源挂载。
+- 静态前端支持策略运行、结果展示、历史列表、详情加载、净值曲线、交易记录和错误状态。
+- 前端实现防重复提交、30 秒超时、历史 50 条截断、净值曲线 500 点降采样和移动端基础适配。
+
+今日主要提交：
+
+```text
+b257fed 新增回测结果持久化设计
+613b473 完善回测持久化设计边界
+e1ef110 补充回测持久化实现约束
+4e778fe 实现回测结果持久化
+5ce1f7a 新增回测历史查询CLI
+a8fc747 新增静态前端最小闭环设计
+6377ef8 完善静态前端设计边界
+d476e55 细化静态前端设计交互边界
+a45968f 实现静态前端最小闭环
+```
+
+最终验证：
+
+```text
+python -m pytest
+69 passed, 2 warnings
+
+python -m ruff check . --no-cache
+All checks passed!
+
+git diff --check
+无空白错误
+
+HTTP/HTML 冒烟
+/app 200，包含 strategy-form
+/static/app.js 200，包含 /strategy/run
+/health 200
+```
+
 ## 2026-06-29 静态前端最小闭环实现
 
 当前电脑：电脑A
