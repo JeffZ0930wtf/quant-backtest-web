@@ -39,6 +39,41 @@ def test_strategy_run_api_persists_success_and_exposes_history(tmp_path) -> None
     assert detail["result"]["strategy_name"] == "buy-and-hold"
 
 
+def test_strategy_run_api_normalizes_stock_code_and_syncs_missing_data(tmp_path, monkeypatch) -> None:
+    import app.api.routes.strategy as strategy_route
+
+    monkeypatch.setattr(strategy_route, "create_data_provider", lambda settings: FakeProvider())
+    data_dir = tmp_path / "data"
+    result_dir = tmp_path / "results"
+    test_app = create_app(Settings(paths=PathSettings(data_dir=data_dir, result_dir=result_dir)))
+    client = TestClient(test_app)
+
+    response = client.post("/strategy/run", json=_strategy_request("buy-and-hold", code="000001"))
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["scope"]["assets"] == [{"asset_type": "stock", "code": "000001.SZ"}]
+    assert payload["payload"]["data_preparation"]["stock:000001.SZ"]["synced"] is True
+    assert (data_dir / "stock" / "daily" / "code=000001.SZ" / "data.parquet").exists()
+
+
+def test_strategy_run_api_persists_data_preparation_failure(tmp_path, monkeypatch) -> None:
+    import app.api.routes.strategy as strategy_route
+
+    monkeypatch.setattr(strategy_route, "create_data_provider", lambda settings: FailingProvider())
+    test_app = create_app(Settings(paths=PathSettings(data_dir=tmp_path / "data", result_dir=tmp_path / "results")))
+    client = TestClient(test_app)
+
+    response = client.post("/strategy/run", json=_strategy_request("buy-and-hold", code="000001"))
+
+    assert response.status_code == 400
+    payload = response.json()
+    assert payload["detail"] == "Data preparation failed for stock:000001.SZ: Tushare token is not configured"
+    detail = client.get(f"/backtests/{payload['backtest_id']}").json()
+    assert detail["status"] == "failed"
+    assert detail["error"]["message"] == payload["detail"]
+
+
 def test_strategy_run_api_persists_business_failure_with_backtest_id(tmp_path) -> None:
     test_app = create_app(Settings(paths=PathSettings(data_dir=tmp_path / "data", result_dir=tmp_path / "results")))
     client = TestClient(test_app)
@@ -63,8 +98,10 @@ def test_strategy_run_api_persists_unexpected_failure_with_traceback(tmp_path, m
     def raise_unexpected(*args, **kwargs):
         raise RuntimeError("strategy exploded")
 
+    data_dir = tmp_path / "data"
+    _write_bars(data_dir)
     monkeypatch.setattr(strategy_route, "run_strategy", raise_unexpected)
-    test_app = create_app(Settings(paths=PathSettings(data_dir=tmp_path / "data", result_dir=tmp_path / "results")))
+    test_app = create_app(Settings(paths=PathSettings(data_dir=data_dir, result_dir=tmp_path / "results")))
     client = TestClient(test_app)
 
     response = client.post("/strategy/run", json=_strategy_request("buy-and-hold"))
@@ -87,11 +124,11 @@ def test_backtest_detail_returns_404_for_missing_id(tmp_path) -> None:
     assert response.json() == {"detail": "Backtest run not found: missing-id"}
 
 
-def _strategy_request(strategy_name: str) -> dict:
+def _strategy_request(strategy_name: str, *, code: str = "000001.SZ") -> dict:
     return {
         "strategy_name": strategy_name,
         "scope": {
-            "assets": [{"asset_type": "stock", "code": "000001.SZ"}],
+            "assets": [{"asset_type": "stock", "code": code}],
             "start_date": "20260101",
             "end_date": "20260131",
             "frequency": "daily",
@@ -104,10 +141,43 @@ def _write_bars(data_dir) -> None:
     MarketDataStore(data_dir).write_daily_bars(
         pd.DataFrame(
             [
-                {"ts_code": "000001.SZ", "trade_date": "20260102", "open": 10.5, "close": 10.5},
-                {"ts_code": "000001.SZ", "trade_date": "20260105", "open": 10.2, "close": 10.2},
+                {"ts_code": "000001.SZ", "trade_date": "20260101", "open": 10.5, "close": 10.5},
+                {"ts_code": "000001.SZ", "trade_date": "20260131", "open": 10.2, "close": 10.2},
             ]
         ),
         asset_type="stock",
         code="000001.SZ",
     )
+
+
+class FakeProvider:
+    def fetch_stock_daily(
+        self,
+        *,
+        ts_code: str,
+        start_date: str | None = None,
+        end_date: str | None = None,
+    ) -> pd.DataFrame:
+        return pd.DataFrame(
+            [
+                {"ts_code": ts_code, "trade_date": "20260101", "open": 10.0, "close": 10.0},
+                {"ts_code": ts_code, "trade_date": "20260131", "open": 12.0, "close": 12.0},
+            ]
+        )
+
+    def fetch_index_daily(self, *, index_code: str, start_date: str | None = None, end_date: str | None = None):
+        raise AssertionError("index sync should not be used")
+
+    def fetch_sector_daily(self, *, sector_code: str, start_date: str | None = None, end_date: str | None = None):
+        raise AssertionError("sector sync should not be used")
+
+
+class FailingProvider(FakeProvider):
+    def fetch_stock_daily(
+        self,
+        *,
+        ts_code: str,
+        start_date: str | None = None,
+        end_date: str | None = None,
+    ) -> pd.DataFrame:
+        raise ValueError("Tushare token is not configured")

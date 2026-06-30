@@ -18,7 +18,7 @@ def test_asset_ref_parses_cli_format() -> None:
     assert asset.key == "stock:000001.SZ"
 
 
-@pytest.mark.parametrize("value", ["000001.SZ", "unknown:000001.SZ", "stock:"])
+@pytest.mark.parametrize("value", ["unknown:000001.SZ", "stock:"])
 def test_asset_ref_rejects_invalid_cli_format(value: str) -> None:
     with pytest.raises((ValueError, ValidationError)):
         AssetRef.parse(value)

@@ -35,6 +35,9 @@ def test_static_frontend_does_not_break_health() -> None:
 def test_index_contains_required_frontend_regions() -> None:
     html = TestClient(create_app()).get("/app").text
 
+    assert 'value="000001"' in html
+    assert "日线 / 单资产" not in html
+    assert "股票代码" in html
     for expected in [
         'id="strategy-form"',
         'id="strategy-name"',
@@ -59,6 +62,7 @@ def test_app_js_contains_api_contract_and_frontend_guards() -> None:
     for expected in [
         "/strategy/run",
         "/backtests",
+        "normalizeStockCode",
         "AbortController",
         "requestTimeoutMs: 30000",
         "historyLimit: 50",
@@ -68,6 +72,7 @@ def test_app_js_contains_api_contract_and_frontend_guards() -> None:
         ".trim()",
         "AbortError",
         "detail.map",
+        "股票代码格式应为 002074 或 002074.SZ",
     ]:
         assert expected in js
 

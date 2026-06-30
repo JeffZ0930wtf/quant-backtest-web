@@ -9,6 +9,35 @@
 D:\Desktop\quant-backtest-web
 ```
 
+阶段 A 实现：
+
+- 新增实施计划：
+
+```text
+docs/superpowers/plans/2026-06-30-phase-a-input-normalization-data-preparation.md
+```
+
+- 新增 `app/assets/normalization.py`，支持网站输入 `002074`、`002074.SZ`、`600000`、`600000.SH`，内部统一为 `stock:代码.市场`。
+- `AssetRef.parse()` 保留旧格式兼容，同时支持自然股票代码。
+- 新增 `app/data/preparation.py`，封装本地数据可用性检查和缺失数据同步。
+- `POST /strategy/run` 在运行前自动准备行情数据；缺失数据会尝试同步，同步失败会持久化为 failed 记录并返回明确错误。
+- 策略运行成功结果的 `payload.data_preparation` 记录每个标的的数据准备状态。
+- 静态前端默认股票输入改为 `000001`，不再要求用户输入 `stock:000001.SZ`。
+- 前端去掉“日线 / 单资产”强调，表单文案改为“A 股代码 / 股票代码”。
+- 新增测试：
+  - `tests/test_asset_normalization.py`
+  - `tests/test_data_preparation.py`
+
+阶段 A 验证：
+
+```text
+.\.venv\Scripts\python.exe -m pytest -p no:cacheprovider -q
+104 passed, 1 warning
+
+.\.venv\Scripts\python.exe -m ruff check --no-cache .
+All checks passed!
+```
+
 组合回测与条件选股设计：
 
 - 新增设计文档：

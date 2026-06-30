@@ -182,26 +182,39 @@ function buildStrategyRequest() {
   const assetText = dom.assetInput.value.trim();
   const startDate = dom.startDate.value.trim();
   const endDate = dom.endDate.value.trim();
-  if (!assetText.includes(":")) {
-    throw new Error("标的格式应为 stock:000001.SZ");
-  }
   if (!DATE_PATTERN.test(startDate) || !DATE_PATTERN.test(endDate)) {
     throw new Error("日期格式应为 YYYYMMDD，例如 20260131");
   }
-  const [assetType, code] = assetText.split(":");
-  if (!assetType || !code) {
-    throw new Error("标的格式应为 stock:000001.SZ");
-  }
+  const code = normalizeStockCode(assetText);
   return {
     strategy_name: dom.strategyName.value,
     scope: {
-      assets: [{ asset_type: assetType, code }],
+      assets: [{ asset_type: "stock", code }],
       start_date: startDate,
       end_date: endDate,
       frequency: "daily",
       adjust: "none",
     },
   };
+}
+
+function normalizeStockCode(value) {
+  const text = value.trim().toUpperCase();
+  const match = text.match(/^(\d{6})(\.(SZ|SH))?$/);
+  if (!match) {
+    throw new Error("股票代码格式应为 002074 或 002074.SZ");
+  }
+  const code = match[1];
+  if (match[2]) {
+    return `${code}${match[2]}`;
+  }
+  if (["0", "2", "3"].includes(code[0])) {
+    return `${code}.SZ`;
+  }
+  if (["6", "9"].includes(code[0])) {
+    return `${code}.SH`;
+  }
+  throw new Error("股票代码格式应为 002074 或 002074.SZ");
 }
 
 async function requestJson(url, options = {}) {

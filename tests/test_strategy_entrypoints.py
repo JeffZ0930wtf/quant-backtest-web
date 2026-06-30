@@ -60,18 +60,20 @@ result_dir = "{(tmp_path / "results").as_posix()}"
 def test_strategy_run_api_runs_buy_and_hold(tmp_path) -> None:
     _write_bars(tmp_path)
     test_app = create_app(Settings(paths=PathSettings(data_dir=tmp_path, result_dir=tmp_path / "results")))
+    start_date = "20260102"
+    end_date = "20260105"
 
     response = TestClient(test_app).post(
         "/strategy/run",
         json={
-            "strategy_name": "buy-and-hold",
-            "scope": {
-                "assets": [{"asset_type": "stock", "code": "000001.SZ"}],
-                "start_date": "20260101",
-                "end_date": "20260131",
-                "frequency": "daily",
-                "adjust": "none",
-            },
+                "strategy_name": "buy-and-hold",
+                "scope": {
+                    "assets": [{"asset_type": "stock", "code": "000001.SZ"}],
+                    "start_date": start_date,
+                    "end_date": end_date,
+                    "frequency": "daily",
+                    "adjust": "none",
+                },
         },
     )
 
@@ -81,8 +83,8 @@ def test_strategy_run_api_runs_buy_and_hold(tmp_path) -> None:
     assert payload["strategy_name"] == "buy-and-hold"
     assert payload["scope"] == {
         "assets": [{"asset_type": "stock", "code": "000001.SZ"}],
-        "start_date": "20260101",
-        "end_date": "20260131",
+        "start_date": start_date,
+        "end_date": end_date,
         "frequency": "daily",
         "adjust": "none",
     }
@@ -90,7 +92,9 @@ def test_strategy_run_api_runs_buy_and_hold(tmp_path) -> None:
 
 
 def _assert_buy_and_hold_backtest_result(payload: dict) -> None:
-    assert payload["payload"] == {"asset_count": 1}
+    assert payload["payload"]["asset_count"] == 1
+    if "data_preparation" in payload["payload"]:
+        assert payload["payload"]["data_preparation"]["stock:000001.SZ"]["status"] == "ready"
     assert payload["equity_curve"] == [
         {
             "trade_date": "20260102",
