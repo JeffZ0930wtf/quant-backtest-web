@@ -1,6 +1,6 @@
 # 开发日志
 
-## 2026-06-30 图表与指标工作台设计
+## 2026-06-30 电脑A开发汇总
 
 当前电脑：电脑A
 当前开发目录：
@@ -9,26 +9,26 @@
 D:\Desktop\quant-backtest-web
 ```
 
-阶段 A 实现：
+今日主线：
 
-- 新增实施计划：
+- 完成图表数据与指标库第一阶段：后端已有指标库和 `/chart` 数据接口。
+- 根据后续真实需求，补充组合回测与条件选股设计，明确后续主线不再围绕单资产引擎硬扩展。
+- 完成阶段 A：股票代码自然输入和回测前自动数据准备。
+- 已将今日代码和文档推送到 GitHub。
 
-```text
-docs/superpowers/plans/2026-06-30-phase-a-input-normalization-data-preparation.md
-```
+今日新增或重点修改：
 
-- 新增 `app/assets/normalization.py`，支持网站输入 `002074`、`002074.SZ`、`600000`、`600000.SH`，内部统一为 `stock:代码.市场`。
-- `AssetRef.parse()` 保留旧格式兼容，同时支持自然股票代码。
-- 新增 `app/data/preparation.py`，封装本地数据可用性检查和缺失数据同步。
-- `POST /strategy/run` 在运行前自动准备行情数据；缺失数据会尝试同步，同步失败会持久化为 failed 记录并返回明确错误。
-- 策略运行成功结果的 `payload.data_preparation` 记录每个标的的数据准备状态。
-- 静态前端默认股票输入改为 `000001`，不再要求用户输入 `stock:000001.SZ`。
-- 前端去掉“日线 / 单资产”强调，表单文案改为“A 股代码 / 股票代码”。
-- 新增测试：
-  - `tests/test_asset_normalization.py`
-  - `tests/test_data_preparation.py`
+- `app/indicators/`：新增指标模型、注册表和计算器，第一批指标包括 MA、BOLL、volume、amount、MACD、KDJ。
+- `app/api/routes/chart.py`：新增 `GET /chart/indicators` 和 `POST /chart/data`。
+- `docs/superpowers/specs/2026-06-30-chart-indicator-workbench-design.md`：明确图表与指标工作台设计，并细化 `/chart/data` 契约。
+- `docs/superpowers/specs/2026-06-30-portfolio-backtest-screener-design.md`：新增组合回测与条件选股设计。
+- `docs/superpowers/plans/2026-06-30-phase-a-input-normalization-data-preparation.md`：新增阶段 A 实施计划。
+- `app/assets/normalization.py`：新增股票代码规范化，支持 `002074`、`002074.SZ`、`600000`、`600000.SH`。
+- `app/data/preparation.py`：新增数据准备服务，封装本地数据可用性检查和缺失数据同步。
+- `app/api/routes/strategy.py`：`POST /strategy/run` 在运行前自动准备行情数据，同步失败会持久化为 failed 记录并返回明确错误。
+- `app/web/static/index.html`、`app/web/static/app.js`：前端默认股票输入改为 `000001`，不再要求用户输入 `stock:000001.SZ`。
 
-阶段 A 验证：
+今日验证：
 
 ```text
 .\.venv\Scripts\python.exe -m pytest -p no:cacheprovider -q
@@ -38,86 +38,10 @@ docs/superpowers/plans/2026-06-30-phase-a-input-normalization-data-preparation.m
 All checks passed!
 ```
 
-组合回测与条件选股设计：
+当前结果：
 
-- 新增设计文档：
-
-```text
-docs/superpowers/specs/2026-06-30-portfolio-backtest-screener-design.md
-```
-
-- 明确网站输入股票时使用自然代码格式，例如 `002074`，后端统一规范化为 `stock:002074.SZ`。
-- 明确缺失行情不应直接报 `No market data`，后续回测、选股、图表加载前统一经过数据准备服务，自动检查并同步缺失数据。
-- 明确条件选股模块独立于回测引擎，既可被组合回测调用，也可作为网站分页面展示指定日期选股结果。
-- 明确组合策略必备元素：股票池、指标、选股规则、排序规则、买入规则、卖出规则、仓位限制、调仓规则、风控规则。
-- 明确新增组合回测主路径，不在旧单资产 `BacktestEngine` 和单资产 `Portfolio` 上硬扩展。
-- 重排后续阶段：输入规范化与自动数据准备、条件选股模块、条件选股页面、组合回测引擎、组合回测页面、图表工作台前端。
-
-阶段 1 实现：
-
-- 新增 `app/indicators/` 指标库模块：
-  - `models.py` 定义指标元信息、指标请求、图表数据请求/响应模型。
-  - `registry.py` 注册第一批指标：MA、BOLL、volume、amount、MACD、KDJ。
-  - `calculators.py` 实现指标计算与图表序列输出。
-- 新增 `app/api/routes/chart.py`：
-  - `GET /chart/indicators` 返回指标库元信息。
-  - `POST /chart/data` 返回 candles、overlays、panes、meta、warnings。
-- `POST /chart/data` 第一阶段固定支持 A 股 `stock`、`daily`、`none`。
-- API 层统一输出 `volume`，兼容数据源字段 `vol`。
-- `amount` 缺失时返回空 points，并输出 warning：`amount field is missing; amount series returned empty`。
-- MA 支持按参数动态输出 `maN` 序列。
-- MACD 使用 `ewm(..., adjust=False)`。
-- KDJ 使用 K/D 初始值 50 的国内行情软件口径。
-- BOLL 第一阶段输出 `upper`、`mid`、`lower` 三条 `line`，不使用 `band`。
-- 新增测试：
-  - `tests/test_indicators.py`
-  - `tests/test_chart_api.py`
-
-阶段 1 验证：
-
-```text
-.\.venv\Scripts\python.exe -m pytest -p no:cacheprovider -q
-83 passed, 1 warning
-
-.\.venv\Scripts\python.exe -m ruff check --no-cache .
-All checks passed!
-```
-
-本轮目标：
-
-- 根据新的前端需求，补充完整网站的图表与指标工作台设计。
-- 明确主图固定 K 线，主图可叠加任意数量指标。
-- 明确副图支持 1 到 4 个图框，每个副图选择一个指标。
-- 明确第一批指标库：均线、成交量、成交额、MACD、KDJ、布林带。
-- 规划从当前静态前端最小闭环到完整网站的后续开发阶段。
-
-新增文档：
-
-```text
-docs/superpowers/specs/2026-06-30-chart-indicator-workbench-design.md
-```
-
-核心设计：
-
-- 新增 `app/indicators/`，集中维护指标注册表、指标模型和计算器。
-- 新增 `GET /chart/indicators` 返回指标库元信息。
-- 新增 `POST /chart/data` 返回 K 线、主图指标序列、副图指标序列和 warnings。
-- 细化 `/chart/data` 契约：响应回显 `frequency`、`adjust`，统一使用 `YYYYMMDD` 日期、API `volume` 字段、`meta` 调试信息和指标 `scale` 字段。
-- 主图固定 K 线，第一阶段支持叠加 MA 与 BOLL。
-- 副图数量 1-4，第一阶段支持 volume、amount、MACD、KDJ。
-- 明确 MA 输出 ID 按参数动态生成，BOLL 第一阶段按 `upper/mid/lower` 三条 line 返回。
-- 明确 MACD 使用 `ewm(..., adjust=False)`，KDJ 采用 K/D 初始值 50 的国内行情软件口径。
-- 明确第一阶段校验规则：`stock`、`daily`、`none`、`start_date <= end_date`、pane 数量 1-4、未知指标 400、参数类型非法 422、主图和副图均禁止重复指标 ID。
-- 指标计算优先放在后端 Python，保证图表、回测、选股后续使用同一套口径。
-- 图表库需要在阶段 1 收尾前定稿；当前推荐 TradingView Lightweight Charts 本地 vendor 文件，许可或 vendor 管理不可接受时再降级到 ECharts 或原生 SVG/Canvas。
-
-后续路线：
-
-1. 图表数据与指标库。
-2. 图表工作台前端。
-3. 回测结果与行情图联动。
-4. 策略与指标开发体验。
-5. 完整网站化。
+- `main` 已推送到 GitHub，最新提交为 `3e7d0e1 实现阶段A输入规范化与数据准备`。
+- 下一步开发主线应从 `docs/superpowers/specs/2026-06-30-portfolio-backtest-screener-design.md` 继续，优先进入条件选股模块。
 
 ## 2026-06-29 当日开发汇总
 
