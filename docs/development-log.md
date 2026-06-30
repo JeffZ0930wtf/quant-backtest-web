@@ -9,6 +9,36 @@
 D:\Desktop\quant-backtest-web
 ```
 
+阶段 1 实现：
+
+- 新增 `app/indicators/` 指标库模块：
+  - `models.py` 定义指标元信息、指标请求、图表数据请求/响应模型。
+  - `registry.py` 注册第一批指标：MA、BOLL、volume、amount、MACD、KDJ。
+  - `calculators.py` 实现指标计算与图表序列输出。
+- 新增 `app/api/routes/chart.py`：
+  - `GET /chart/indicators` 返回指标库元信息。
+  - `POST /chart/data` 返回 candles、overlays、panes、meta、warnings。
+- `POST /chart/data` 第一阶段固定支持 A 股 `stock`、`daily`、`none`。
+- API 层统一输出 `volume`，兼容数据源字段 `vol`。
+- `amount` 缺失时返回空 points，并输出 warning：`amount field is missing; amount series returned empty`。
+- MA 支持按参数动态输出 `maN` 序列。
+- MACD 使用 `ewm(..., adjust=False)`。
+- KDJ 使用 K/D 初始值 50 的国内行情软件口径。
+- BOLL 第一阶段输出 `upper`、`mid`、`lower` 三条 `line`，不使用 `band`。
+- 新增测试：
+  - `tests/test_indicators.py`
+  - `tests/test_chart_api.py`
+
+阶段 1 验证：
+
+```text
+.\.venv\Scripts\python.exe -m pytest -p no:cacheprovider -q
+83 passed, 1 warning
+
+.\.venv\Scripts\python.exe -m ruff check --no-cache .
+All checks passed!
+```
+
 本轮目标：
 
 - 根据新的前端需求，补充完整网站的图表与指标工作台设计。
