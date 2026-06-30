@@ -28,10 +28,14 @@ docs/superpowers/specs/2026-06-30-chart-indicator-workbench-design.md
 - 新增 `app/indicators/`，集中维护指标注册表、指标模型和计算器。
 - 新增 `GET /chart/indicators` 返回指标库元信息。
 - 新增 `POST /chart/data` 返回 K 线、主图指标序列、副图指标序列和 warnings。
+- 细化 `/chart/data` 契约：响应回显 `frequency`、`adjust`，统一使用 `YYYYMMDD` 日期、API `volume` 字段、`meta` 调试信息和指标 `scale` 字段。
 - 主图固定 K 线，第一阶段支持叠加 MA 与 BOLL。
 - 副图数量 1-4，第一阶段支持 volume、amount、MACD、KDJ。
+- 明确 MA 输出 ID 按参数动态生成，BOLL 第一阶段按 `upper/mid/lower` 三条 line 返回。
+- 明确 MACD 使用 `ewm(..., adjust=False)`，KDJ 采用 K/D 初始值 50 的国内行情软件口径。
+- 明确第一阶段校验规则：`stock`、`daily`、`none`、`start_date <= end_date`、pane 数量 1-4、未知指标 400、参数类型非法 422、主图和副图均禁止重复指标 ID。
 - 指标计算优先放在后端 Python，保证图表、回测、选股后续使用同一套口径。
-- 图表前端可继续原生 SVG/Canvas，也可在实现前确认引入本地 vendor 图表库。
+- 图表库需要在阶段 1 收尾前定稿；当前推荐 TradingView Lightweight Charts 本地 vendor 文件，许可或 vendor 管理不可接受时再降级到 ECharts 或原生 SVG/Canvas。
 
 后续路线：
 
