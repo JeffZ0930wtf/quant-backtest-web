@@ -17,6 +17,8 @@ D:\Desktop\quant-backtest-web
 - `all_a` 股票池已在模型中预留，阶段 B 先返回明确的 400 错误，等待后续接入股票基础信息和全 A 批量数据准备。
 - 按开发阶段顺序继续进入阶段 C：条件选股页面最小闭环。
 - 在现有静态前端中新增条件选股表单、候选股表格、warnings 展示和股票点击钩子。
+- 按开发阶段顺序继续进入阶段 D：组合回测后端引擎。
+- 新增多股票组合账户、目标权重调仓、持仓快照、组合净值、交易记录和组合回测 API。
 
 今日新增或重点修改：
 - `docs/superpowers/plans/2026-07-01-phase-b-screener-module.md`：新增阶段 B 条件选股模块实施计划。
@@ -31,6 +33,11 @@ D:\Desktop\quant-backtest-web
 - `app/web/static/app.js`：新增 `runScreener()`、`buildScreenerRequest()`、`renderScreenerResult()` 和 `renderScreenerWarnings()`。
 - `app/web/static/styles.css`：新增选股表单、候选股表、warning 列表和股票代码点击按钮样式。
 - `tests/test_static_frontend.py`：补充阶段 C 静态前端区域、JS 契约和 CSS 规则测试。
+- `docs/superpowers/plans/2026-07-01-phase-d-portfolio-backtest-engine.md`：新增阶段 D 组合回测引擎实施计划。
+- `app/portfolio_backtest/`：新增组合回测模型、组合账户和回测引擎。
+- `app/api/routes/portfolio_backtest.py`：新增 `POST /portfolio-backtest/run`，并接入 `BacktestRunStore` 持久化。
+- `app/main.py`：挂载 portfolio backtest 路由。
+- `tests/test_portfolio_backtest_account.py`、`tests/test_portfolio_backtest_engine.py`、`tests/test_portfolio_backtest_api.py`：补充阶段 D 账户、引擎和 API 测试。
 
 今日验证：
 ```text
@@ -51,12 +58,22 @@ All checks passed!
 
 .\.venv\Scripts\python.exe -m ruff check --no-cache .
 All checks passed!
+
+.\.venv\Scripts\python.exe -m pytest -p no:cacheprovider tests\test_portfolio_backtest_account.py tests\test_portfolio_backtest_engine.py tests\test_portfolio_backtest_api.py -q
+7 passed, 1 warning
+
+.\.venv\Scripts\python.exe -m pytest -p no:cacheprovider -q
+128 passed, 1 warning
+
+.\.venv\Scripts\python.exe -m ruff check --no-cache .
+All checks passed!
 ```
 
 当前结果：
 - 条件选股后端最小闭环已完成，可用手工股票池在指定交易日运行指标条件筛选。
 - 条件选股页面最小闭环已完成，可在 `/app` 直接运行手工股票池选股并查看候选股。
-- 下一步建议进入阶段 D：组合回测引擎，或先补充 `all_a` 股票池与批量数据准备能力。
+- 组合回测后端最小闭环已完成，可通过 `POST /portfolio-backtest/run` 运行手工股票池组合回测并持久化历史记录。
+- 下一步建议进入阶段 E：组合回测页面，或先补充 `all_a` 股票池与批量数据准备能力。
 
 ## 2026-06-30 电脑A开发汇总
 
