@@ -19,6 +19,8 @@ D:\Desktop\quant-backtest-web
 - 在现有静态前端中新增条件选股表单、候选股表格、warnings 展示和股票点击钩子。
 - 按开发阶段顺序继续进入阶段 D：组合回测后端引擎。
 - 新增多股票组合账户、目标权重调仓、持仓快照、组合净值、交易记录和组合回测 API。
+- 按开发阶段顺序继续进入阶段 E：组合回测页面最小闭环。
+- 在现有静态前端中新增组合回测表单，并展示组合净值、交易、每日持仓和每日选股。
 
 今日新增或重点修改：
 - `docs/superpowers/plans/2026-07-01-phase-b-screener-module.md`：新增阶段 B 条件选股模块实施计划。
@@ -38,6 +40,11 @@ D:\Desktop\quant-backtest-web
 - `app/api/routes/portfolio_backtest.py`：新增 `POST /portfolio-backtest/run`，并接入 `BacktestRunStore` 持久化。
 - `app/main.py`：挂载 portfolio backtest 路由。
 - `tests/test_portfolio_backtest_account.py`、`tests/test_portfolio_backtest_engine.py`、`tests/test_portfolio_backtest_api.py`：补充阶段 D 账户、引擎和 API 测试。
+- `docs/superpowers/plans/2026-07-01-phase-e-portfolio-backtest-page.md`：新增阶段 E 组合回测页面实施计划。
+- `app/web/static/index.html`：新增 `portfolio-form`、组合股票池输入、仓位限制输入、持仓表和每日选股表。
+- `app/web/static/app.js`：新增 `runPortfolioBacktest()`、`buildPortfolioBacktestRequest()`、`renderPortfolioDetails()`、`renderPositions()` 和 `renderDailySelections()`。
+- `app/web/static/styles.css`：新增组合回测表单、持仓表、每日选股表和组合明细样式钩子。
+- `tests/test_static_frontend.py`：补充阶段 E 静态前端区域、JS 契约和 CSS 规则测试。
 
 今日验证：
 ```text
@@ -67,13 +74,26 @@ All checks passed!
 
 .\.venv\Scripts\python.exe -m ruff check --no-cache .
 All checks passed!
+
+.\.venv\Scripts\python.exe -m pytest -p no:cacheprovider tests\test_static_frontend.py -q
+13 passed, 1 warning
+
+C:\Users\赵一洲\.cache\codex-runtimes\codex-primary-runtime\dependencies\node\bin\node.exe --check app\web\static\app.js
+exit code 0
+
+.\.venv\Scripts\python.exe -m pytest -p no:cacheprovider -q
+131 passed, 1 warning
+
+.\.venv\Scripts\python.exe -m ruff check --no-cache .
+All checks passed!
 ```
 
 当前结果：
 - 条件选股后端最小闭环已完成，可用手工股票池在指定交易日运行指标条件筛选。
 - 条件选股页面最小闭环已完成，可在 `/app` 直接运行手工股票池选股并查看候选股。
 - 组合回测后端最小闭环已完成，可通过 `POST /portfolio-backtest/run` 运行手工股票池组合回测并持久化历史记录。
-- 下一步建议进入阶段 E：组合回测页面，或先补充 `all_a` 股票池与批量数据准备能力。
+- 组合回测页面最小闭环已完成，可在 `/app` 运行手工股票池组合回测，并查看组合结果、持仓和每日选股。
+- 下一步建议进入阶段 F：图表工作台前端，或先补充 `all_a` 股票池与批量数据准备能力。
 
 ## 2026-06-30 电脑A开发汇总
 

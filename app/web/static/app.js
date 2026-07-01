@@ -14,6 +14,7 @@ const STATE = {
   loading: false,
   running: false,
   screenerRunning: false,
+  portfolioRunning: false,
   error: null,
   historyLimit: 50,
   requestTimeoutMs: 30000,
@@ -35,6 +36,14 @@ function bindDom() {
   dom.startDate = document.getElementById("start-date");
   dom.endDate = document.getElementById("end-date");
   dom.runButton = document.getElementById("run-button");
+  dom.portfolioForm = document.getElementById("portfolio-form");
+  dom.portfolioUniverse = document.getElementById("portfolio-universe");
+  dom.portfolioStartDate = document.getElementById("portfolio-start-date");
+  dom.portfolioEndDate = document.getElementById("portfolio-end-date");
+  dom.portfolioMaxPositions = document.getElementById("portfolio-max-positions");
+  dom.portfolioMaxWeight = document.getElementById("portfolio-max-weight");
+  dom.portfolioCashReserve = document.getElementById("portfolio-cash-reserve");
+  dom.portfolioRunButton = document.getElementById("portfolio-run-button");
   dom.screenerForm = document.getElementById("screener-form");
   dom.screenerDate = document.getElementById("screener-date");
   dom.screenerUniverse = document.getElementById("screener-universe");
@@ -63,6 +72,10 @@ function bindDom() {
   dom.equityChart = document.getElementById("equity-chart");
   dom.tradesNote = document.getElementById("trades-note");
   dom.tradesBody = document.querySelector("#trades-table tbody");
+  dom.positionsNote = document.getElementById("positions-note");
+  dom.positionsBody = document.querySelector("#positions-table tbody");
+  dom.dailySelectionsNote = document.getElementById("daily-selections-note");
+  dom.dailySelectionsBody = document.querySelector("#daily-selections-table tbody");
   dom.diagnostics = document.getElementById("diagnostics");
 }
 
@@ -76,6 +89,11 @@ function bindEvents() {
   dom.form.addEventListener("submit", (event) => {
     event.preventDefault();
     runStrategy();
+  });
+
+  dom.portfolioForm.addEventListener("submit", (event) => {
+    event.preventDefault();
+    runPortfolioBacktest();
   });
 
   dom.screenerForm.addEventListener("submit", (event) => {
@@ -198,6 +216,49 @@ async function runScreener() {
   }
 }
 
+async function runPortfolioBacktest() {
+  if (STATE.portfolioRunning) {
+    return;
+  }
+
+  let payload;
+  try {
+    payload = buildPortfolioBacktestRequest();
+  } catch (error) {
+    renderError(error.message);
+    return;
+  }
+
+  STATE.portfolioRunning = true;
+  renderPortfolioRunningState();
+  clearMessage();
+
+  try {
+    const response = await requestJson("/portfolio-backtest/run", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+      timeoutMs: STATE.requestTimeoutMs,
+    });
+    const record = {
+      backtest_id: response.backtest_id,
+      status: "success",
+      result: response,
+      error: null,
+    };
+    STATE.selectedBacktestId = response.backtest_id;
+    STATE.selectedRecord = record;
+    renderResult(record);
+    await loadHistory({ autoSelectLatest: false });
+  } catch (error) {
+    renderError(error.message, error.backtestId);
+    await loadHistory({ autoSelectLatest: false });
+  } finally {
+    STATE.portfolioRunning = false;
+    renderPortfolioRunningState();
+  }
+}
+
 async function loadBacktest(backtestId) {
   STATE.loading = true;
   renderLoading();
@@ -275,6 +336,37 @@ function buildScreenerRequest() {
   };
 }
 
+function buildPortfolioBacktestRequest() {
+  const startDate = dom.portfolioStartDate.value.trim();
+  const endDate = dom.portfolioEndDate.value.trim();
+  if (!DATE_PATTERN.test(startDate) || !DATE_PATTERN.test(endDate)) {
+    throw new Error("组合回测日期格式应为 YYYYMMDD，例如 20260131");
+  }
+  const codes = parseCodeList(dom.portfolioUniverse.value);
+  const maxPositions = parseIntegerInput(dom.portfolioMaxPositions.value, "最大持仓", 1, 500);
+  const maxWeight = parseFloatInput(dom.portfolioMaxWeight.value, "单股上限", 0.0001, 1);
+  const cashReserve = parseFloatInput(dom.portfolioCashReserve.value, "现金保留", 0, 0.9999);
+  return {
+    strategy_name: "portfolio-screener",
+    scope: {
+      assets: codes.map((code) => ({ asset_type: "stock", code })),
+      start_date: startDate,
+      end_date: endDate,
+      frequency: "daily",
+      adjust: "none",
+    },
+    universe: { type: "manual", codes },
+    indicators: [],
+    screening_rules: [{ field: "close", operator: ">", value: 0 }],
+    ranking_rules: [{ field: "amount", direction: "desc" }],
+    position_limits: {
+      max_positions: maxPositions,
+      max_weight_per_asset: maxWeight,
+      cash_reserve: cashReserve,
+    },
+  };
+}
+
 function buildScreenerTemplate(value) {
   if (value === "ma2-gt-ma3") {
     return {
@@ -283,6 +375,34 @@ function buildScreenerTemplate(value) {
     };
   }
   throw new Error("未知选股条件模板");
+}
+
+function parseCodeList(value) {
+  const codes = value
+    .split(/[\s,，;；]+/)
+    .map((item) => item.trim())
+    .filter(Boolean)
+    .map(normalizeStockCode);
+  if (!codes.length) {
+    throw new Error("股票池至少需要 1 个股票代码");
+  }
+  return codes;
+}
+
+function parseIntegerInput(value, label, min, max) {
+  const result = Number.parseInt(value.trim(), 10);
+  if (!Number.isInteger(result) || result < min || result > max) {
+    throw new Error(`${label}应为 ${min} 到 ${max} 的整数`);
+  }
+  return result;
+}
+
+function parseFloatInput(value, label, min, max) {
+  const result = Number.parseFloat(value.trim());
+  if (!Number.isFinite(result) || result < min || result > max) {
+    throw new Error(`${label}应为 ${min} 到 ${max} 的数字`);
+  }
+  return result;
 }
 
 function normalizeStockCode(value) {
@@ -460,7 +580,8 @@ function renderResult(recordOrResponse) {
   dom.metricEndValue.textContent = formatNumber(result.metrics.end_value);
   renderChart(Array.isArray(result.equity_curve) ? result.equity_curve : []);
   renderTrades(Array.isArray(result.trades) ? result.trades : []);
-  renderDiagnostics(result.payload || {});
+  renderPortfolioDetails(result);
+  renderDiagnostics(result.payload || {}, result.warnings || []);
 }
 
 function renderFailure(record) {
@@ -469,6 +590,7 @@ function renderFailure(record) {
   resetMetrics();
   renderChart([]);
   renderTrades([]);
+  renderPortfolioDetails({});
   renderError(error.message || "回测失败。", record.backtest_id);
   dom.diagnostics.innerHTML = `
     <div>错误类型：${escapeHtml(error.type || "Error")}</div>
@@ -486,6 +608,7 @@ function renderRunningDetail(backtestId) {
   resetMetrics();
   renderChart([]);
   renderTrades([]);
+  renderPortfolioDetails({});
   renderInfo("回测运行中，暂无结果");
   dom.diagnostics.textContent = "回测运行中，暂无结果";
 }
@@ -554,9 +677,60 @@ function renderTrades(trades) {
   `).join("");
 }
 
-function renderDiagnostics(payload) {
+function renderPortfolioDetails(result) {
+  renderPositions(Array.isArray(result.positions) ? result.positions : []);
+  renderDailySelections(Array.isArray(result.daily_selections) ? result.daily_selections : []);
+}
+
+function renderPositions(snapshots) {
+  if (!snapshots.length) {
+    dom.positionsNote.textContent = "暂无持仓快照";
+    dom.positionsBody.innerHTML = "";
+    return;
+  }
+  const latest = snapshots[snapshots.length - 1];
+  const positions = Array.isArray(latest.positions) ? latest.positions : [];
+  dom.positionsNote.textContent = `${latest.trade_date || ""} 持仓 ${positions.length} 只，总资产 ${formatNumber(latest.total_value)}`;
+  dom.positionsBody.innerHTML = positions.map((item) => `
+    <tr>
+      <td>${escapeHtml(latest.trade_date || "")}</td>
+      <td>${escapeHtml(formatAsset(item.asset))}</td>
+      <td>${formatNumber(item.quantity, 6)}</td>
+      <td>${formatNumber(item.close_price)}</td>
+      <td>${formatNumber(item.market_value)}</td>
+      <td>${formatPercent(item.weight)}</td>
+    </tr>
+  `).join("");
+}
+
+function renderDailySelections(dailySelections) {
+  if (!dailySelections.length) {
+    dom.dailySelectionsNote.textContent = "暂无选股记录";
+    dom.dailySelectionsBody.innerHTML = "";
+    return;
+  }
+  const rows = dailySelections.flatMap((day) => {
+    const candidates = Array.isArray(day.candidates) ? day.candidates : [];
+    return candidates.map((candidate) => ({ tradeDate: day.trade_date, candidate }));
+  });
+  dom.dailySelectionsNote.textContent = `${dailySelections.length} 个交易日，${rows.length} 条候选`;
+  dom.dailySelectionsBody.innerHTML = rows.map(({ tradeDate, candidate }) => {
+    const fields = candidate.fields || {};
+    return `
+      <tr>
+        <td>${escapeHtml(tradeDate || "")}</td>
+        <td>${formatNumber(candidate.rank, 0)}</td>
+        <td>${escapeHtml(formatAsset(candidate.asset))}</td>
+        <td>${formatNumber(fields.close)}</td>
+        <td>${formatNumber(fields.amount)}</td>
+      </tr>
+    `;
+  }).join("");
+}
+
+function renderDiagnostics(payload, warnings = []) {
   const diagnostics = {
-    warnings: payload.warnings || [],
+    warnings: [...(payload.warnings || []), ...warnings],
     ignored_signals: payload.ignored_signals || [],
   };
   if (!diagnostics.warnings.length && !diagnostics.ignored_signals.length) {
@@ -591,6 +765,7 @@ function clearResult() {
   resetMetrics();
   renderChart([]);
   renderTrades([]);
+  renderPortfolioDetails({});
   dom.diagnostics.textContent = "暂无诊断信息。";
 }
 
@@ -615,6 +790,12 @@ function renderScreenerRunningState() {
   dom.screenerRunButton.disabled = STATE.screenerRunning;
   dom.screenerRunButton.classList.toggle("is-running", STATE.screenerRunning);
   dom.screenerRunButton.textContent = STATE.screenerRunning ? "选股运行中..." : "运行选股";
+}
+
+function renderPortfolioRunningState() {
+  dom.portfolioRunButton.disabled = STATE.portfolioRunning;
+  dom.portfolioRunButton.classList.toggle("is-running", STATE.portfolioRunning);
+  dom.portfolioRunButton.textContent = STATE.portfolioRunning ? "组合回测运行中..." : "运行组合回测";
 }
 
 function formatPercent(value) {

@@ -73,6 +73,24 @@ def test_index_contains_screener_regions() -> None:
         assert expected in html
 
 
+def test_index_contains_portfolio_backtest_regions() -> None:
+    html = TestClient(create_app()).get("/app").text
+
+    for expected in [
+        'id="portfolio-form"',
+        'id="portfolio-universe"',
+        'id="portfolio-start-date"',
+        'id="portfolio-end-date"',
+        'id="portfolio-max-positions"',
+        'id="portfolio-max-weight"',
+        'id="portfolio-cash-reserve"',
+        'id="portfolio-run-button"',
+        'id="positions-table"',
+        'id="daily-selections-table"',
+    ]:
+        assert expected in html
+
+
 def test_app_js_contains_api_contract_and_frontend_guards() -> None:
     js = TestClient(create_app()).get("/static/app.js").text
 
@@ -132,6 +150,24 @@ def test_app_js_contains_screener_flow() -> None:
         assert expected in js
 
 
+def test_app_js_contains_portfolio_backtest_flow() -> None:
+    js = TestClient(create_app()).get("/static/app.js").text
+
+    for expected in [
+        "/portfolio-backtest/run",
+        "function runPortfolioBacktest(",
+        "function buildPortfolioBacktestRequest(",
+        "function renderPortfolioDetails(",
+        "function renderPositions(",
+        "function renderDailySelections(",
+        "portfolioRunning",
+        "position_limits",
+        "daily_selections",
+        "positions",
+    ]:
+        assert expected in js
+
+
 def test_styles_contain_responsive_workbench_rules() -> None:
     css = TestClient(create_app()).get("/static/styles.css").text
 
@@ -162,6 +198,21 @@ def test_styles_contain_screener_rules() -> None:
         ".stock-link",
         "textarea",
         "min-width: 760px",
+        "overflow-x: auto",
+    ]:
+        assert expected in css
+
+
+def test_styles_contain_portfolio_backtest_rules() -> None:
+    css = TestClient(create_app()).get("/static/styles.css").text
+
+    for expected in [
+        ".portfolio-form",
+        ".portfolio-detail-grid",
+        ".positions-table",
+        ".daily-selections-table",
+        ".compact-json",
+        "min-width: 820px",
         "overflow-x: auto",
     ]:
         assert expected in css
