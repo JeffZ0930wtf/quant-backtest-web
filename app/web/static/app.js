@@ -13,6 +13,7 @@ const STATE = {
   selectedRecord: null,
   loading: false,
   running: false,
+  screenerRunning: false,
   error: null,
   historyLimit: 50,
   requestTimeoutMs: 30000,
@@ -34,6 +35,16 @@ function bindDom() {
   dom.startDate = document.getElementById("start-date");
   dom.endDate = document.getElementById("end-date");
   dom.runButton = document.getElementById("run-button");
+  dom.screenerForm = document.getElementById("screener-form");
+  dom.screenerDate = document.getElementById("screener-date");
+  dom.screenerUniverse = document.getElementById("screener-universe");
+  dom.screenerTemplate = document.getElementById("screener-template");
+  dom.screenerSortField = document.getElementById("screener-sort-field");
+  dom.screenerLimit = document.getElementById("screener-limit");
+  dom.screenerRunButton = document.getElementById("screener-run-button");
+  dom.screenerSummary = document.getElementById("screener-summary");
+  dom.screenerWarnings = document.getElementById("screener-warnings");
+  dom.screenerBody = document.querySelector("#screener-table tbody");
   dom.refreshHistory = document.getElementById("refresh-history");
   dom.toggleHistory = document.getElementById("toggle-history");
   dom.historyPanel = document.getElementById("history-panel");
@@ -65,6 +76,11 @@ function bindEvents() {
   dom.form.addEventListener("submit", (event) => {
     event.preventDefault();
     runStrategy();
+  });
+
+  dom.screenerForm.addEventListener("submit", (event) => {
+    event.preventDefault();
+    runScreener();
   });
 
   dom.refreshHistory.addEventListener("click", () => {
@@ -149,6 +165,39 @@ async function runStrategy() {
   }
 }
 
+async function runScreener() {
+  if (STATE.screenerRunning) {
+    return;
+  }
+
+  let payload;
+  try {
+    payload = buildScreenerRequest();
+  } catch (error) {
+    renderError(error.message);
+    return;
+  }
+
+  STATE.screenerRunning = true;
+  renderScreenerRunningState();
+  clearMessage();
+
+  try {
+    const response = await requestJson("/screener/run", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+      timeoutMs: STATE.requestTimeoutMs,
+    });
+    renderScreenerResult(response);
+  } catch (error) {
+    renderError(error.message);
+  } finally {
+    STATE.screenerRunning = false;
+    renderScreenerRunningState();
+  }
+}
+
 async function loadBacktest(backtestId) {
   STATE.loading = true;
   renderLoading();
@@ -196,6 +245,44 @@ function buildStrategyRequest() {
       adjust: "none",
     },
   };
+}
+
+function buildScreenerRequest() {
+  const tradeDate = dom.screenerDate.value.trim();
+  if (!DATE_PATTERN.test(tradeDate)) {
+    throw new Error("选股日期格式应为 YYYYMMDD，例如 20260131");
+  }
+  const codes = dom.screenerUniverse.value
+    .split(/[\s,，;；]+/)
+    .map((item) => item.trim())
+    .filter(Boolean)
+    .map(normalizeStockCode);
+  if (!codes.length) {
+    throw new Error("股票池至少需要 1 个股票代码");
+  }
+  const limit = Number.parseInt(dom.screenerLimit.value.trim(), 10);
+  if (!Number.isInteger(limit) || limit < 1 || limit > 500) {
+    throw new Error("结果数量应为 1 到 500 的整数");
+  }
+  const template = buildScreenerTemplate(dom.screenerTemplate.value);
+  return {
+    trade_date: tradeDate,
+    universe: { type: "manual", codes },
+    indicators: template.indicators,
+    filters: template.filters,
+    sort: [{ field: dom.screenerSortField.value, direction: "desc" }],
+    limit,
+  };
+}
+
+function buildScreenerTemplate(value) {
+  if (value === "ma2-gt-ma3") {
+    return {
+      indicators: [{ id: "ma", params: { windows: [2, 3] } }],
+      filters: [{ field: "ma2", operator: ">", field_ref: "ma3" }],
+    };
+  }
+  throw new Error("未知选股条件模板");
 }
 
 function normalizeStockCode(value) {
@@ -314,6 +401,49 @@ function renderHistory() {
   dom.historyList.querySelectorAll("[data-backtest-id]").forEach((button) => {
     button.addEventListener("click", () => loadBacktest(button.dataset.backtestId));
   });
+}
+
+function renderScreenerResult(result) {
+  const rows = Array.isArray(result.results) ? result.results : [];
+  dom.screenerSummary.textContent = `${result.trade_date || ""} 候选 ${result.candidate_count || 0} / 股票池 ${result.universe_count || 0}`;
+  if (!rows.length) {
+    dom.screenerBody.innerHTML = "";
+    renderScreenerWarnings(result.warnings || []);
+    return;
+  }
+  dom.screenerBody.innerHTML = rows.map((item) => {
+    const fields = item.fields || {};
+    const code = item.asset && item.asset.code ? item.asset.code : "";
+    return `
+      <tr>
+        <td>${formatNumber(item.rank, 0)}</td>
+        <td><button class="stock-link" type="button" data-screener-code="${escapeHtml(code)}">${escapeHtml(code)}</button></td>
+        <td>${formatNumber(fields.close)}</td>
+        <td>${formatNumber(fields.amount)}</td>
+        <td>${formatNumber(fields.ma2)}</td>
+        <td>${formatNumber(fields.ma3)}</td>
+      </tr>
+    `;
+  }).join("");
+  dom.screenerBody.querySelectorAll("[data-screener-code]").forEach((button) => {
+    button.addEventListener("click", () => {
+      dom.assetInput.value = button.dataset.screenerCode || "";
+      renderInfo(`已选择 ${button.dataset.screenerCode || ""}，后续图表页将从这里打开`);
+    });
+  });
+  renderScreenerWarnings(result.warnings || []);
+}
+
+function renderScreenerWarnings(warnings) {
+  if (!Array.isArray(warnings) || warnings.length === 0) {
+    dom.screenerWarnings.hidden = true;
+    dom.screenerWarnings.innerHTML = "";
+    return;
+  }
+  dom.screenerWarnings.hidden = false;
+  dom.screenerWarnings.innerHTML = warnings
+    .map((warning) => `<div>${escapeHtml(warning)}</div>`)
+    .join("");
 }
 
 function renderResult(recordOrResponse) {
@@ -479,6 +609,12 @@ function renderRunningState() {
   dom.runButton.disabled = STATE.running;
   dom.runButton.classList.toggle("is-running", STATE.running);
   dom.runButton.textContent = STATE.running ? "回测运行中..." : "运行回测";
+}
+
+function renderScreenerRunningState() {
+  dom.screenerRunButton.disabled = STATE.screenerRunning;
+  dom.screenerRunButton.classList.toggle("is-running", STATE.screenerRunning);
+  dom.screenerRunButton.textContent = STATE.screenerRunning ? "选股运行中..." : "运行选股";
 }
 
 function formatPercent(value) {

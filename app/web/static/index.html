@@ -46,6 +46,45 @@
             </form>
           </section>
 
+          <section class="panel">
+            <div class="panel-heading">
+              <h2>条件选股</h2>
+              <span class="panel-note">manual universe</span>
+            </div>
+            <form id="screener-form" class="screener-form">
+              <label>
+                选股日期
+                <input id="screener-date" name="screener-date" value="20260103" inputmode="numeric">
+              </label>
+              <label>
+                股票池
+                <textarea id="screener-universe" name="screener-universe" rows="4" autocomplete="off">000001
+600000</textarea>
+              </label>
+              <label>
+                条件模板
+                <select id="screener-template" name="screener-template">
+                  <option value="ma2-gt-ma3">MA2 大于 MA3</option>
+                </select>
+              </label>
+              <div class="form-grid">
+                <label>
+                  排序字段
+                  <select id="screener-sort-field" name="screener-sort-field">
+                    <option value="amount">成交额</option>
+                    <option value="close">收盘价</option>
+                    <option value="ma2">MA2</option>
+                  </select>
+                </label>
+                <label>
+                  结果数量
+                  <input id="screener-limit" name="screener-limit" value="20" inputmode="numeric">
+                </label>
+              </div>
+              <button id="screener-run-button" class="primary-button" type="submit">运行选股</button>
+            </form>
+          </section>
+
           <section class="panel history-panel" id="history-panel">
             <div class="panel-heading">
               <h2>历史回测</h2>
@@ -59,6 +98,29 @@
 
         <section class="result-area">
           <div id="message" class="message" hidden></div>
+
+          <section class="panel" id="screener-result-panel">
+            <div class="panel-heading">
+              <h2>选股结果</h2>
+              <span id="screener-summary" class="panel-note">尚未运行选股</span>
+            </div>
+            <div id="screener-warnings" class="screener-warning-list" hidden></div>
+            <div class="table-scroll">
+              <table id="screener-table" class="screener-table">
+                <thead>
+                  <tr>
+                    <th>排名</th>
+                    <th>股票</th>
+                    <th>收盘价</th>
+                    <th>成交额</th>
+                    <th>MA2</th>
+                    <th>MA3</th>
+                  </tr>
+                </thead>
+                <tbody></tbody>
+              </table>
+            </div>
+          </section>
 
           <section class="panel result-panel" id="result-panel">
             <div class="panel-heading">

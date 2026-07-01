@@ -56,6 +56,23 @@ def test_index_contains_required_frontend_regions() -> None:
         assert expected in html
 
 
+def test_index_contains_screener_regions() -> None:
+    html = TestClient(create_app()).get("/app").text
+
+    for expected in [
+        'id="screener-form"',
+        'id="screener-date"',
+        'id="screener-universe"',
+        'id="screener-template"',
+        'id="screener-sort-field"',
+        'id="screener-limit"',
+        'id="screener-run-button"',
+        'id="screener-table"',
+        'id="screener-warnings"',
+    ]:
+        assert expected in html
+
+
 def test_app_js_contains_api_contract_and_frontend_guards() -> None:
     js = TestClient(create_app()).get("/static/app.js").text
 
@@ -97,6 +114,24 @@ def test_app_js_contains_rendering_functions() -> None:
         assert expected in js
 
 
+def test_app_js_contains_screener_flow() -> None:
+    js = TestClient(create_app()).get("/static/app.js").text
+
+    for expected in [
+        "/screener/run",
+        "function runScreener(",
+        "function buildScreenerRequest(",
+        "function renderScreenerResult(",
+        "function renderScreenerWarnings(",
+        "screenerRunning",
+        "field_ref",
+        "ma2",
+        "ma3",
+        "ma2-gt-ma3",
+    ]:
+        assert expected in js
+
+
 def test_styles_contain_responsive_workbench_rules() -> None:
     css = TestClient(create_app()).get("/static/styles.css").text
 
@@ -113,5 +148,20 @@ def test_styles_contain_responsive_workbench_rules() -> None:
         "overflow-x: auto",
         ".chart",
         "linear-gradient(#d7ded2 1px, transparent 1px)",
+    ]:
+        assert expected in css
+
+
+def test_styles_contain_screener_rules() -> None:
+    css = TestClient(create_app()).get("/static/styles.css").text
+
+    for expected in [
+        ".screener-form",
+        ".screener-table",
+        ".screener-warning-list",
+        ".stock-link",
+        "textarea",
+        "min-width: 760px",
+        "overflow-x: auto",
     ]:
         assert expected in css
