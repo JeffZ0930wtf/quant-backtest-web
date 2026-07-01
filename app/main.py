@@ -7,6 +7,7 @@ from fastapi.staticfiles import StaticFiles
 from app.api.routes.backtests import router as backtests_router
 from app.api.routes.chart import router as chart_router
 from app.api.routes.data import router as data_router
+from app.api.routes.screener import router as screener_router
 from app.api.routes.strategy import router as strategy_router
 from app.core.config import Settings, get_settings
 from app.core.logging import configure_logging
@@ -26,6 +27,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(backtests_router)
     app.include_router(chart_router)
     app.include_router(data_router)
+    app.include_router(screener_router)
     app.include_router(strategy_router)
 
     @app.get("/app", include_in_schema=False)

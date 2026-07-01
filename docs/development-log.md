@@ -1,5 +1,46 @@
 # 开发日志
 
+## 2026-07-01 电脑A开发汇总
+
+当前电脑：电脑A
+主机名：`LAPTOP-58T6KUHO`
+当前开发目录：
+
+```text
+D:\Desktop\quant-backtest-web
+```
+
+今日主线：
+- 按 2026-06-30 组合回测与条件选股设计文档进入阶段 B：条件选股后端模块。
+- 新增条件选股请求/响应模型、筛选规则评估、排序规则和同步筛选引擎。
+- 新增 `POST /screener/run`，当前支持手工股票池，复用本地行情和指标库计算指定日期候选股。
+- `all_a` 股票池已在模型中预留，阶段 B 先返回明确的 400 错误，等待后续接入股票基础信息和全 A 批量数据准备。
+
+今日新增或重点修改：
+- `docs/superpowers/plans/2026-07-01-phase-b-screener-module.md`：新增阶段 B 条件选股模块实施计划。
+- `app/screener/models.py`：新增 `ScreenerRequest`、`ScreenerFilter`、`ScreenerSort`、`ScreenerResponse` 等模型。
+- `app/screener/rules.py`：新增 AND 条件过滤、字段引用比较和多字段排序。
+- `app/screener/engine.py`：新增 `ScreenerEngine`，支持手工股票池、指标摊平、过滤、排序、limit 和缺数据 warning。
+- `app/api/routes/screener.py`：新增 `POST /screener/run`。
+- `app/main.py`：挂载 screener 路由。
+- `tests/test_screener_rules.py`、`tests/test_screener_engine.py`、`tests/test_screener_api.py`：补充阶段 B 单元测试和 API 测试。
+
+今日验证：
+```text
+.\.venv\Scripts\python.exe -m pytest -p no:cacheprovider tests\test_screener_rules.py tests\test_screener_engine.py tests\test_screener_api.py -q
+14 passed, 1 warning
+
+.\.venv\Scripts\python.exe -m pytest -p no:cacheprovider -q
+118 passed, 1 warning
+
+.\.venv\Scripts\python.exe -m ruff check --no-cache .
+All checks passed!
+```
+
+当前结果：
+- 条件选股后端最小闭环已完成，可用手工股票池在指定交易日运行指标条件筛选。
+- 下一步建议进入阶段 C：选股页面最小闭环，或继续扩展 `all_a` 股票池与批量数据准备能力。
+
 ## 2026-06-30 电脑A开发汇总
 
 当前电脑：电脑A
