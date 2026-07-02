@@ -105,6 +105,21 @@ http://127.0.0.1:8002/health
 
 http://127.0.0.1:8002/chart/data
 省略 start_date/end_date 请求返回 200，样例 000001.SZ 返回 22 根 K 线，范围 20240102-20240131
+
+.\.venv\Scripts\python.exe -m pytest tests\test_static_frontend.py -p no:cacheprovider
+21 passed, 1 warning
+
+C:\Users\赵一洲\.cache\codex-runtimes\codex-primary-runtime\dependencies\node\bin\node.exe --check app\web\static\app.js
+exit code 0
+
+.\.venv\Scripts\python.exe -m pytest -p no:cacheprovider
+143 passed, 1 warning
+
+.\.venv\Scripts\python.exe -m ruff check --no-cache
+All checks passed!
+
+git diff --check
+仅提示 Windows CRLF 换行转换，无空白错误
 ```
 
 当前结果：
@@ -112,6 +127,8 @@ http://127.0.0.1:8002/chart/data
 - 本机实测 `/chart/data` 省略日期时，`000001.SZ` 返回 22 根 K 线、1 个主图指标和 2 个副图。
 - 阶段 G 前端工作区重构已完成，`/app` 默认进入大盘总览，回测、选股、个股 K 线、数据管理和系统配置已拆为独立工作区。
 - 阶段 H 专业 K 线第一版已完成：主图 K 线、overlay 指标、副图指标使用 Lightweight Charts 渲染；成交量颜色跟随当日 K 线，MACD 柱按正负红绿显示，主图拖拽/缩放同步到副图。
+- 修复个股 K 线页只显示 2024 年 1 月样例数据的问题：图表页加载前会显式调用 `/data/ensure-scope`，按当前股票从 `19900101` 同步到上海时区当天，再读取 `/chart/data` 的本地全量数据。
+- 优化图表页加载时机：只有进入 `#/chart` 工作区才加载/同步行情，避免打开默认大盘首页时后台同步默认股票。
 - 当前服务已启动在 `http://127.0.0.1:8002/app`，可直接验收。
 - 后续可继续做图表增强：周线/月线/复权真实计算、回测买卖点叠加、浏览器级自动化截图验证。
 

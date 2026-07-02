@@ -15,6 +15,7 @@ const ROUTES = {
 const WORKSPACE_CODE_PATTERN = /^[0-9]{6}\.(SH|SZ|BJ)$/;
 const DATE_PATTERN = /^(19|20)\d{2}(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])$/;
 const MAX_CHART_POINTS = 500;
+const CHART_HISTORY_START_DATE = "19900101";
 const HISTORY_LIMIT_TEXT = "仅显示最近 50 条";
 const PRICE_CHART_WIDTH = 900;
 const PRICE_CHART_HEIGHT = 360;
@@ -33,10 +34,12 @@ const STATE = {
   screenerRunning: false,
   portfolioRunning: false,
   chartLoading: false,
+  chartSyncing: false,
   chartIndicators: [],
   chartData: null,
   lastChartHash: null,
   lastRequestKey: null,
+  syncedChartKeys: new Set(),
   professionalCharts: {
     price: null,
     panes: [],
@@ -222,7 +225,10 @@ function renderActiveWorkspace() {
     clearWorkspaceRouteMessage();
   }
   if (route === "chart") {
-    applyChartHashQuery();
+    const loadedFromHash = applyChartHashQuery();
+    if (!loadedFromHash && STATE.chartIndicators.length && !STATE.chartData) {
+      loadChartData();
+    }
     resizeChartWorkspace();
   }
 }
@@ -230,23 +236,25 @@ function renderActiveWorkspace() {
 function applyChartHashQuery() {
   const query = parseHashQuery();
   if (!query.code) {
-    return;
+    return false;
   }
   const code = query.code.trim().toUpperCase();
   if (!WORKSPACE_CODE_PATTERN.test(code)) {
     renderWorkspaceRouteMessage("股票代码格式应为 000001.SZ 或 600000.SH");
-    return;
+    return false;
   }
   dom.chartCode.value = code;
   if (STATE.lastChartHash === window.location.hash) {
-    return;
+    return false;
   }
   STATE.lastChartHash = window.location.hash;
   try {
     buildChartRequest();
     loadChartData();
+    return true;
   } catch (error) {
     renderWorkspaceRouteMessage(error.message);
+    return false;
   }
 }
 
@@ -443,12 +451,16 @@ async function loadIndicatorLibrary() {
     const indicators = await requestJson("/chart/indicators");
     STATE.chartIndicators = Array.isArray(indicators) ? indicators : [];
     renderChartControls();
-    loadChartData();
+    if (STATE.activeRoute === "chart") {
+      loadChartData();
+    }
   } catch (error) {
     STATE.chartIndicators = defaultChartIndicators();
     renderChartControls();
     renderError(error.message || "无法加载指标库，已使用本地默认指标。");
-    loadChartData();
+    if (STATE.activeRoute === "chart") {
+      loadChartData();
+    }
   }
 }
 
@@ -515,6 +527,12 @@ async function loadChartData() {
   renderChartLoadingState();
   clearMessage();
   const requestKey = chartRequestKey(payload);
+  let syncWarning = null;
+  try {
+    await ensureChartHistory(payload);
+  } catch (error) {
+    syncWarning = `同步最新行情失败，已尝试加载本地已有数据：${error.message}`;
+  }
   if (STATE.lastRequestKey === requestKey && STATE.chartData) {
     renderMarketChart(STATE.chartData);
     STATE.chartLoading = false;
@@ -529,6 +547,9 @@ async function loadChartData() {
       body: JSON.stringify(payload),
       timeoutMs: STATE.requestTimeoutMs,
     });
+    if (syncWarning) {
+      response.warnings = [syncWarning, ...(Array.isArray(response.warnings) ? response.warnings : [])];
+    }
     STATE.lastRequestKey = requestKey;
     renderMarketChart(response);
   } catch (error) {
@@ -561,9 +582,67 @@ function buildChartRequest() {
   };
 }
 
+async function ensureChartHistory(payload) {
+  const scope = buildChartSyncScope(payload);
+  const syncKey = chartSyncKey(scope);
+  if (STATE.syncedChartKeys.has(syncKey)) {
+    return null;
+  }
+
+  STATE.chartSyncing = true;
+  renderChartLoadingState();
+  try {
+    const result = await requestJson("/data/ensure-scope", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(scope),
+      timeoutMs: Math.max(STATE.requestTimeoutMs, 120000),
+    });
+    STATE.syncedChartKeys.add(syncKey);
+    STATE.lastRequestKey = null;
+    return result;
+  } finally {
+    STATE.chartSyncing = false;
+    renderChartLoadingState();
+  }
+}
+
+function buildChartSyncScope(payload) {
+  return {
+    assets: [payload.asset],
+    start_date: payload.start_date || CHART_HISTORY_START_DATE,
+    end_date: payload.end_date || todayInShanghaiText(),
+    frequency: payload.frequency,
+    adjust: payload.adjust,
+  };
+}
+
+function chartSyncKey(scope) {
+  return JSON.stringify({
+    code: scope.assets[0].code,
+    start_date: scope.start_date,
+    end_date: scope.end_date,
+    frequency: scope.frequency,
+    adjust: scope.adjust,
+  });
+}
+
+function todayInShanghaiText() {
+  const parts = new Intl.DateTimeFormat("zh-CN", {
+    timeZone: "Asia/Shanghai",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date());
+  const values = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+  return `${values.year}${values.month}${values.day}`;
+}
+
 function chartRequestKey(payload) {
   return JSON.stringify({
     code: payload.asset.code,
+    start_date: payload.start_date,
+    end_date: payload.end_date,
     frequency: payload.frequency,
     adjust: payload.adjust,
     overlays: payload.overlays,
@@ -1538,10 +1617,16 @@ function renderPortfolioRunningState() {
 }
 
 function renderChartLoadingState() {
-  dom.loadChartButton.disabled = STATE.chartLoading;
-  dom.loadChartButton.classList.toggle("is-running", STATE.chartLoading);
-  dom.loadChartButton.textContent = STATE.chartLoading ? "行情加载中..." : "加载行情图";
-  if (STATE.chartLoading) {
+  const busy = STATE.chartLoading || STATE.chartSyncing;
+  dom.loadChartButton.disabled = busy;
+  dom.chartResetLatest.disabled = busy;
+  dom.loadChartButton.classList.toggle("is-running", busy);
+  dom.loadChartButton.textContent = STATE.chartSyncing
+    ? "同步历史数据..."
+    : (STATE.chartLoading ? "行情加载中..." : "同步并加载行情");
+  if (STATE.chartSyncing) {
+    dom.chartMeta.textContent = "正在同步历史行情...";
+  } else if (STATE.chartLoading) {
     dom.chartMeta.textContent = "行情加载中...";
   }
 }
