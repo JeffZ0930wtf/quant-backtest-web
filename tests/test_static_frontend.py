@@ -91,6 +91,53 @@ def test_index_contains_portfolio_backtest_regions() -> None:
         assert expected in html
 
 
+def test_index_contains_chart_workbench_regions() -> None:
+    html = TestClient(create_app()).get("/app").text
+
+    for expected in [
+        'id="chart-form"',
+        'id="chart-code"',
+        'id="chart-start-date"',
+        'id="chart-end-date"',
+        'id="chart-frequency"',
+        'id="chart-adjust"',
+        'id="chart-overlay-controls"',
+        'id="chart-pane-count"',
+        'id="chart-pane-controls"',
+        'id="load-chart-button"',
+        'id="price-chart"',
+        'id="pane-charts"',
+        'id="chart-legend"',
+        'id="chart-warnings"',
+    ]:
+        assert expected in html
+
+
+def test_index_contains_sidebar_workspace_shell() -> None:
+    html = TestClient(create_app()).get("/app").text
+
+    for expected in [
+        'id="workspace-nav"',
+        'data-route="market"',
+        'data-route="backtest"',
+        'data-route="screener"',
+        'data-route="chart"',
+        'data-route="data"',
+        'data-route="settings"',
+        'id="workspace-route-message"',
+        'id="workspace-market"',
+        'id="workspace-backtest"',
+        'id="workspace-screener"',
+        'id="workspace-chart"',
+        'id="workspace-data"',
+        'id="workspace-settings"',
+        "大盘总览",
+        "数据管理",
+        "系统配置",
+    ]:
+        assert expected in html
+
+
 def test_app_js_contains_api_contract_and_frontend_guards() -> None:
     js = TestClient(create_app()).get("/static/app.js").text
 
@@ -108,6 +155,27 @@ def test_app_js_contains_api_contract_and_frontend_guards() -> None:
         "AbortError",
         "detail.map",
         "股票代码格式应为 002074 或 002074.SZ",
+    ]:
+        assert expected in js
+
+
+def test_app_js_contains_workspace_router_contract() -> None:
+    js = TestClient(create_app()).get("/static/app.js").text
+
+    for expected in [
+        "const ROUTES =",
+        "WORKSPACE_CODE_PATTERN",
+        "function initializeWorkspaceRouter(",
+        "function parseHashRoute(",
+        "function parseHashQuery(",
+        "function renderActiveWorkspace(",
+        "function navigateWorkspace(",
+        "function applyChartHashQuery(",
+        "function resizeChartWorkspace(",
+        'location.hash = "#/market"',
+        "#/chart?code=",
+        "未知工作区",
+        "renderWorkspaceRouteMessage",
     ]:
         assert expected in js
 
@@ -168,6 +236,31 @@ def test_app_js_contains_portfolio_backtest_flow() -> None:
         assert expected in js
 
 
+def test_app_js_contains_chart_workbench_flow() -> None:
+    js = TestClient(create_app()).get("/static/app.js").text
+
+    for expected in [
+        "/chart/indicators",
+        "/chart/data",
+        "function loadIndicatorLibrary(",
+        "function buildChartRequest(",
+        "function loadChartData(",
+        "function renderMarketChart(",
+        "function renderCandlesticks(",
+        "function renderIndicatorLines(",
+        "function renderPaneCharts(",
+        "function renderChartWarnings(",
+        "chartLoading",
+        "chartIndicators",
+        "selectedOverlays",
+        "paneSelections",
+        "candles",
+        "overlays",
+        "panes",
+    ]:
+        assert expected in js
+
+
 def test_styles_contain_responsive_workbench_rules() -> None:
     css = TestClient(create_app()).get("/static/styles.css").text
 
@@ -188,6 +281,26 @@ def test_styles_contain_responsive_workbench_rules() -> None:
         assert expected in css
 
 
+def test_styles_contain_sidebar_workspace_rules() -> None:
+    css = TestClient(create_app()).get("/static/styles.css").text
+
+    for expected in [
+        ".app-layout",
+        ".workspace-sidebar",
+        ".workspace-nav-item",
+        ".workspace-nav-item.is-active",
+        ".workspace-stage",
+        ".workspace-panel",
+        ".workspace-panel.is-active",
+        ".market-overview-grid",
+        ".status-card",
+        "position: sticky",
+        "overflow-x: auto",
+        "@media (max-width: 780px)",
+    ]:
+        assert expected in css
+
+
 def test_styles_contain_screener_rules() -> None:
     css = TestClient(create_app()).get("/static/styles.css").text
 
@@ -199,6 +312,25 @@ def test_styles_contain_screener_rules() -> None:
         "textarea",
         "min-width: 760px",
         "overflow-x: auto",
+    ]:
+        assert expected in css
+
+
+def test_styles_contain_chart_workbench_rules() -> None:
+    css = TestClient(create_app()).get("/static/styles.css").text
+
+    for expected in [
+        ".chart-workbench",
+        ".chart-form",
+        ".indicator-options",
+        ".market-chart",
+        ".price-chart",
+        ".pane-chart",
+        ".chart-legend",
+        ".chart-warning-list",
+        "min-height: 360px",
+        "stroke: var(--negative)",
+        "stroke: var(--positive)",
     ]:
         assert expected in css
 

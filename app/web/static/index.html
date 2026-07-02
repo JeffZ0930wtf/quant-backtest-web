@@ -16,257 +16,431 @@
         <button id="refresh-history" class="ghost-button" type="button">刷新历史</button>
       </header>
 
-      <main class="workspace">
-        <aside class="left-rail">
-          <section class="panel">
-            <div class="panel-heading">
-              <h2>组合回测</h2>
-              <span class="panel-note">manual universe</span>
-            </div>
-            <form id="portfolio-form" class="portfolio-form">
-              <label>
-                股票池
-                <textarea id="portfolio-universe" name="portfolio-universe" rows="4" autocomplete="off">000001
-600000</textarea>
-              </label>
-              <div class="form-grid">
-                <label>
-                  开始日期
-                  <input id="portfolio-start-date" name="portfolio-start-date" value="20260102" inputmode="numeric">
-                </label>
-                <label>
-                  结束日期
-                  <input id="portfolio-end-date" name="portfolio-end-date" value="20260131" inputmode="numeric">
-                </label>
-              </div>
-              <div class="form-grid">
-                <label>
-                  最大持仓
-                  <input id="portfolio-max-positions" name="portfolio-max-positions" value="5" inputmode="numeric">
-                </label>
-                <label>
-                  单股上限
-                  <input id="portfolio-max-weight" name="portfolio-max-weight" value="0.2" inputmode="decimal">
-                </label>
-              </div>
-              <label>
-                现金保留
-                <input id="portfolio-cash-reserve" name="portfolio-cash-reserve" value="0" inputmode="decimal">
-              </label>
-              <button id="portfolio-run-button" class="primary-button" type="submit">运行组合回测</button>
-            </form>
-          </section>
+      <main class="app-layout">
+        <nav id="workspace-nav" class="workspace-sidebar" aria-label="工作区导航">
+          <a class="workspace-nav-item" href="#/market" data-route="market">大盘总览</a>
+          <a class="workspace-nav-item" href="#/backtest" data-route="backtest">策略回测</a>
+          <a class="workspace-nav-item" href="#/screener" data-route="screener">条件选股</a>
+          <a class="workspace-nav-item" href="#/chart" data-route="chart">个股 K 线</a>
+          <a class="workspace-nav-item" href="#/data" data-route="data">数据管理</a>
+          <a class="workspace-nav-item" href="#/settings" data-route="settings">系统配置</a>
+        </nav>
 
-          <section class="panel">
-            <div class="panel-heading">
-              <h2>运行策略</h2>
-              <span class="panel-note">A 股代码</span>
-            </div>
-            <form id="strategy-form" class="strategy-form">
-              <label>
-                策略
-                <select id="strategy-name" name="strategy-name"></select>
-              </label>
-              <label>
-                股票代码
-                <input id="asset-input" name="asset" value="000001" autocomplete="off">
-              </label>
-              <div class="form-grid">
-                <label>
-                  开始日期
-                  <input id="start-date" name="start-date" value="20260101" inputmode="numeric">
-                </label>
-                <label>
-                  结束日期
-                  <input id="end-date" name="end-date" value="20260131" inputmode="numeric">
-                </label>
-              </div>
-              <button id="run-button" class="primary-button" type="submit">运行回测</button>
-            </form>
-          </section>
-
-          <section class="panel">
-            <div class="panel-heading">
-              <h2>条件选股</h2>
-              <span class="panel-note">manual universe</span>
-            </div>
-            <form id="screener-form" class="screener-form">
-              <label>
-                选股日期
-                <input id="screener-date" name="screener-date" value="20260103" inputmode="numeric">
-              </label>
-              <label>
-                股票池
-                <textarea id="screener-universe" name="screener-universe" rows="4" autocomplete="off">000001
-600000</textarea>
-              </label>
-              <label>
-                条件模板
-                <select id="screener-template" name="screener-template">
-                  <option value="ma2-gt-ma3">MA2 大于 MA3</option>
-                </select>
-              </label>
-              <div class="form-grid">
-                <label>
-                  排序字段
-                  <select id="screener-sort-field" name="screener-sort-field">
-                    <option value="amount">成交额</option>
-                    <option value="close">收盘价</option>
-                    <option value="ma2">MA2</option>
-                  </select>
-                </label>
-                <label>
-                  结果数量
-                  <input id="screener-limit" name="screener-limit" value="20" inputmode="numeric">
-                </label>
-              </div>
-              <button id="screener-run-button" class="primary-button" type="submit">运行选股</button>
-            </form>
-          </section>
-
-          <section class="panel history-panel" id="history-panel">
-            <div class="panel-heading">
-              <h2>历史回测</h2>
-              <button id="toggle-history" class="text-button" type="button">展开</button>
-            </div>
-            <div id="history-loading" class="loading-note" hidden>加载历史中...</div>
-            <div id="history-list" class="history-list"></div>
-            <div id="history-limit-note" class="panel-note" hidden>仅显示最近 50 条</div>
-          </section>
-        </aside>
-
-        <section class="result-area">
+        <section class="workspace-stage">
           <div id="message" class="message" hidden></div>
+          <div id="workspace-route-message" class="message message-info" hidden></div>
 
-          <section class="panel" id="screener-result-panel">
-            <div class="panel-heading">
-              <h2>选股结果</h2>
-              <span id="screener-summary" class="panel-note">尚未运行选股</span>
-            </div>
-            <div id="screener-warnings" class="screener-warning-list" hidden></div>
-            <div class="table-scroll">
-              <table id="screener-table" class="screener-table">
-                <thead>
-                  <tr>
-                    <th>排名</th>
-                    <th>股票</th>
-                    <th>收盘价</th>
-                    <th>成交额</th>
-                    <th>MA2</th>
-                    <th>MA3</th>
-                  </tr>
-                </thead>
-                <tbody></tbody>
-              </table>
-            </div>
-          </section>
-
-          <section class="panel result-panel" id="result-panel">
-            <div class="panel-heading">
-              <h2>结果总览</h2>
-              <span id="selected-backtest-id" class="mono muted">未选择回测</span>
-            </div>
-            <div id="metrics-grid" class="metrics-grid">
-              <div class="metric">
-                <span>总收益</span>
-                <strong id="metric-total-return">--</strong>
+          <section id="workspace-market" class="workspace-panel">
+            <section class="panel">
+              <div class="panel-heading">
+                <h2>大盘总览</h2>
+                <span class="panel-note">market overview</span>
               </div>
-              <div class="metric">
-                <span>最大回撤</span>
-                <strong id="metric-max-drawdown">--</strong>
+              <div class="market-overview-grid">
+                <div class="status-card">
+                  <span>上证指数</span>
+                  <strong>待接入</strong>
+                </div>
+                <div class="status-card">
+                  <span>深证成指</span>
+                  <strong>待接入</strong>
+                </div>
+                <div class="status-card">
+                  <span>创业板指</span>
+                  <strong>待接入</strong>
+                </div>
+                <div class="status-card">
+                  <span>数据状态</span>
+                  <strong>读取本地配置</strong>
+                </div>
               </div>
-              <div class="metric">
-                <span>起始净值</span>
-                <strong id="metric-start-value">--</strong>
+            </section>
+          </section>
+
+          <section id="workspace-backtest" class="workspace-panel">
+            <section class="workspace-grid">
+              <div class="workspace-column">
+                <section class="panel">
+                  <div class="panel-heading">
+                    <h2>组合回测</h2>
+                    <span class="panel-note">manual universe</span>
+                  </div>
+                  <form id="portfolio-form" class="portfolio-form">
+                    <label>
+                      股票池
+                      <textarea id="portfolio-universe" name="portfolio-universe" rows="4" autocomplete="off">000001
+600000</textarea>
+                    </label>
+                    <div class="form-grid">
+                      <label>
+                        开始日期
+                        <input id="portfolio-start-date" name="portfolio-start-date" value="20260102" inputmode="numeric">
+                      </label>
+                      <label>
+                        结束日期
+                        <input id="portfolio-end-date" name="portfolio-end-date" value="20260131" inputmode="numeric">
+                      </label>
+                    </div>
+                    <div class="form-grid">
+                      <label>
+                        最大持仓
+                        <input id="portfolio-max-positions" name="portfolio-max-positions" value="5" inputmode="numeric">
+                      </label>
+                      <label>
+                        单股上限
+                        <input id="portfolio-max-weight" name="portfolio-max-weight" value="0.2" inputmode="decimal">
+                      </label>
+                    </div>
+                    <label>
+                      现金保留
+                      <input id="portfolio-cash-reserve" name="portfolio-cash-reserve" value="0" inputmode="decimal">
+                    </label>
+                    <button id="portfolio-run-button" class="primary-button" type="submit">运行组合回测</button>
+                  </form>
+                </section>
+
+                <section class="panel">
+                  <div class="panel-heading">
+                    <h2>运行策略</h2>
+                    <span class="panel-note">A 股代码</span>
+                  </div>
+                  <form id="strategy-form" class="strategy-form">
+                    <label>
+                      策略
+                      <select id="strategy-name" name="strategy-name"></select>
+                    </label>
+                    <label>
+                      股票代码
+                      <input id="asset-input" name="asset" value="000001" autocomplete="off">
+                    </label>
+                    <div class="form-grid">
+                      <label>
+                        开始日期
+                        <input id="start-date" name="start-date" value="20260101" inputmode="numeric">
+                      </label>
+                      <label>
+                        结束日期
+                        <input id="end-date" name="end-date" value="20260131" inputmode="numeric">
+                      </label>
+                    </div>
+                    <button id="run-button" class="primary-button" type="submit">运行回测</button>
+                  </form>
+                </section>
+
+                <section class="panel history-panel" id="history-panel">
+                  <div class="panel-heading">
+                    <h2>历史回测</h2>
+                    <button id="toggle-history" class="text-button" type="button">展开</button>
+                  </div>
+                  <div id="history-loading" class="loading-note" hidden>加载历史中...</div>
+                  <div id="history-list" class="history-list"></div>
+                  <div id="history-limit-note" class="panel-note" hidden>仅显示最近 50 条</div>
+                </section>
               </div>
-              <div class="metric">
-                <span>结束净值</span>
-                <strong id="metric-end-value">--</strong>
+
+              <div class="workspace-column">
+                <section class="panel result-panel" id="result-panel">
+                  <div class="panel-heading">
+                    <h2>结果总览</h2>
+                    <span id="selected-backtest-id" class="mono muted">未选择回测</span>
+                  </div>
+                  <div id="metrics-grid" class="metrics-grid">
+                    <div class="metric">
+                      <span>总收益</span>
+                      <strong id="metric-total-return">--</strong>
+                    </div>
+                    <div class="metric">
+                      <span>最大回撤</span>
+                      <strong id="metric-max-drawdown">--</strong>
+                    </div>
+                    <div class="metric">
+                      <span>起始净值</span>
+                      <strong id="metric-start-value">--</strong>
+                    </div>
+                    <div class="metric">
+                      <span>结束净值</span>
+                      <strong id="metric-end-value">--</strong>
+                    </div>
+                  </div>
+                </section>
+
+                <section class="panel">
+                  <div class="panel-heading">
+                    <h2>净值曲线</h2>
+                    <span id="chart-note" class="panel-note"></span>
+                  </div>
+                  <div class="chart">
+                    <svg id="equity-chart" role="img" aria-label="净值曲线" viewBox="0 0 800 260"></svg>
+                  </div>
+                </section>
+
+                <section class="panel">
+                  <div class="panel-heading">
+                    <h2>交易记录</h2>
+                    <span id="trades-note" class="panel-note"></span>
+                  </div>
+                  <div class="table-scroll">
+                    <table id="trades-table">
+                      <thead>
+                        <tr>
+                          <th>日期</th>
+                          <th>标的</th>
+                          <th>方向</th>
+                          <th>价格</th>
+                          <th>数量</th>
+                          <th>金额</th>
+                        </tr>
+                      </thead>
+                      <tbody></tbody>
+                    </table>
+                  </div>
+                </section>
+
+                <section class="panel">
+                  <div class="panel-heading">
+                    <h2>每日持仓</h2>
+                    <span id="positions-note" class="panel-note">暂无持仓快照</span>
+                  </div>
+                  <div class="table-scroll">
+                    <table id="positions-table" class="positions-table">
+                      <thead>
+                        <tr>
+                          <th>日期</th>
+                          <th>股票</th>
+                          <th>数量</th>
+                          <th>收盘价</th>
+                          <th>市值</th>
+                          <th>权重</th>
+                        </tr>
+                      </thead>
+                      <tbody></tbody>
+                    </table>
+                  </div>
+                </section>
+
+                <section class="panel">
+                  <div class="panel-heading">
+                    <h2>每日选股</h2>
+                    <span id="daily-selections-note" class="panel-note">暂无选股记录</span>
+                  </div>
+                  <div class="table-scroll">
+                    <table id="daily-selections-table" class="daily-selections-table">
+                      <thead>
+                        <tr>
+                          <th>日期</th>
+                          <th>排名</th>
+                          <th>股票</th>
+                          <th>收盘价</th>
+                          <th>成交额</th>
+                        </tr>
+                      </thead>
+                      <tbody></tbody>
+                    </table>
+                  </div>
+                </section>
+
+                <section class="panel">
+                  <div class="panel-heading">
+                    <h2>诊断信息</h2>
+                    <span class="panel-note">warnings / ignored signals / errors</span>
+                  </div>
+                  <div id="diagnostics" class="diagnostics">暂无诊断信息。</div>
+                </section>
               </div>
-            </div>
+            </section>
           </section>
 
-          <section class="panel">
-            <div class="panel-heading">
-              <h2>净值曲线</h2>
-              <span id="chart-note" class="panel-note"></span>
-            </div>
-            <div class="chart">
-              <svg id="equity-chart" role="img" aria-label="净值曲线" viewBox="0 0 800 260"></svg>
-            </div>
+          <section id="workspace-screener" class="workspace-panel">
+            <section class="workspace-grid">
+              <section class="panel">
+                <div class="panel-heading">
+                  <h2>条件选股</h2>
+                  <span class="panel-note">manual universe</span>
+                </div>
+                <form id="screener-form" class="screener-form">
+                  <label>
+                    选股日期
+                    <input id="screener-date" name="screener-date" value="20260103" inputmode="numeric">
+                  </label>
+                  <label>
+                    股票池
+                    <textarea id="screener-universe" name="screener-universe" rows="4" autocomplete="off">000001
+600000</textarea>
+                  </label>
+                  <label>
+                    条件模板
+                    <select id="screener-template" name="screener-template">
+                      <option value="ma2-gt-ma3">MA2 大于 MA3</option>
+                    </select>
+                  </label>
+                  <div class="form-grid">
+                    <label>
+                      排序字段
+                      <select id="screener-sort-field" name="screener-sort-field">
+                        <option value="amount">成交额</option>
+                        <option value="close">收盘价</option>
+                        <option value="ma2">MA2</option>
+                      </select>
+                    </label>
+                    <label>
+                      结果数量
+                      <input id="screener-limit" name="screener-limit" value="20" inputmode="numeric">
+                    </label>
+                  </div>
+                  <button id="screener-run-button" class="primary-button" type="submit">运行选股</button>
+                </form>
+              </section>
+
+              <section class="panel" id="screener-result-panel">
+                <div class="panel-heading">
+                  <h2>选股结果</h2>
+                  <span id="screener-summary" class="panel-note">尚未运行选股</span>
+                </div>
+                <div id="screener-warnings" class="screener-warning-list" hidden></div>
+                <div class="table-scroll">
+                  <table id="screener-table" class="screener-table">
+                    <thead>
+                      <tr>
+                        <th>排名</th>
+                        <th>股票</th>
+                        <th>收盘价</th>
+                        <th>成交额</th>
+                        <th>MA2</th>
+                        <th>MA3</th>
+                      </tr>
+                    </thead>
+                    <tbody></tbody>
+                  </table>
+                </div>
+              </section>
+            </section>
           </section>
 
-          <section class="panel">
-            <div class="panel-heading">
-              <h2>交易记录</h2>
-              <span id="trades-note" class="panel-note"></span>
-            </div>
-            <div class="table-scroll">
-              <table id="trades-table">
-                <thead>
-                  <tr>
-                    <th>日期</th>
-                    <th>标的</th>
-                    <th>方向</th>
-                    <th>价格</th>
-                    <th>数量</th>
-                    <th>金额</th>
-                  </tr>
-                </thead>
-                <tbody></tbody>
-              </table>
-            </div>
+          <section id="workspace-chart" class="workspace-panel">
+            <section class="workspace-grid">
+              <section class="panel">
+                <div class="panel-heading">
+                  <h2>图表工作台</h2>
+                  <span class="panel-note">K line / indicators</span>
+                </div>
+                <form id="chart-form" class="chart-form">
+                  <label>
+                    股票代码
+                    <input id="chart-code" name="chart-code" value="000001" autocomplete="off">
+                  </label>
+                  <div class="form-grid">
+                    <label>
+                      开始日期
+                      <input id="chart-start-date" name="chart-start-date" value="20240102" inputmode="numeric">
+                    </label>
+                    <label>
+                      结束日期
+                      <input id="chart-end-date" name="chart-end-date" value="20240131" inputmode="numeric">
+                    </label>
+                  </div>
+                  <div class="form-grid">
+                    <label>
+                      展示周期
+                      <select id="chart-frequency" name="chart-frequency">
+                        <option value="daily">日线</option>
+                        <option value="weekly" disabled>周线（后续）</option>
+                        <option value="monthly" disabled>月线（后续）</option>
+                      </select>
+                    </label>
+                    <label>
+                      复权
+                      <select id="chart-adjust" name="chart-adjust">
+                        <option value="none">不复权</option>
+                        <option value="qfq" disabled>前复权（后续）</option>
+                        <option value="hfq" disabled>后复权（后续）</option>
+                      </select>
+                    </label>
+                  </div>
+                  <div>
+                    <div class="field-label">主图指标</div>
+                    <div id="chart-overlay-controls" class="indicator-options"></div>
+                  </div>
+                  <label>
+                    副图数量
+                    <select id="chart-pane-count" name="chart-pane-count">
+                      <option value="1">1 个</option>
+                      <option value="2" selected>2 个</option>
+                      <option value="3">3 个</option>
+                      <option value="4">4 个</option>
+                    </select>
+                  </label>
+                  <div id="chart-pane-controls" class="pane-controls"></div>
+                  <button id="load-chart-button" class="primary-button" type="submit">加载行情图</button>
+                </form>
+              </section>
+
+              <section class="panel chart-workbench" id="chart-workbench">
+                <div class="panel-heading">
+                  <h2>行情图表</h2>
+                  <span id="chart-meta" class="panel-note">尚未加载行情</span>
+                </div>
+                <div id="chart-warnings" class="chart-warning-list" hidden></div>
+                <div id="chart-legend" class="chart-legend"></div>
+                <div class="market-chart price-chart">
+                  <svg id="price-chart" role="img" aria-label="K 线主图" viewBox="0 0 900 360"></svg>
+                </div>
+                <div id="pane-charts" class="pane-charts"></div>
+              </section>
+            </section>
           </section>
 
-          <section class="panel">
-            <div class="panel-heading">
-              <h2>每日持仓</h2>
-              <span id="positions-note" class="panel-note">暂无持仓快照</span>
-            </div>
-            <div class="table-scroll">
-              <table id="positions-table" class="positions-table">
-                <thead>
-                  <tr>
-                    <th>日期</th>
-                    <th>股票</th>
-                    <th>数量</th>
-                    <th>收盘价</th>
-                    <th>市值</th>
-                    <th>权重</th>
-                  </tr>
-                </thead>
-                <tbody></tbody>
-              </table>
-            </div>
+          <section id="workspace-data" class="workspace-panel">
+            <section class="panel">
+              <div class="panel-heading">
+                <h2>数据管理</h2>
+                <span class="panel-note">read-only status</span>
+              </div>
+              <div class="market-overview-grid">
+                <div class="status-card">
+                  <span>数据目录</span>
+                  <strong>data</strong>
+                </div>
+                <div class="status-card">
+                  <span>日线数据</span>
+                  <strong>待接入检查</strong>
+                </div>
+                <div class="status-card">
+                  <span>股票基础信息</span>
+                  <strong>待接入检查</strong>
+                </div>
+                <div class="status-card">
+                  <span>最近交易日</span>
+                  <strong>暂不可用</strong>
+                </div>
+              </div>
+            </section>
           </section>
 
-          <section class="panel">
-            <div class="panel-heading">
-              <h2>每日选股</h2>
-              <span id="daily-selections-note" class="panel-note">暂无选股记录</span>
-            </div>
-            <div class="table-scroll">
-              <table id="daily-selections-table" class="daily-selections-table">
-                <thead>
-                  <tr>
-                    <th>日期</th>
-                    <th>排名</th>
-                    <th>股票</th>
-                    <th>收盘价</th>
-                    <th>成交额</th>
-                  </tr>
-                </thead>
-                <tbody></tbody>
-              </table>
-            </div>
-          </section>
-
-          <section class="panel">
-            <div class="panel-heading">
-              <h2>诊断信息</h2>
-              <span class="panel-note">warnings / ignored signals / errors</span>
-            </div>
-            <div id="diagnostics" class="diagnostics">暂无诊断信息。</div>
+          <section id="workspace-settings" class="workspace-panel">
+            <section class="panel">
+              <div class="panel-heading">
+                <h2>系统配置</h2>
+                <span class="panel-note">local settings</span>
+              </div>
+              <div class="market-overview-grid">
+                <div class="status-card">
+                  <span>Tushare Token</span>
+                  <strong>已配置 / 未配置</strong>
+                </div>
+                <div class="status-card">
+                  <span>数据目录</span>
+                  <strong>data</strong>
+                </div>
+                <div class="status-card">
+                  <span>结果目录</span>
+                  <strong>results</strong>
+                </div>
+                <div class="status-card">
+                  <span>运行环境</span>
+                  <strong>development</strong>
+                </div>
+              </div>
+            </section>
           </section>
         </section>
       </main>

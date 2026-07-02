@@ -3,9 +3,27 @@ from __future__ import annotations
 import pandas as pd
 from fastapi.testclient import TestClient
 
+from app.api.routes import chart as chart_route
 from app.core.config import PathSettings, Settings
 from app.data.storage.parquet_store import MarketDataStore
 from app.main import create_app
+
+
+class EmptyProvider:
+    def fetch_stock_daily(
+        self,
+        *,
+        ts_code: str,
+        start_date: str | None = None,
+        end_date: str | None = None,
+    ) -> pd.DataFrame:
+        return pd.DataFrame()
+
+    def fetch_index_daily(self, *, index_code: str, start_date: str | None = None, end_date: str | None = None):
+        raise AssertionError("index sync should not be used")
+
+    def fetch_sector_daily(self, *, sector_code: str, start_date: str | None = None, end_date: str | None = None):
+        raise AssertionError("sector sync should not be used")
 
 
 def test_chart_indicators_returns_indicator_contract() -> None:
@@ -137,6 +155,18 @@ def test_chart_data_rejects_unsupported_scope_values_with_422(tmp_path) -> None:
 
     assert response.status_code == 422
     assert "frequency must be daily in phase 1" in response.text
+
+
+def test_chart_data_reports_data_preparation_failure(tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr(chart_route, "create_data_provider", lambda settings: EmptyProvider())
+    client = TestClient(create_app(Settings(paths=PathSettings(data_dir=tmp_path / "data", result_dir=tmp_path / "results"))))
+
+    response = client.post("/chart/data", json=_chart_request())
+
+    assert response.status_code == 400
+    assert response.json() == {
+        "detail": "Data preparation failed for stock:000001.SZ: market data is still missing after sync"
+    }
 
 
 def _chart_request(

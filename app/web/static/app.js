@@ -3,18 +3,41 @@ const STRATEGIES = [
   { value: "ma5-cross", label: "MA5 cross" },
 ];
 
+const ROUTES = {
+  market: { label: "大盘总览", panelId: "workspace-market" },
+  backtest: { label: "策略回测", panelId: "workspace-backtest" },
+  screener: { label: "条件选股", panelId: "workspace-screener" },
+  chart: { label: "个股 K 线", panelId: "workspace-chart" },
+  data: { label: "数据管理", panelId: "workspace-data" },
+  settings: { label: "系统配置", panelId: "workspace-settings" },
+};
+
+const WORKSPACE_CODE_PATTERN = /^[0-9]{6}\.(SH|SZ|BJ)$/;
 const DATE_PATTERN = /^(19|20)\d{2}(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])$/;
 const MAX_CHART_POINTS = 500;
 const HISTORY_LIMIT_TEXT = "仅显示最近 50 条";
+const PRICE_CHART_WIDTH = 900;
+const PRICE_CHART_HEIGHT = 360;
+const PANE_CHART_WIDTH = 900;
+const PANE_CHART_HEIGHT = 160;
+const INDICATOR_COLORS = ["#C7A64B", "#365C8D", "#7B4E8A", "#A66A2D", "#287C78", "#8C3C47"];
 
 const STATE = {
   history: [],
   selectedBacktestId: null,
   selectedRecord: null,
   loading: false,
+  activeRoute: "market",
+  routeWarning: null,
   running: false,
   screenerRunning: false,
   portfolioRunning: false,
+  chartLoading: false,
+  chartIndicators: [],
+  chartData: null,
+  lastChartHash: null,
+  selectedOverlays: ["ma", "boll"],
+  paneSelections: ["volume", "macd"],
   error: null,
   historyLimit: 50,
   requestTimeoutMs: 30000,
@@ -26,6 +49,8 @@ document.addEventListener("DOMContentLoaded", () => {
   bindDom();
   populateStrategies();
   bindEvents();
+  initializeWorkspaceRouter();
+  loadIndicatorLibrary();
   loadHistory({ autoSelectLatest: true });
 });
 
@@ -36,6 +61,22 @@ function bindDom() {
   dom.startDate = document.getElementById("start-date");
   dom.endDate = document.getElementById("end-date");
   dom.runButton = document.getElementById("run-button");
+  dom.workspaceRouteMessage = document.getElementById("workspace-route-message");
+  dom.chartForm = document.getElementById("chart-form");
+  dom.chartCode = document.getElementById("chart-code");
+  dom.chartStartDate = document.getElementById("chart-start-date");
+  dom.chartEndDate = document.getElementById("chart-end-date");
+  dom.chartFrequency = document.getElementById("chart-frequency");
+  dom.chartAdjust = document.getElementById("chart-adjust");
+  dom.chartOverlayControls = document.getElementById("chart-overlay-controls");
+  dom.chartPaneCount = document.getElementById("chart-pane-count");
+  dom.chartPaneControls = document.getElementById("chart-pane-controls");
+  dom.loadChartButton = document.getElementById("load-chart-button");
+  dom.chartMeta = document.getElementById("chart-meta");
+  dom.chartLegend = document.getElementById("chart-legend");
+  dom.chartWarnings = document.getElementById("chart-warnings");
+  dom.priceChart = document.getElementById("price-chart");
+  dom.paneCharts = document.getElementById("pane-charts");
   dom.portfolioForm = document.getElementById("portfolio-form");
   dom.portfolioUniverse = document.getElementById("portfolio-universe");
   dom.portfolioStartDate = document.getElementById("portfolio-start-date");
@@ -91,6 +132,16 @@ function bindEvents() {
     runStrategy();
   });
 
+  dom.chartForm.addEventListener("submit", (event) => {
+    event.preventDefault();
+    loadChartData();
+  });
+
+  dom.chartPaneCount.addEventListener("change", () => {
+    syncPaneSelectionsFromDom();
+    renderPaneControls();
+  });
+
   dom.portfolioForm.addEventListener("submit", (event) => {
     event.preventDefault();
     runPortfolioBacktest();
@@ -114,6 +165,95 @@ function bindEvents() {
       ? "收起"
       : "展开";
   });
+}
+
+function initializeWorkspaceRouter() {
+  window.addEventListener("hashchange", renderActiveWorkspace);
+  if (!window.location.hash) {
+    location.hash = "#/market";
+    return;
+  }
+  renderActiveWorkspace();
+}
+
+function parseHashRoute(hash = window.location.hash) {
+  const clean = hash.replace(/^#\/?/, "");
+  const path = clean.split("?")[0];
+  return path.split("/")[0] || "market";
+}
+
+function parseHashQuery(hash = window.location.hash) {
+  const queryText = hash.includes("?") ? hash.slice(hash.indexOf("?") + 1) : "";
+  return Object.fromEntries(new URLSearchParams(queryText));
+}
+
+function navigateWorkspace(routeName) {
+  location.hash = `#/${routeName}`;
+}
+
+function renderActiveWorkspace() {
+  const route = parseHashRoute();
+  if (!ROUTES[route]) {
+    STATE.routeWarning = `未知工作区：${route}，已返回大盘总览。`;
+    location.hash = "#/market";
+    return;
+  }
+  STATE.activeRoute = route;
+  document.querySelectorAll(".workspace-panel").forEach((panel) => {
+    panel.classList.toggle("is-active", panel.id === ROUTES[route].panelId);
+  });
+  document.querySelectorAll("[data-route]").forEach((item) => {
+    item.classList.toggle("is-active", item.dataset.route === route);
+  });
+  if (STATE.routeWarning) {
+    renderWorkspaceRouteMessage(STATE.routeWarning);
+    STATE.routeWarning = null;
+  } else {
+    clearWorkspaceRouteMessage();
+  }
+  if (route === "chart") {
+    applyChartHashQuery();
+    resizeChartWorkspace();
+  }
+}
+
+function applyChartHashQuery() {
+  const query = parseHashQuery();
+  if (!query.code) {
+    return;
+  }
+  const code = query.code.trim().toUpperCase();
+  if (!WORKSPACE_CODE_PATTERN.test(code)) {
+    renderWorkspaceRouteMessage("股票代码格式应为 000001.SZ 或 600000.SH");
+    return;
+  }
+  dom.chartCode.value = code;
+  if (STATE.lastChartHash === window.location.hash) {
+    return;
+  }
+  STATE.lastChartHash = window.location.hash;
+  try {
+    buildChartRequest();
+    loadChartData();
+  } catch (error) {
+    renderWorkspaceRouteMessage(error.message);
+  }
+}
+
+function resizeChartWorkspace() {
+  if (STATE.chartData) {
+    renderMarketChart(STATE.chartData);
+  }
+}
+
+function renderWorkspaceRouteMessage(message) {
+  dom.workspaceRouteMessage.hidden = false;
+  dom.workspaceRouteMessage.textContent = message;
+}
+
+function clearWorkspaceRouteMessage() {
+  dom.workspaceRouteMessage.hidden = true;
+  dom.workspaceRouteMessage.textContent = "";
 }
 
 async function loadHistory(options = {}) {
@@ -286,6 +426,165 @@ async function loadBacktest(backtestId) {
     STATE.loading = false;
     renderLoading();
   }
+}
+
+async function loadIndicatorLibrary() {
+  try {
+    const indicators = await requestJson("/chart/indicators");
+    STATE.chartIndicators = Array.isArray(indicators) ? indicators : [];
+    renderChartControls();
+    loadChartData();
+  } catch (error) {
+    STATE.chartIndicators = defaultChartIndicators();
+    renderChartControls();
+    renderError(error.message || "无法加载指标库，已使用本地默认指标。");
+    loadChartData();
+  }
+}
+
+function renderChartControls() {
+  const overlays = chartIndicatorsForLocation("overlay");
+  const overlayHtml = overlays.map((indicator) => {
+    const checked = STATE.selectedOverlays.includes(indicator.id) ? " checked" : "";
+    return `
+      <label class="indicator-option">
+        <input type="checkbox" value="${escapeHtml(indicator.id)}"${checked}>
+        <span>${escapeHtml(indicator.name)}</span>
+      </label>
+    `;
+  }).join("");
+  dom.chartOverlayControls.innerHTML = overlayHtml || '<span class="panel-note">暂无主图指标</span>';
+  dom.chartOverlayControls.querySelectorAll("input[type='checkbox']").forEach((checkbox) => {
+    checkbox.addEventListener("change", () => {
+      STATE.selectedOverlays = selectedOverlayIds();
+    });
+  });
+  renderPaneControls();
+}
+
+function renderPaneControls() {
+  const paneIndicators = chartIndicatorsForLocation("pane");
+  const paneCount = Number.parseInt(dom.chartPaneCount.value, 10);
+  while (STATE.paneSelections.length < paneCount) {
+    STATE.paneSelections.push(defaultPaneIndicatorId(STATE.paneSelections.length));
+  }
+  STATE.paneSelections = STATE.paneSelections.slice(0, paneCount);
+  dom.chartPaneControls.innerHTML = STATE.paneSelections.map((selection, index) => {
+    const options = paneIndicators.map((indicator) => {
+      const selected = indicator.id === selection ? " selected" : "";
+      return `<option value="${escapeHtml(indicator.id)}"${selected}>${escapeHtml(indicator.name)}</option>`;
+    }).join("");
+    return `
+      <label>
+        副图 ${index + 1}
+        <select data-pane-index="${index}">${options}</select>
+      </label>
+    `;
+  }).join("");
+  dom.chartPaneControls.querySelectorAll("[data-pane-index]").forEach((select) => {
+    select.addEventListener("change", () => {
+      STATE.paneSelections[Number.parseInt(select.dataset.paneIndex, 10)] = select.value;
+    });
+  });
+}
+
+async function loadChartData() {
+  if (STATE.chartLoading) {
+    return;
+  }
+
+  let payload;
+  try {
+    payload = buildChartRequest();
+  } catch (error) {
+    renderError(error.message);
+    return;
+  }
+
+  STATE.chartLoading = true;
+  renderChartLoadingState();
+  clearMessage();
+
+  try {
+    const response = await requestJson("/chart/data", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+      timeoutMs: STATE.requestTimeoutMs,
+    });
+    renderMarketChart(response);
+  } catch (error) {
+    renderError(error.message);
+  } finally {
+    STATE.chartLoading = false;
+    renderChartLoadingState();
+  }
+}
+
+function buildChartRequest() {
+  const startDate = dom.chartStartDate.value.trim();
+  const endDate = dom.chartEndDate.value.trim();
+  if (!DATE_PATTERN.test(startDate) || !DATE_PATTERN.test(endDate)) {
+    throw new Error("图表日期格式应为 YYYYMMDD，例如 20260131");
+  }
+  if (startDate > endDate) {
+    throw new Error("图表开始日期不能晚于结束日期");
+  }
+  syncPaneSelectionsFromDom();
+  const code = normalizeStockCode(dom.chartCode.value.trim());
+  return {
+    asset: { asset_type: "stock", code },
+    start_date: startDate,
+    end_date: endDate,
+    frequency: dom.chartFrequency.value,
+    adjust: dom.chartAdjust.value,
+    overlays: selectedOverlayIds().map((id) => ({ id, params: defaultIndicatorParams(id) })),
+    panes: STATE.paneSelections.map((id) => ({ id, params: defaultIndicatorParams(id) })),
+  };
+}
+
+function selectedOverlayIds() {
+  return Array.from(dom.chartOverlayControls.querySelectorAll("input[type='checkbox']:checked"))
+    .map((checkbox) => checkbox.value);
+}
+
+function syncPaneSelectionsFromDom() {
+  const selects = Array.from(dom.chartPaneControls.querySelectorAll("[data-pane-index]"));
+  if (!selects.length) {
+    return;
+  }
+  STATE.paneSelections = selects.map((select) => select.value);
+}
+
+function chartIndicatorsForLocation(location) {
+  return STATE.chartIndicators.filter((indicator) => {
+    const locations = Array.isArray(indicator.allowed_locations) ? indicator.allowed_locations : [];
+    return locations.includes(location);
+  });
+}
+
+function defaultPaneIndicatorId(index) {
+  const defaults = ["volume", "macd", "kdj", "amount"];
+  const available = chartIndicatorsForLocation("pane").map((indicator) => indicator.id);
+  return defaults.find((item) => available.includes(item) && !STATE.paneSelections.includes(item))
+    || available[index % Math.max(available.length, 1)]
+    || "volume";
+}
+
+function defaultIndicatorParams(id) {
+  const indicator = STATE.chartIndicators.find((item) => item.id === id);
+  return indicator && indicator.default_params ? indicator.default_params : {};
+}
+
+function defaultChartIndicators() {
+  return [
+    { id: "ma", name: "均线", allowed_locations: ["overlay"], default_params: { windows: [5, 10, 20] } },
+    { id: "boll", name: "布林带", allowed_locations: ["overlay"], default_params: { window: 20, std: 2 } },
+    { id: "volume", name: "成交量", allowed_locations: ["pane"], default_params: {} },
+    { id: "amount", name: "成交额", allowed_locations: ["pane"], default_params: {} },
+    { id: "macd", name: "MACD", allowed_locations: ["pane"], default_params: {} },
+    { id: "kdj", name: "KDJ", allowed_locations: ["pane"], default_params: {} },
+  ];
 }
 
 function buildStrategyRequest() {
@@ -547,8 +846,7 @@ function renderScreenerResult(result) {
   }).join("");
   dom.screenerBody.querySelectorAll("[data-screener-code]").forEach((button) => {
     button.addEventListener("click", () => {
-      dom.assetInput.value = button.dataset.screenerCode || "";
-      renderInfo(`已选择 ${button.dataset.screenerCode || ""}，后续图表页将从这里打开`);
+      window.location.hash = `#/chart?code=${encodeURIComponent(button.dataset.screenerCode || "")}`;
     });
   });
   renderScreenerWarnings(result.warnings || []);
@@ -643,6 +941,203 @@ function renderChart(equityCurve) {
   dom.equityChart.innerHTML = `
     <path d="${points}" fill="none" stroke="#C7A64B" stroke-width="3" stroke-linejoin="round" />
   `;
+}
+
+function renderMarketChart(data) {
+  STATE.chartData = data;
+  const candles = Array.isArray(data.candles) ? data.candles : [];
+  const overlays = Array.isArray(data.overlays) ? data.overlays : [];
+  const panes = Array.isArray(data.panes) ? data.panes : [];
+  const code = data.asset && data.asset.code ? data.asset.code : "";
+  dom.chartMeta.textContent = `${code} ${data.start_date || ""}-${data.end_date || ""} ${data.frequency || ""} ${data.adjust || ""}`;
+  renderChartWarnings(data.warnings || []);
+  renderChartLegend(overlays, panes);
+  renderCandlesticks(candles, overlays);
+  renderPaneCharts(panes, candles);
+}
+
+function renderCandlesticks(candles, overlays) {
+  dom.priceChart.innerHTML = "";
+  if (!candles.length) {
+    dom.priceChart.innerHTML = '<text x="24" y="42" class="chart-empty">暂无行情数据</text>';
+    dom.paneCharts.innerHTML = "";
+    return;
+  }
+  const validCandles = candles.filter((item) => isFiniteNumber(item.open)
+    && isFiniteNumber(item.high)
+    && isFiniteNumber(item.low)
+    && isFiniteNumber(item.close));
+  const priceValues = validCandles.flatMap((item) => [item.high, item.low]);
+  overlays.forEach((indicator) => {
+    indicator.series.forEach((series) => {
+      series.points.forEach((point) => {
+        if (isFiniteNumber(point.value)) {
+          priceValues.push(point.value);
+        }
+      });
+    });
+  });
+  if (!priceValues.length) {
+    dom.priceChart.innerHTML = '<text x="24" y="42" class="chart-empty">暂无可绘制价格数据</text>';
+    return;
+  }
+  const yScale = createLinearScale(priceValues, PRICE_CHART_HEIGHT - 24, 16);
+  const xForIndex = (index) => candles.length === 1
+    ? PRICE_CHART_WIDTH / 2
+    : 16 + (index / (candles.length - 1)) * (PRICE_CHART_WIDTH - 32);
+  const bodyWidth = Math.max(3, Math.min(12, (PRICE_CHART_WIDTH - 32) / Math.max(candles.length, 1) * 0.58));
+  const candleSvg = renderCandlesticksSvg(candles, xForIndex, yScale, bodyWidth);
+  const overlaySvg = overlays.map((indicator, indicatorIndex) => renderIndicatorLines(
+    indicator,
+    xForIndex,
+    yScale,
+    indicatorIndex,
+  )).join("");
+  dom.priceChart.innerHTML = `
+    <line x1="16" y1="${PRICE_CHART_HEIGHT - 24}" x2="${PRICE_CHART_WIDTH - 16}" y2="${PRICE_CHART_HEIGHT - 24}" class="axis-line" />
+    ${priceAxisLabels(priceValues)}
+    ${candleSvg}
+    ${overlaySvg}
+  `;
+}
+
+function renderCandlesticksSvg(candles, xForIndex, yScale, bodyWidth) {
+  return candles.map((item, index) => {
+    if (!isFiniteNumber(item.open) || !isFiniteNumber(item.high)
+      || !isFiniteNumber(item.low) || !isFiniteNumber(item.close)) {
+      return "";
+    }
+    const x = xForIndex(index);
+    const openY = yScale(item.open);
+    const closeY = yScale(item.close);
+    const highY = yScale(item.high);
+    const lowY = yScale(item.low);
+    const up = Number(item.close) >= Number(item.open);
+    const className = up ? "candle-up" : "candle-down";
+    const top = Math.min(openY, closeY);
+    const height = Math.max(Math.abs(closeY - openY), 1);
+    return `
+      <line x1="${x.toFixed(2)}" y1="${highY.toFixed(2)}" x2="${x.toFixed(2)}" y2="${lowY.toFixed(2)}" class="${className}" />
+      <rect x="${(x - bodyWidth / 2).toFixed(2)}" y="${top.toFixed(2)}" width="${bodyWidth.toFixed(2)}" height="${height.toFixed(2)}" class="${className}" />
+    `;
+  }).join("");
+}
+
+function renderIndicatorLines(indicator, xForIndex, yScale, indicatorIndex) {
+  return indicator.series.map((series, seriesIndex) => {
+    if (series.type !== "line") {
+      return "";
+    }
+    const color = INDICATOR_COLORS[(indicatorIndex + seriesIndex) % INDICATOR_COLORS.length];
+    const path = pathFromSeries(series.points, xForIndex, yScale);
+    return path
+      ? `<path d="${path}" fill="none" stroke="${color}" stroke-width="1.7" stroke-linejoin="round" />`
+      : "";
+  }).join("");
+}
+
+function renderPaneCharts(panes, candles) {
+  if (!panes.length) {
+    dom.paneCharts.innerHTML = '<div class="panel-note">暂无副图</div>';
+    return;
+  }
+  const xForIndex = (index) => candles.length === 1
+    ? PANE_CHART_WIDTH / 2
+    : 16 + (index / (Math.max(candles.length - 1, 1))) * (PANE_CHART_WIDTH - 32);
+  dom.paneCharts.innerHTML = panes.map((pane, paneIndex) => {
+    const values = pane.series.flatMap((series) => series.points.map((point) => point.value))
+      .filter(isFiniteNumber);
+    const yScale = createLinearScale(values.length ? values : [0, 1], PANE_CHART_HEIGHT - 18, 14);
+    const seriesSvg = pane.series.map((series, seriesIndex) => {
+      if (series.type === "bar" || series.type === "histogram") {
+        return renderPaneBars(series, xForIndex, yScale, candles.length, seriesIndex);
+      }
+      const color = INDICATOR_COLORS[(paneIndex + seriesIndex) % INDICATOR_COLORS.length];
+      const path = pathFromSeries(series.points, xForIndex, yScale);
+      return path ? `<path d="${path}" fill="none" stroke="${color}" stroke-width="1.6" />` : "";
+    }).join("");
+    return `
+      <div class="market-chart pane-chart">
+        <div class="pane-title">${escapeHtml(pane.name)}</div>
+        <svg role="img" aria-label="${escapeHtml(pane.name)}" viewBox="0 0 ${PANE_CHART_WIDTH} ${PANE_CHART_HEIGHT}">
+          <line x1="16" y1="${PANE_CHART_HEIGHT - 18}" x2="${PANE_CHART_WIDTH - 16}" y2="${PANE_CHART_HEIGHT - 18}" class="axis-line" />
+          ${seriesSvg || '<text x="24" y="42" class="chart-empty">暂无副图数据</text>'}
+        </svg>
+      </div>
+    `;
+  }).join("");
+}
+
+function renderPaneBars(series, xForIndex, yScale, pointCount, seriesIndex) {
+  const zeroY = yScale(0);
+  const barWidth = Math.max(2, Math.min(10, (PANE_CHART_WIDTH - 32) / Math.max(pointCount, 1) * 0.55));
+  const color = INDICATOR_COLORS[seriesIndex % INDICATOR_COLORS.length];
+  return series.points.map((point, index) => {
+    if (!isFiniteNumber(point.value)) {
+      return "";
+    }
+    const x = xForIndex(index) - barWidth / 2;
+    const y = yScale(point.value);
+    const top = Math.min(y, zeroY);
+    const height = Math.max(Math.abs(zeroY - y), 1);
+    return `<rect x="${x.toFixed(2)}" y="${top.toFixed(2)}" width="${barWidth.toFixed(2)}" height="${height.toFixed(2)}" fill="${color}" opacity="0.72" />`;
+  }).join("");
+}
+
+function renderChartLegend(overlays, panes) {
+  const overlayItems = overlays.flatMap((indicator) => indicator.series.map((series) => series.label));
+  const paneItems = panes.map((pane) => pane.name);
+  dom.chartLegend.innerHTML = [...overlayItems, ...paneItems]
+    .map((item) => `<span>${escapeHtml(item)}</span>`)
+    .join("");
+}
+
+function renderChartWarnings(warnings) {
+  if (!Array.isArray(warnings) || warnings.length === 0) {
+    dom.chartWarnings.hidden = true;
+    dom.chartWarnings.innerHTML = "";
+    return;
+  }
+  dom.chartWarnings.hidden = false;
+  dom.chartWarnings.innerHTML = warnings
+    .map((warning) => `<div>${escapeHtml(warning)}</div>`)
+    .join("");
+}
+
+function pathFromSeries(points, xForIndex, yScale) {
+  let started = false;
+  return points.map((point, index) => {
+    if (!isFiniteNumber(point.value)) {
+      started = false;
+      return "";
+    }
+    const command = started ? "L" : "M";
+    started = true;
+    return `${command} ${xForIndex(index).toFixed(2)} ${yScale(point.value).toFixed(2)}`;
+  }).filter(Boolean).join(" ");
+}
+
+function createLinearScale(values, bottom, top) {
+  const numeric = values.map(Number).filter((value) => Number.isFinite(value));
+  const min = Math.min(...numeric);
+  const max = Math.max(...numeric);
+  const spread = max - min || 1;
+  return (value) => bottom - ((Number(value) - min) / spread) * (bottom - top);
+}
+
+function priceAxisLabels(values) {
+  const numeric = values.map(Number).filter((value) => Number.isFinite(value));
+  if (!numeric.length) {
+    return "";
+  }
+  return `
+    <text x="24" y="24" class="axis-label">${Math.max(...numeric).toFixed(2)}</text>
+    <text x="24" y="${PRICE_CHART_HEIGHT - 32}" class="axis-label">${Math.min(...numeric).toFixed(2)}</text>
+  `;
+}
+
+function isFiniteNumber(value) {
+  return value !== null && value !== undefined && Number.isFinite(Number(value));
 }
 
 function downsampleCurve(equityCurve, maxPoints) {
@@ -796,6 +1291,15 @@ function renderPortfolioRunningState() {
   dom.portfolioRunButton.disabled = STATE.portfolioRunning;
   dom.portfolioRunButton.classList.toggle("is-running", STATE.portfolioRunning);
   dom.portfolioRunButton.textContent = STATE.portfolioRunning ? "组合回测运行中..." : "运行组合回测";
+}
+
+function renderChartLoadingState() {
+  dom.loadChartButton.disabled = STATE.chartLoading;
+  dom.loadChartButton.classList.toggle("is-running", STATE.chartLoading);
+  dom.loadChartButton.textContent = STATE.chartLoading ? "行情加载中..." : "加载行情图";
+  if (STATE.chartLoading) {
+    dom.chartMeta.textContent = "行情加载中...";
+  }
 }
 
 function formatPercent(value) {

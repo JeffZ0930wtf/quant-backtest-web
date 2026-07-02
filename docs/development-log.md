@@ -1,5 +1,85 @@
 # 开发日志
 
+## 2026-07-02 电脑A开发汇总
+
+当前电脑：电脑A
+主机名：`LAPTOP-58T6KUHO`
+当前开发目录：
+
+```text
+D:\Desktop\quant-backtest-web
+```
+
+今日主线：
+- 继续按组合回测与条件选股开发框架进入阶段 F：图表工作台前端。
+- 在现有 `/app` 静态网站中新增行情图表工作台，作为个股走势和指标查看入口。
+- 图表工作台支持股票代码自然输入、日期区间、展示周期/复权控件预留、主图指标多选和 1-4 个副图选择。
+- 当前第一版采用原生 SVG 渲染，避免在无本地 vendor 文件和无 npm 构建链的情况下临时引入新依赖。
+- 主图固定渲染 K 线，并支持 MA、BOLL 等 overlay 指标；副图支持成交量、成交额、MACD、KDJ 等 pane 指标。
+- 修复 `/chart/data` 在本地缺数据时直接进入指标计算导致错误不清晰的问题，图表接口现在先执行数据准备，准备失败时返回明确的 400 错误。
+- 按前端工作区设计进入阶段 G：将 `/app` 重构为侧边栏 + 多工作区布局。
+- 新增大盘总览、策略回测、条件选股、个股 K 线、数据管理、系统配置六个工作区。
+- 新增 hash router：`/app` 默认改写为 `#/market`，未知工作区回到大盘总览，选股点击股票跳转 `#/chart?code=...`。
+- 启动本地网站供验收：`http://127.0.0.1:8000/app`。
+
+今日新增或重点修改：
+- `app/web/static/index.html`：新增 `chart-form`、股票代码/日期/周期/复权控件、主图指标区域、副图数量和副图指标选择区域；新增行情图表展示区、图例和 warnings 区域。
+- `app/web/static/app.js`：新增指标库加载、图表请求构造、默认行情自动加载、K 线渲染、overlay 指标线渲染、副图柱线渲染和图表 warnings 展示。
+- `app/web/static/styles.css`：新增图表工作台、指标选项、K 线主图、副图、图例、warning、A 股红涨绿跌蜡烛图样式。
+- `app/api/routes/chart.py`：`POST /chart/data` 接入 `DataPreparationService`，并在指标校验后、行情查询前准备数据。
+- `tests/test_static_frontend.py`：补充阶段 F 静态前端区域、JS 流程和 CSS 规则测试。
+- `tests/test_chart_api.py`：补充图表接口数据准备失败时返回清晰错误的测试。
+- `docs/superpowers/specs/2026-07-02-frontend-workspaces-and-professional-kline-design.md`：新增前端工作区与专业 K 线查看设计。
+- `docs/superpowers/plans/2026-07-02-phase-g-frontend-workspaces.md`：新增阶段 G 实施计划。
+- `app/web/static/index.html`：重构为 `app-layout`、`workspace-nav` 和六个 `workspace-*` 页面区域，现有功能按工作区迁移且保持 ID 唯一。
+- `app/web/static/app.js`：新增 `ROUTES`、hash route/query 解析、工作区切换、未知 route 处理、图表工作区 resize 和选股跳转图表页逻辑。
+- `app/web/static/styles.css`：新增侧边栏、active 工作区、market/status 卡片、移动端横向导航样式。
+- `tests/test_static_frontend.py`：补充阶段 G 侧边栏、workspace、router JS 和 CSS 契约测试。
+
+今日验证：
+
+```text
+.\.venv\Scripts\python.exe -m pytest tests\test_static_frontend.py -p no:cacheprovider
+16 passed, 1 warning
+
+.\.venv\Scripts\python.exe -m pytest tests\test_chart_api.py -p no:cacheprovider
+8 passed, 1 warning
+
+C:\Users\赵一洲\.cache\codex-runtimes\codex-primary-runtime\dependencies\node\bin\node.exe --check app\web\static\app.js
+exit code 0
+
+.\.venv\Scripts\python.exe -m pytest -p no:cacheprovider
+135 passed, 1 warning
+
+.\.venv\Scripts\python.exe -m ruff check --no-cache
+All checks passed!
+
+git diff --check
+仅提示 Windows CRLF 换行转换，无空白错误
+
+.\.venv\Scripts\python.exe -m pytest tests\test_static_frontend.py -p no:cacheprovider
+19 passed, 1 warning
+
+C:\Users\赵一洲\.cache\codex-runtimes\codex-primary-runtime\dependencies\node\bin\node.exe --check app\web\static\app.js
+exit code 0
+
+.\.venv\Scripts\python.exe -m pytest -p no:cacheprovider
+138 passed, 1 warning
+
+.\.venv\Scripts\python.exe -m ruff check --no-cache
+All checks passed!
+
+git diff --check
+仅提示 Windows CRLF 换行转换，无空白错误
+```
+
+当前结果：
+- 阶段 F 图表工作台前端第一版已完成，可在 `/app` 页面查看个股 K 线、主图叠加指标和 1-4 个副图指标。
+- 默认图表参数使用 `000001`、`20240102` 到 `20240131`，本机实测 `/chart/data` 可返回 22 根 K 线、2 个主图指标和 2 个副图。
+- 阶段 G 前端工作区重构已完成，`/app` 默认进入大盘总览，回测、选股、个股 K 线、数据管理和系统配置已拆为独立工作区。
+- 当前服务已启动在 `http://127.0.0.1:8000/app`，可直接验收。
+- 后续可继续做图表增强：引入 Lightweight Charts 本地 vendor、十字光标联动、缩放拖拽、周线/月线/复权真实计算、回测买卖点叠加。
+
 ## 2026-07-01 电脑A开发汇总
 
 当前电脑：电脑A
