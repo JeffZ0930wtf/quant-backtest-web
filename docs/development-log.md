@@ -11,6 +11,7 @@ D:\Desktop\quant-backtest-web
 ```
 
 今日主线：
+- 修复策略驱动组合回测在结束日为非交易日时误报缺行情的问题。根因是本地交易日历未覆盖请求区间，导致数据可用性检查把 `20260131` 这种非交易日当成必须有日线数据的日期；现已在数据准备阶段优先尝试补齐 SSE 交易日历，补齐失败时回退到原有自然日判断。
 - 本轮补充实现策略驱动组合回测：前端只选择后端 Python 策略和回测起止日期，不再暴露股票池、单股仓位上限、最大持仓和现金保留等策略参数。
 - 新增 `app/portfolio_strategies/` 策略模块，包含组合策略基类、注册表、示例策略 `ma-volume-breakout` 和个股收益归因计算。
 - 新增 `GET /portfolio-strategies` 与 `POST /portfolio-strategies/run`，运行时按策略定义自动构造组合回测请求、扩展 `warmup_days` 数据准备范围、保存策略快照并持久化回测记录。
@@ -30,6 +31,8 @@ D:\Desktop\quant-backtest-web
 - 启动本地网站供验收：`http://127.0.0.1:8002/app`。
 
 今日新增或重点修改：
+- `app/data/preparation.py`：`DataPreparationService.prepare()` 在资产覆盖检查前尝试同步交易日历，避免非交易日结束日期造成误判。
+- `tests/test_data_preparation.py`：新增结束日为非交易日、本地行情只覆盖到最后开市日时仍应判定 ready 的回归测试。
 - `app/portfolio_strategies/base.py`：新增 `PortfolioStrategyDefinition` 和 `PortfolioStrategy`，明确策略元信息、选股规则、仓位限制、调仓/卖出/现金规则和 `warmup_days`。
 - `app/portfolio_strategies/examples.py`：新增示例组合策略 `ma-volume-breakout`，使用完整 A 股代码、均线过滤、成交额排序和固定仓位约束。
 - `app/portfolio_strategies/registry.py`：新增组合策略注册表和未知策略错误。
@@ -66,6 +69,28 @@ D:\Desktop\quant-backtest-web
 今日验证：
 
 ```text
+.\.venv\Scripts\python.exe -m pytest tests\test_data_preparation.py -p no:cacheprovider
+5 passed
+
+真实请求复现：
+POST /portfolio-strategies/run
+strategy_name=ma-volume-breakout
+start_date=20260102
+end_date=20260131
+返回 200，生成 backtest_id=c644ca2f77a749eaa40102769b9594c5，asset_contributions=3，warnings=[]
+
+.\.venv\Scripts\python.exe -m pytest -p no:cacheprovider
+156 passed, 1 warning
+
+.\.venv\Scripts\python.exe -m ruff check --no-cache
+All checks passed!
+
+C:\Users\赵一洲\.cache\codex-runtimes\codex-primary-runtime\dependencies\node\bin\node.exe --check app\web\static\app.js
+exit code 0
+
+git diff --check
+仅提示 Windows CRLF 换行转换，无空白错误
+
 .\.venv\Scripts\python.exe -m pytest tests\test_portfolio_strategies.py tests\test_portfolio_strategies_api.py -p no:cacheprovider
 11 passed, 1 warning
 
@@ -161,6 +186,7 @@ git diff --check
 ```
 
 当前结果：
+- 用户反馈的 `Market data preparation failed: stock:600000.SH ... stock:601799.SH ...` 已复现并修复；同样参数本地真实请求已成功运行。
 - 策略驱动组合回测第一版已完成：以后新增组合策略时优先在后端 Python 策略类中定义股票池、指标、筛选、排序和仓位规则，前端只负责选择策略和日期。
 - 新接口会保存策略快照和个股贡献归因，历史记录可直接回看本次回测使用的策略定义。
 - 回测页已新增最大收益个股、最大亏损个股和个股贡献明细表。

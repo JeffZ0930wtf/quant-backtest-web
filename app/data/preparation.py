@@ -8,7 +8,14 @@ from pydantic import BaseModel
 from app.data.availability import AssetAvailability, DataAvailabilityService
 from app.data.storage.duckdb_market_data import DuckDBMarketData
 from app.data.storage.parquet_store import MarketDataStore
-from app.data.sync.market_data import MarketDataProvider, SyncResult, sync_index_daily, sync_sector_daily, sync_stock_daily
+from app.data.sync.market_data import (
+    MarketDataProvider,
+    SyncResult,
+    sync_index_daily,
+    sync_sector_daily,
+    sync_stock_daily,
+    sync_trade_calendar,
+)
 from app.market.scope import AssetRef, AssetType, MarketScope
 
 
@@ -31,6 +38,7 @@ class DataPreparationService:
     store: MarketDataStore
 
     def prepare(self, scope: MarketScope) -> dict[str, PreparedAsset]:
+        self._ensure_trade_calendar(scope)
         availability_service = DataAvailabilityService(DuckDBMarketData(self.store))
         results: dict[str, PreparedAsset] = {}
 
@@ -50,6 +58,31 @@ class DataPreparationService:
             results[asset.key] = self._sync_and_check(asset, scope, before, availability_service)
 
         return results
+
+    def _ensure_trade_calendar(self, scope: MarketScope) -> None:
+        if not scope.start_date and not scope.end_date:
+            return
+
+        market_data = DuckDBMarketData(self.store)
+        calendar = market_data.trade_calendar(
+            exchange="SSE",
+            start_date=scope.start_date,
+            end_date=scope.end_date,
+            fields=["cal_date", "is_open"],
+        )
+        if not calendar.empty:
+            return
+
+        try:
+            sync_trade_calendar(
+                self.provider,
+                self.store,
+                exchange="SSE",
+                start_date=scope.start_date,
+                end_date=scope.end_date,
+            )
+        except Exception:
+            return
 
     def _sync_and_check(
         self,

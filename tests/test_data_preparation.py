@@ -8,6 +8,20 @@ from app.market.scope import AssetRef, MarketScope
 
 
 class FakeProvider:
+    def fetch_trade_calendar(
+        self,
+        *,
+        exchange: str = "SSE",
+        start_date: str | None = None,
+        end_date: str | None = None,
+    ) -> pd.DataFrame:
+        return pd.DataFrame(
+            [
+                {"exchange": exchange, "cal_date": "20260130", "is_open": 1},
+                {"exchange": exchange, "cal_date": "20260131", "is_open": 0},
+            ]
+        )
+
     def fetch_stock_daily(
         self,
         *,
@@ -86,6 +100,28 @@ def test_prepare_syncs_missing_stock_data(tmp_path) -> None:
     assert prepared.sync_rows == 2
     assert prepared.after.exists is True
     assert prepared.after.covers_requested_range is True
+
+
+def test_prepare_syncs_calendar_before_checking_non_trading_end_date(tmp_path) -> None:
+    store = MarketDataStore(tmp_path)
+    store.write_daily_bars(
+        pd.DataFrame(
+            [
+                {"ts_code": "600000.SH", "trade_date": "20260101", "open": 10.0, "close": 10.5},
+                {"ts_code": "600000.SH", "trade_date": "20260130", "open": 11.0, "close": 11.5},
+            ]
+        ),
+        asset_type="stock",
+        code="600000.SH",
+    )
+    scope = _scope("600000.SH")
+
+    result = DataPreparationService(provider=FakeProvider(), store=store).prepare(scope)
+
+    prepared = result["stock:600000.SH"]
+    assert prepared.status == "ready"
+    assert prepared.synced is False
+    assert prepared.before.covers_requested_range is True
 
 
 def test_prepare_reports_missing_when_provider_returns_empty_data(tmp_path) -> None:
