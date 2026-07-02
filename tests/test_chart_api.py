@@ -3,27 +3,9 @@ from __future__ import annotations
 import pandas as pd
 from fastapi.testclient import TestClient
 
-from app.api.routes import chart as chart_route
 from app.core.config import PathSettings, Settings
 from app.data.storage.parquet_store import MarketDataStore
 from app.main import create_app
-
-
-class EmptyProvider:
-    def fetch_stock_daily(
-        self,
-        *,
-        ts_code: str,
-        start_date: str | None = None,
-        end_date: str | None = None,
-    ) -> pd.DataFrame:
-        return pd.DataFrame()
-
-    def fetch_index_daily(self, *, index_code: str, start_date: str | None = None, end_date: str | None = None):
-        raise AssertionError("index sync should not be used")
-
-    def fetch_sector_daily(self, *, sector_code: str, start_date: str | None = None, end_date: str | None = None):
-        raise AssertionError("sector sync should not be used")
 
 
 def test_chart_indicators_returns_indicator_contract() -> None:
@@ -95,8 +77,61 @@ def test_chart_data_returns_candles_indicators_meta_and_warnings(tmp_path) -> No
     assert payload["meta"]["data_count"] == 4
     assert payload["meta"]["indicator_count"] == 5
     assert payload["meta"]["source"] == "local"
+    assert payload["meta"]["first_trade_date"] == "20260101"
+    assert payload["meta"]["latest_trade_date"] == "20260104"
+    assert payload["meta"]["visible_bars_hint"] == 60
     assert payload["meta"]["generated_at"].endswith("+00:00")
     assert payload["warnings"] == []
+
+
+def test_chart_data_infers_local_date_range_when_dates_are_missing(tmp_path) -> None:
+    data_dir = tmp_path / "data"
+    _write_bars(data_dir)
+    client = TestClient(create_app(Settings(paths=PathSettings(data_dir=data_dir, result_dir=tmp_path / "results"))))
+
+    response = client.post(
+        "/chart/data",
+        json={
+            "asset": {"asset_type": "stock", "code": "000001.SZ"},
+            "frequency": "daily",
+            "adjust": "none",
+            "overlays": [{"id": "ma", "params": {"windows": [2]}}],
+            "panes": [{"id": "volume", "params": {}}],
+        },
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["start_date"] == "20260101"
+    assert payload["end_date"] == "20260104"
+    assert payload["meta"]["first_trade_date"] == "20260101"
+    assert payload["meta"]["latest_trade_date"] == "20260104"
+
+
+def test_chart_data_without_dates_requires_local_data(tmp_path) -> None:
+    client = TestClient(create_app(Settings(paths=PathSettings(data_dir=tmp_path / "data", result_dir=tmp_path / "results"))))
+
+    response = client.post(
+        "/chart/data",
+        json={
+            "asset": {"asset_type": "stock", "code": "000001.SZ"},
+            "frequency": "daily",
+            "adjust": "none",
+            "overlays": [],
+            "panes": [{"id": "volume", "params": {}}],
+        },
+    )
+
+    assert response.status_code == 404
+    assert response.json() == {"detail": "No local market data found for 000001.SZ. Please sync data first."}
+
+
+def test_chart_data_rejects_empty_date_strings(tmp_path) -> None:
+    client = TestClient(create_app(Settings(paths=PathSettings(data_dir=tmp_path / "data", result_dir=tmp_path / "results"))))
+
+    response = client.post("/chart/data", json={**_chart_request(), "start_date": "", "end_date": ""})
+
+    assert response.status_code == 422
 
 
 def test_chart_data_returns_empty_amount_series_when_amount_is_missing(tmp_path) -> None:
@@ -157,16 +192,13 @@ def test_chart_data_rejects_unsupported_scope_values_with_422(tmp_path) -> None:
     assert "frequency must be daily in phase 1" in response.text
 
 
-def test_chart_data_reports_data_preparation_failure(tmp_path, monkeypatch) -> None:
-    monkeypatch.setattr(chart_route, "create_data_provider", lambda settings: EmptyProvider())
+def test_chart_data_reports_missing_local_data(tmp_path) -> None:
     client = TestClient(create_app(Settings(paths=PathSettings(data_dir=tmp_path / "data", result_dir=tmp_path / "results"))))
 
     response = client.post("/chart/data", json=_chart_request())
 
-    assert response.status_code == 400
-    assert response.json() == {
-        "detail": "Data preparation failed for stock:000001.SZ: market data is still missing after sync"
-    }
+    assert response.status_code == 404
+    assert response.json() == {"detail": "No local market data found for 000001.SZ. Please sync data first."}
 
 
 def _chart_request(

@@ -16,17 +16,19 @@ D:\Desktop\quant-backtest-web
 - 图表工作台支持股票代码自然输入、日期区间、展示周期/复权控件预留、主图指标多选和 1-4 个副图选择。
 - 当前第一版采用原生 SVG 渲染，避免在无本地 vendor 文件和无 npm 构建链的情况下临时引入新依赖。
 - 主图固定渲染 K 线，并支持 MA、BOLL 等 overlay 指标；副图支持成交量、成交额、MACD、KDJ 等 pane 指标。
-- 修复 `/chart/data` 在本地缺数据时直接进入指标计算导致错误不清晰的问题，图表接口现在先执行数据准备，准备失败时返回明确的 400 错误。
+- 修复 `/chart/data` 在本地缺数据时直接进入指标计算导致错误不清晰的问题，阶段 F 曾先通过数据准备返回明确错误。
 - 按前端工作区设计进入阶段 G：将 `/app` 重构为侧边栏 + 多工作区布局。
 - 新增大盘总览、策略回测、条件选股、个股 K 线、数据管理、系统配置六个工作区。
 - 新增 hash router：`/app` 默认改写为 `#/market`，未知工作区回到大盘总览，选股点击股票跳转 `#/chart?code=...`。
-- 启动本地网站供验收：`http://127.0.0.1:8000/app`。
+- 继续进入阶段 H：引入本地 Lightweight Charts v5.2.0 vendor 文件，个股 K 线工作区升级为可拖动、可缩放的专业 K 线查看器。
+- `/chart/data` 阶段 H 改为本地只读：`start_date/end_date` 可省略或为 `null`，按本地 parquet 自动推断全量日线范围；缺本地数据时返回 404，不在图表查询里自动同步。
+- 启动本地网站供验收：`http://127.0.0.1:8002/app`。
 
 今日新增或重点修改：
 - `app/web/static/index.html`：新增 `chart-form`、股票代码/日期/周期/复权控件、主图指标区域、副图数量和副图指标选择区域；新增行情图表展示区、图例和 warnings 区域。
 - `app/web/static/app.js`：新增指标库加载、图表请求构造、默认行情自动加载、K 线渲染、overlay 指标线渲染、副图柱线渲染和图表 warnings 展示。
 - `app/web/static/styles.css`：新增图表工作台、指标选项、K 线主图、副图、图例、warning、A 股红涨绿跌蜡烛图样式。
-- `app/api/routes/chart.py`：`POST /chart/data` 接入 `DataPreparationService`，并在指标校验后、行情查询前准备数据。
+- `app/api/routes/chart.py`：阶段 F 曾接入数据准备；阶段 H 已调整为只读本地行情并支持省略日期后的全量范围推断。
 - `tests/test_static_frontend.py`：补充阶段 F 静态前端区域、JS 流程和 CSS 规则测试。
 - `tests/test_chart_api.py`：补充图表接口数据准备失败时返回清晰错误的测试。
 - `docs/superpowers/specs/2026-07-02-frontend-workspaces-and-professional-kline-design.md`：新增前端工作区与专业 K 线查看设计。
@@ -35,6 +37,14 @@ D:\Desktop\quant-backtest-web
 - `app/web/static/app.js`：新增 `ROUTES`、hash route/query 解析、工作区切换、未知 route 处理、图表工作区 resize 和选股跳转图表页逻辑。
 - `app/web/static/styles.css`：新增侧边栏、active 工作区、market/status 卡片、移动端横向导航样式。
 - `tests/test_static_frontend.py`：补充阶段 G 侧边栏、workspace、router JS 和 CSS 契约测试。
+- `app/web/static/vendor/lightweight-charts/lightweight-charts.standalone.production.js`：新增 Lightweight Charts v5.2.0 本地 vendor 文件。
+- `app/web/static/vendor/lightweight-charts/VENDOR.md`：记录 vendor 版本、来源、Apache-2.0 许可和 TradingView attribution 要求。
+- `app/indicators/models.py`：`ChartDataRequest.start_date/end_date` 改为可选，保留有值时的日期区间校验。
+- `app/web/static/index.html`：图表日期输入默认留空，新增“回到最新”按钮，价格图容器改为专业图表挂载点。
+- `app/web/static/app.js`：新增 Lightweight Charts 渲染适配器、主图/副图时间轴同步、最新窗口重置、完整参数 request key 和 SVG 降级渲染。
+- `app/web/static/styles.css`：补充专业图表容器、按钮行和空状态样式。
+- `tests/test_chart_api.py`：补充省略日期推断本地日期范围、缺本地数据 404、空字符串日期 422 等测试。
+- `tests/test_static_frontend.py`：补充 vendor 静态服务、脚本加载、回到最新按钮和专业图表适配器静态契约测试。
 
 今日验证：
 
@@ -71,14 +81,39 @@ All checks passed!
 
 git diff --check
 仅提示 Windows CRLF 换行转换，无空白错误
+
+.\.venv\Scripts\python.exe -m pytest tests\test_chart_api.py -p no:cacheprovider
+11 passed, 1 warning
+
+.\.venv\Scripts\python.exe -m pytest tests\test_static_frontend.py -p no:cacheprovider
+21 passed, 1 warning
+
+C:\Users\赵一洲\.cache\codex-runtimes\codex-primary-runtime\dependencies\node\bin\node.exe --check app\web\static\app.js
+exit code 0
+
+.\.venv\Scripts\python.exe -m pytest -p no:cacheprovider
+143 passed, 1 warning
+
+.\.venv\Scripts\python.exe -m ruff check --no-cache
+All checks passed!
+
+git diff --check
+仅提示 Windows CRLF 换行转换，无空白错误
+
+http://127.0.0.1:8002/health
+200 OK
+
+http://127.0.0.1:8002/chart/data
+省略 start_date/end_date 请求返回 200，样例 000001.SZ 返回 22 根 K 线，范围 20240102-20240131
 ```
 
 当前结果：
-- 阶段 F 图表工作台前端第一版已完成，可在 `/app` 页面查看个股 K 线、主图叠加指标和 1-4 个副图指标。
-- 默认图表参数使用 `000001`、`20240102` 到 `20240131`，本机实测 `/chart/data` 可返回 22 根 K 线、2 个主图指标和 2 个副图。
+- 阶段 F 图表工作台前端第一版已完成，可在 `/app` 页面查看个股 K 线、主图叠加指标和 1-4 个副图指标；阶段 H 后图表页默认留空日期并加载本地全量日线。
+- 本机实测 `/chart/data` 省略日期时，`000001.SZ` 返回 22 根 K 线、1 个主图指标和 2 个副图。
 - 阶段 G 前端工作区重构已完成，`/app` 默认进入大盘总览，回测、选股、个股 K 线、数据管理和系统配置已拆为独立工作区。
-- 当前服务已启动在 `http://127.0.0.1:8000/app`，可直接验收。
-- 后续可继续做图表增强：引入 Lightweight Charts 本地 vendor、十字光标联动、缩放拖拽、周线/月线/复权真实计算、回测买卖点叠加。
+- 阶段 H 专业 K 线第一版已完成：主图 K 线、overlay 指标、副图指标使用 Lightweight Charts 渲染；成交量颜色跟随当日 K 线，MACD 柱按正负红绿显示，主图拖拽/缩放同步到副图。
+- 当前服务已启动在 `http://127.0.0.1:8002/app`，可直接验收。
+- 后续可继续做图表增强：周线/月线/复权真实计算、回测买卖点叠加、浏览器级自动化截图验证。
 
 ## 2026-07-01 电脑A开发汇总
 

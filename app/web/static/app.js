@@ -36,6 +36,12 @@ const STATE = {
   chartIndicators: [],
   chartData: null,
   lastChartHash: null,
+  lastRequestKey: null,
+  professionalCharts: {
+    price: null,
+    panes: [],
+    series: [],
+  },
   selectedOverlays: ["ma", "boll"],
   paneSelections: ["volume", "macd"],
   error: null,
@@ -44,6 +50,7 @@ const STATE = {
 };
 
 const dom = {};
+let isSyncingTimeRange = false;
 
 document.addEventListener("DOMContentLoaded", () => {
   bindDom();
@@ -72,6 +79,7 @@ function bindDom() {
   dom.chartPaneCount = document.getElementById("chart-pane-count");
   dom.chartPaneControls = document.getElementById("chart-pane-controls");
   dom.loadChartButton = document.getElementById("load-chart-button");
+  dom.chartResetLatest = document.getElementById("chart-reset-latest");
   dom.chartMeta = document.getElementById("chart-meta");
   dom.chartLegend = document.getElementById("chart-legend");
   dom.chartWarnings = document.getElementById("chart-warnings");
@@ -136,6 +144,8 @@ function bindEvents() {
     event.preventDefault();
     loadChartData();
   });
+
+  dom.chartResetLatest.addEventListener("click", resetChartToLatest);
 
   dom.chartPaneCount.addEventListener("change", () => {
     syncPaneSelectionsFromDom();
@@ -504,6 +514,13 @@ async function loadChartData() {
   STATE.chartLoading = true;
   renderChartLoadingState();
   clearMessage();
+  const requestKey = chartRequestKey(payload);
+  if (STATE.lastRequestKey === requestKey && STATE.chartData) {
+    renderMarketChart(STATE.chartData);
+    STATE.chartLoading = false;
+    renderChartLoadingState();
+    return;
+  }
 
   try {
     const response = await requestJson("/chart/data", {
@@ -512,6 +529,7 @@ async function loadChartData() {
       body: JSON.stringify(payload),
       timeoutMs: STATE.requestTimeoutMs,
     });
+    STATE.lastRequestKey = requestKey;
     renderMarketChart(response);
   } catch (error) {
     renderError(error.message);
@@ -524,23 +542,33 @@ async function loadChartData() {
 function buildChartRequest() {
   const startDate = dom.chartStartDate.value.trim();
   const endDate = dom.chartEndDate.value.trim();
-  if (!DATE_PATTERN.test(startDate) || !DATE_PATTERN.test(endDate)) {
-    throw new Error("图表日期格式应为 YYYYMMDD，例如 20260131");
+  if ((startDate && !DATE_PATTERN.test(startDate)) || (endDate && !DATE_PATTERN.test(endDate))) {
+    throw new Error("图表日期格式应为 YYYYMMDD，例如 20260131；留空表示本地全量日线。");
   }
-  if (startDate > endDate) {
+  if (startDate && endDate && startDate > endDate) {
     throw new Error("图表开始日期不能晚于结束日期");
   }
   syncPaneSelectionsFromDom();
   const code = normalizeStockCode(dom.chartCode.value.trim());
   return {
     asset: { asset_type: "stock", code },
-    start_date: startDate,
-    end_date: endDate,
+    start_date: startDate || null,
+    end_date: endDate || null,
     frequency: dom.chartFrequency.value,
     adjust: dom.chartAdjust.value,
     overlays: selectedOverlayIds().map((id) => ({ id, params: defaultIndicatorParams(id) })),
     panes: STATE.paneSelections.map((id) => ({ id, params: defaultIndicatorParams(id) })),
   };
+}
+
+function chartRequestKey(payload) {
+  return JSON.stringify({
+    code: payload.asset.code,
+    frequency: payload.frequency,
+    adjust: payload.adjust,
+    overlays: payload.overlays,
+    panes: payload.panes,
+  });
 }
 
 function selectedOverlayIds() {
@@ -952,14 +980,228 @@ function renderMarketChart(data) {
   dom.chartMeta.textContent = `${code} ${data.start_date || ""}-${data.end_date || ""} ${data.frequency || ""} ${data.adjust || ""}`;
   renderChartWarnings(data.warnings || []);
   renderChartLegend(overlays, panes);
+  if (typeof window !== "undefined" && window.LightweightCharts) {
+    renderProfessionalMarketChart(data);
+    return;
+  }
+  destroyProfessionalCharts();
   renderCandlesticks(candles, overlays);
   renderPaneCharts(panes, candles);
+}
+
+function renderProfessionalMarketChart(data) {
+  const candles = Array.isArray(data.candles) ? data.candles : [];
+  const overlays = Array.isArray(data.overlays) ? data.overlays : [];
+  const panes = Array.isArray(data.panes) ? data.panes : [];
+  destroyProfessionalCharts();
+  dom.priceChart.innerHTML = "";
+  dom.paneCharts.innerHTML = "";
+  if (!candles.length) {
+    dom.priceChart.innerHTML = '<div class="chart-empty-text">暂无行情数据</div>';
+    return;
+  }
+
+  const priceChart = createLightweightChart(dom.priceChart, 390);
+  const candleSeries = createChartSeries(priceChart, "candlestick", {
+    upColor: "#A33A2B",
+    downColor: "#2F6B4F",
+    borderUpColor: "#A33A2B",
+    borderDownColor: "#2F6B4F",
+    wickUpColor: "#A33A2B",
+    wickDownColor: "#2F6B4F",
+  });
+  const candleData = candles
+    .filter((item) => isFiniteNumber(item.open) && isFiniteNumber(item.high)
+      && isFiniteNumber(item.low) && isFiniteNumber(item.close))
+    .map((item) => ({
+      time: toIsoDate(item.trade_date),
+      open: Number(item.open),
+      high: Number(item.high),
+      low: Number(item.low),
+      close: Number(item.close),
+    }));
+  candleSeries.setData(candleData);
+  const seriesHandles = [candleSeries];
+
+  overlays.forEach((indicator, indicatorIndex) => {
+    indicator.series.forEach((series, seriesIndex) => {
+      if (series.type !== "line") {
+        return;
+      }
+      const lineSeries = createChartSeries(priceChart, "line", {
+        color: INDICATOR_COLORS[(indicatorIndex + seriesIndex) % INDICATOR_COLORS.length],
+        lineWidth: 2,
+        priceLineVisible: false,
+      });
+      lineSeries.setData(pointsToLineData(series.points));
+      seriesHandles.push(lineSeries);
+    });
+  });
+
+  const paneCharts = panes.map((pane, paneIndex) => {
+    const paneShell = document.createElement("div");
+    paneShell.className = "market-chart pane-chart professional-pane";
+    paneShell.innerHTML = `
+      <div class="pane-title">${escapeHtml(pane.name)}</div>
+      <div class="professional-chart-surface"></div>
+    `;
+    dom.paneCharts.appendChild(paneShell);
+    const chart = createLightweightChart(paneShell.querySelector(".professional-chart-surface"), 180);
+    pane.series.forEach((series, seriesIndex) => {
+      const handle = createChartSeries(chart, series.type, {
+        color: INDICATOR_COLORS[(paneIndex + seriesIndex) % INDICATOR_COLORS.length],
+        lineWidth: 2,
+        priceLineVisible: false,
+      });
+      if (series.type === "bar" || series.type === "histogram") {
+        handle.setData(pointsToHistogramData(series.points, candles, pane.id, series.id, seriesIndex));
+      } else {
+        handle.setData(pointsToLineData(series.points));
+      }
+      seriesHandles.push(handle);
+    });
+    return chart;
+  });
+
+  STATE.professionalCharts = {
+    price: priceChart,
+    panes: paneCharts,
+    series: seriesHandles,
+  };
+  priceChart.timeScale().subscribeVisibleLogicalRangeChange((range) => {
+    syncChartTimeRange(range);
+  });
+  resetChartToLatest();
+}
+
+function createLightweightChart(container, height) {
+  container.style.height = `${height}px`;
+  return LightweightCharts.createChart(container, {
+    autoSize: true,
+    height,
+    attributionLogo: true,
+    layout: {
+      background: { type: "solid", color: "#FBFCF7" },
+      textColor: "#69756D",
+    },
+    grid: {
+      vertLines: { color: "#D7DED2" },
+      horzLines: { color: "#D7DED2" },
+    },
+    rightPriceScale: {
+      borderColor: "#D7DED2",
+    },
+    timeScale: {
+      borderColor: "#D7DED2",
+      timeVisible: false,
+    },
+    crosshair: {
+      mode: LightweightCharts.CrosshairMode.Normal,
+    },
+  });
+}
+
+function createChartSeries(chart, type, options) {
+  if (type === "candlestick") {
+    return chart.addSeries(LightweightCharts.CandlestickSeries, options);
+  }
+  if (type === "bar" || type === "histogram") {
+    return chart.addSeries(LightweightCharts.HistogramSeries, options);
+  }
+  return chart.addSeries(LightweightCharts.LineSeries, options);
+}
+
+function syncChartTimeRange(range) {
+  if (!range || isSyncingTimeRange) {
+    return;
+  }
+  isSyncingTimeRange = true;
+  STATE.professionalCharts.panes.forEach((chart) => {
+    chart.timeScale().setVisibleLogicalRange(range);
+  });
+  isSyncingTimeRange = false;
+}
+
+function resetChartToLatest() {
+  const candles = STATE.chartData && Array.isArray(STATE.chartData.candles) ? STATE.chartData.candles : [];
+  const charts = [STATE.professionalCharts.price, ...STATE.professionalCharts.panes].filter(Boolean);
+  if (!candles.length || !charts.length) {
+    return;
+  }
+  const containerWidth = dom.priceChart.clientWidth || PRICE_CHART_WIDTH;
+  const visibleBars = Math.max(60, Math.min(140, Math.floor(containerWidth / 8)));
+  const to = candles.length - 1;
+  const from = Math.max(0, to - visibleBars + 1);
+  charts.forEach((chart) => {
+    chart.timeScale().setVisibleLogicalRange({ from, to });
+  });
+}
+
+function destroyProfessionalCharts() {
+  const charts = [
+    STATE.professionalCharts.price,
+    ...STATE.professionalCharts.panes,
+  ].filter(Boolean);
+  charts.forEach((chart) => {
+    if (typeof chart.remove === "function") {
+      chart.remove();
+    }
+  });
+  STATE.professionalCharts = {
+    price: null,
+    panes: [],
+    series: [],
+  };
+  isSyncingTimeRange = false;
+}
+
+function pointsToLineData(points) {
+  return (Array.isArray(points) ? points : [])
+    .filter((point) => isFiniteNumber(point.value))
+    .map((point) => ({
+      time: toIsoDate(point.trade_date),
+      value: Number(point.value),
+    }));
+}
+
+function pointsToHistogramData(points, candles, paneId, seriesId, seriesIndex) {
+  const candleByDate = new Map(candles.map((candle) => [String(candle.trade_date), candle]));
+  return (Array.isArray(points) ? points : [])
+    .filter((point) => isFiniteNumber(point.value))
+    .map((point) => {
+      const tradeDate = String(point.trade_date);
+      const value = Number(point.value);
+      const dataPoint = {
+        time: toIsoDate(tradeDate),
+        value,
+        color: INDICATOR_COLORS[seriesIndex % INDICATOR_COLORS.length],
+      };
+      if (paneId === "volume" || seriesId === "volume") {
+        const candle = candleByDate.get(tradeDate) || {};
+        const close = Number(candle.close);
+        const open = Number(candle.open);
+        dataPoint.color = close >= open ? "#A33A2B" : "#2F6B4F";
+      }
+      if (paneId === "macd" && seriesId === "macd") {
+        const macd = value;
+        dataPoint.color = macd >= 0 ? "#A33A2B" : "#2F6B4F";
+      }
+      return dataPoint;
+    });
+}
+
+function toIsoDate(value) {
+  const text = String(value || "");
+  if (/^\d{8}$/.test(text)) {
+    return `${text.slice(0, 4)}-${text.slice(4, 6)}-${text.slice(6, 8)}`;
+  }
+  return text;
 }
 
 function renderCandlesticks(candles, overlays) {
   dom.priceChart.innerHTML = "";
   if (!candles.length) {
-    dom.priceChart.innerHTML = '<text x="24" y="42" class="chart-empty">暂无行情数据</text>';
+    dom.priceChart.innerHTML = '<svg viewBox="0 0 900 360"><text x="24" y="42" class="chart-empty">暂无行情数据</text></svg>';
     dom.paneCharts.innerHTML = "";
     return;
   }
@@ -978,7 +1220,7 @@ function renderCandlesticks(candles, overlays) {
     });
   });
   if (!priceValues.length) {
-    dom.priceChart.innerHTML = '<text x="24" y="42" class="chart-empty">暂无可绘制价格数据</text>';
+    dom.priceChart.innerHTML = '<svg viewBox="0 0 900 360"><text x="24" y="42" class="chart-empty">暂无可绘制价格数据</text></svg>';
     return;
   }
   const yScale = createLinearScale(priceValues, PRICE_CHART_HEIGHT - 24, 16);
@@ -994,10 +1236,12 @@ function renderCandlesticks(candles, overlays) {
     indicatorIndex,
   )).join("");
   dom.priceChart.innerHTML = `
+    <svg role="img" aria-label="K 线主图" viewBox="0 0 ${PRICE_CHART_WIDTH} ${PRICE_CHART_HEIGHT}">
     <line x1="16" y1="${PRICE_CHART_HEIGHT - 24}" x2="${PRICE_CHART_WIDTH - 16}" y2="${PRICE_CHART_HEIGHT - 24}" class="axis-line" />
     ${priceAxisLabels(priceValues)}
     ${candleSvg}
     ${overlaySvg}
+    </svg>
   `;
 }
 

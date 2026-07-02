@@ -7,8 +7,6 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
 from app.core.config import Settings
-from app.data.preparation import DataPreparationService, PreparedAsset
-from app.data.providers.tushare_provider import TushareProvider
 from app.data.storage.duckdb_market_data import DuckDBMarketData
 from app.data.storage.parquet_store import MarketDataStore
 from app.indicators.calculators import calculate_indicator
@@ -19,6 +17,7 @@ from app.market.scope import MarketScope
 
 
 router = APIRouter(prefix="/chart", tags=["chart"])
+MAX_CHART_BARS = 10000
 
 
 @router.get("/indicators")
@@ -31,35 +30,39 @@ def chart_data(request: Request, body: ChartDataRequest) -> object:
     settings: Settings = request.app.state.settings
     store = MarketDataStore(settings.paths.data_dir)
     history_service = MarketHistoryService(DuckDBMarketData(store))
-    scope = MarketScope(
-        assets=[body.asset],
-        start_date=body.start_date,
-        end_date=body.end_date,
-        frequency=body.frequency,
-        adjust=body.adjust,
-    )
 
     try:
         _validate_indicator_requests(body.overlays, "overlay")
         _validate_indicator_requests(body.panes, "pane")
-        preparation = DataPreparationService(
-            provider=create_data_provider(settings),
-            store=store,
-        ).prepare(scope)
-        _raise_for_unprepared_assets(preparation)
+        actual_start_date, actual_end_date = _resolve_date_range(history_service, body)
+        scope = MarketScope(
+            assets=[body.asset],
+            start_date=actual_start_date,
+            end_date=actual_end_date,
+            frequency=body.frequency,
+            adjust=body.adjust,
+        )
         data = history_service.query(scope)[body.asset.key]
+        _raise_for_missing_local_data(data, body.asset.code)
+        if len(data) > MAX_CHART_BARS:
+            return JSONResponse(
+                status_code=413,
+                content={"detail": f"Chart data exceeds {MAX_CHART_BARS} bars. Please narrow the date range."},
+            )
         overlays = _calculate_results(data, body.overlays, "overlay")
         panes = _calculate_results(data, body.panes, "pane")
+    except LookupError as exc:
+        return JSONResponse(status_code=404, content={"detail": str(exc)})
     except ValueError as exc:
-        status_code = 400 if str(exc).startswith(("Unknown indicator", "Indicator ", "Data preparation failed")) else 422
+        status_code = 400 if str(exc).startswith(("Unknown indicator", "Indicator ")) else 422
         return JSONResponse(status_code=status_code, content={"detail": str(exc)})
 
     all_results = [*overlays, *panes]
     warnings = [warning for result in all_results for warning in result.warnings]
     response = ChartDataResponse(
         asset=body.asset,
-        start_date=body.start_date,
-        end_date=body.end_date,
+        start_date=actual_start_date,
+        end_date=actual_end_date,
         frequency=body.frequency,
         adjust=body.adjust,
         candles=_candles(data),
@@ -68,16 +71,15 @@ def chart_data(request: Request, body: ChartDataRequest) -> object:
         meta={
             "data_count": len(data),
             "indicator_count": len(all_results),
+            "first_trade_date": actual_start_date,
+            "latest_trade_date": actual_end_date,
+            "visible_bars_hint": min(max(len(data), 60), 140),
             "generated_at": datetime.now(timezone.utc).isoformat(),
             "source": "local",
         },
         warnings=warnings,
     )
     return response
-
-
-def create_data_provider(settings: Settings) -> TushareProvider:
-    return TushareProvider(settings.tushare.token)
 
 
 def _validate_indicator_requests(requests: list, location: str) -> None:
@@ -120,14 +122,35 @@ def _candles(data: pd.DataFrame) -> list[dict[str, str | float | None]]:
     ]
 
 
-def _raise_for_unprepared_assets(preparation: dict[str, PreparedAsset]) -> None:
-    failed = [item for item in preparation.values() if item.status != "ready"]
-    if not failed:
-        return
+def _resolve_date_range(history_service: MarketHistoryService, body: ChartDataRequest) -> tuple[str, str]:
+    if body.start_date and body.end_date:
+        return body.start_date, body.end_date
 
-    details = "; ".join(f"{item.asset.key}: {item.message}" for item in failed)
-    msg = f"Data preparation failed for {details}"
-    raise ValueError(msg)
+    scope = MarketScope(
+        assets=[body.asset],
+        start_date=None,
+        end_date=None,
+        frequency=body.frequency,
+        adjust=body.adjust,
+    )
+    data = history_service.query(scope)[body.asset.key]
+    first_trade_date, latest_trade_date = _infer_local_date_range(data, body.asset.code)
+    return body.start_date or first_trade_date, body.end_date or latest_trade_date
+
+
+def _infer_local_date_range(data: pd.DataFrame, code: str) -> tuple[str, str]:
+    _raise_for_missing_local_data(data, code)
+    if "trade_date" not in data.columns:
+        msg = f"No local market data found for {code}. Please sync data first."
+        raise LookupError(msg)
+    dates = data["trade_date"].astype(str).sort_values()
+    return dates.iloc[0], dates.iloc[-1]
+
+
+def _raise_for_missing_local_data(data: pd.DataFrame, code: str) -> None:
+    if data.empty:
+        msg = f"No local market data found for {code}. Please sync data first."
+        raise LookupError(msg)
 
 
 def _json_number(value: object) -> float | None:

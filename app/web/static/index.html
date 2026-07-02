@@ -331,11 +331,11 @@
                   <div class="form-grid">
                     <label>
                       开始日期
-                      <input id="chart-start-date" name="chart-start-date" value="20240102" inputmode="numeric">
+                      <input id="chart-start-date" name="chart-start-date" value="" inputmode="numeric" placeholder="留空加载本地全量">
                     </label>
                     <label>
                       结束日期
-                      <input id="chart-end-date" name="chart-end-date" value="20240131" inputmode="numeric">
+                      <input id="chart-end-date" name="chart-end-date" value="" inputmode="numeric" placeholder="留空到最新">
                     </label>
                   </div>
                   <div class="form-grid">
@@ -370,7 +370,10 @@
                     </select>
                   </label>
                   <div id="chart-pane-controls" class="pane-controls"></div>
-                  <button id="load-chart-button" class="primary-button" type="submit">加载行情图</button>
+                  <div class="chart-actions">
+                    <button id="load-chart-button" class="primary-button" type="submit">加载行情图</button>
+                    <button id="chart-reset-latest" class="ghost-button" type="button">回到最新</button>
+                  </div>
                 </form>
               </section>
 
@@ -382,7 +385,7 @@
                 <div id="chart-warnings" class="chart-warning-list" hidden></div>
                 <div id="chart-legend" class="chart-legend"></div>
                 <div class="market-chart price-chart">
-                  <svg id="price-chart" role="img" aria-label="K 线主图" viewBox="0 0 900 360"></svg>
+                  <div id="price-chart" class="professional-chart-surface" role="img" aria-label="K 线主图"></div>
                 </div>
                 <div id="pane-charts" class="pane-charts"></div>
               </section>
@@ -446,6 +449,7 @@
       </main>
     </div>
 
+    <script src="/static/vendor/lightweight-charts/lightweight-charts.standalone.production.js"></script>
     <script src="/static/app.js"></script>
   </body>
 </html>

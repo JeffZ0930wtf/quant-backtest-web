@@ -50,8 +50,8 @@ class IndicatorResult(BaseModel):
 
 class ChartDataRequest(BaseModel):
     asset: AssetRef
-    start_date: DateText
-    end_date: DateText
+    start_date: DateText | None = None
+    end_date: DateText | None = None
     frequency: Frequency = Frequency.DAILY
     adjust: AdjustMode = AdjustMode.NONE
     overlays: list[IndicatorRequest] = Field(default_factory=list)
@@ -65,7 +65,7 @@ class ChartDataRequest(BaseModel):
         if not self.asset.code.strip():
             msg = "asset code cannot be empty"
             raise ValueError(msg)
-        if self.start_date > self.end_date:
+        if self.start_date and self.end_date and self.start_date > self.end_date:
             msg = "start_date must be earlier than or equal to end_date"
             raise ValueError(msg)
         if self.frequency != Frequency.DAILY:

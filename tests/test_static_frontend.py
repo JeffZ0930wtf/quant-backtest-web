@@ -25,6 +25,20 @@ def test_static_assets_are_served() -> None:
     assert "text/css" in css_response.headers["content-type"]
 
 
+def test_lightweight_charts_vendor_is_served() -> None:
+    client = TestClient(create_app())
+
+    response = client.get("/static/vendor/lightweight-charts/lightweight-charts.standalone.production.js")
+    metadata = client.get("/static/vendor/lightweight-charts/VENDOR.md")
+
+    assert response.status_code == 200
+    assert "javascript" in response.headers["content-type"]
+    assert "LightweightCharts" in response.text
+    assert metadata.status_code == 200
+    assert "Version: 5.2.0" in metadata.text
+    assert "Apache-2.0" in metadata.text
+
+
 def test_static_frontend_does_not_break_health() -> None:
     response = TestClient(create_app()).get("/health")
 
@@ -95,6 +109,7 @@ def test_index_contains_chart_workbench_regions() -> None:
     html = TestClient(create_app()).get("/app").text
 
     for expected in [
+        "/static/vendor/lightweight-charts/lightweight-charts.standalone.production.js",
         'id="chart-form"',
         'id="chart-code"',
         'id="chart-start-date"',
@@ -105,6 +120,7 @@ def test_index_contains_chart_workbench_regions() -> None:
         'id="chart-pane-count"',
         'id="chart-pane-controls"',
         'id="load-chart-button"',
+        'id="chart-reset-latest"',
         'id="price-chart"',
         'id="pane-charts"',
         'id="chart-legend"',
@@ -246,6 +262,9 @@ def test_app_js_contains_chart_workbench_flow() -> None:
         "function buildChartRequest(",
         "function loadChartData(",
         "function renderMarketChart(",
+        "function resetChartToLatest(",
+        "start_date: startDate || null",
+        "end_date: endDate || null",
         "function renderCandlesticks(",
         "function renderIndicatorLines(",
         "function renderPaneCharts(",
@@ -257,6 +276,27 @@ def test_app_js_contains_chart_workbench_flow() -> None:
         "candles",
         "overlays",
         "panes",
+    ]:
+        assert expected in js
+
+
+def test_app_js_contains_professional_chart_adapter() -> None:
+    js = TestClient(create_app()).get("/static/app.js").text
+
+    for expected in [
+        "function renderProfessionalMarketChart(",
+        "function createLightweightChart(",
+        "function createChartSeries(",
+        "function syncChartTimeRange(",
+        "let isSyncingTimeRange = false",
+        "LightweightCharts.CandlestickSeries",
+        "LightweightCharts.HistogramSeries",
+        "LightweightCharts.LineSeries",
+        "visibleBars",
+        "macd >= 0",
+        "close >= open",
+        "lastRequestKey",
+        "JSON.stringify({",
     ]:
         assert expected in js
 
