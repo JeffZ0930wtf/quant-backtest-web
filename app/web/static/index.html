@@ -67,9 +67,8 @@
                   </div>
                   <form id="portfolio-form" class="portfolio-form">
                     <label>
-                      股票池
-                      <textarea id="portfolio-universe" name="portfolio-universe" rows="4" autocomplete="off">000001
-600000</textarea>
+                      策略
+                      <select id="portfolio-strategy-name" name="portfolio-strategy-name"></select>
                     </label>
                     <div class="form-grid">
                       <label>
@@ -81,20 +80,6 @@
                         <input id="portfolio-end-date" name="portfolio-end-date" value="20260131" inputmode="numeric">
                       </label>
                     </div>
-                    <div class="form-grid">
-                      <label>
-                        最大持仓
-                        <input id="portfolio-max-positions" name="portfolio-max-positions" value="5" inputmode="numeric">
-                      </label>
-                      <label>
-                        单股上限
-                        <input id="portfolio-max-weight" name="portfolio-max-weight" value="0.2" inputmode="decimal">
-                      </label>
-                    </div>
-                    <label>
-                      现金保留
-                      <input id="portfolio-cash-reserve" name="portfolio-cash-reserve" value="0" inputmode="decimal">
-                    </label>
                     <button id="portfolio-run-button" class="primary-button" type="submit">运行组合回测</button>
                   </form>
                 </section>
@@ -171,6 +156,31 @@
                   </div>
                   <div class="chart">
                     <svg id="equity-chart" role="img" aria-label="净值曲线" viewBox="0 0 800 260"></svg>
+                  </div>
+                </section>
+
+                <section class="panel">
+                  <div class="panel-heading">
+                    <h2>个股贡献</h2>
+                    <span id="asset-contributions-note" class="panel-note">暂无个股贡献</span>
+                  </div>
+                  <div id="asset-contribution-cards" class="asset-contribution-grid"></div>
+                  <div class="table-scroll">
+                    <table id="asset-contributions-table" class="asset-contributions-table">
+                      <thead>
+                        <tr>
+                          <th>股票</th>
+                          <th>买入</th>
+                          <th>卖出</th>
+                          <th>期末市值</th>
+                          <th>收益</th>
+                          <th>收益率</th>
+                          <th>首次交易</th>
+                          <th>最后交易</th>
+                        </tr>
+                      </thead>
+                      <tbody></tbody>
+                    </table>
                   </div>
                 </section>
 

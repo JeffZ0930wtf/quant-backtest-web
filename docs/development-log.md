@@ -11,6 +11,11 @@ D:\Desktop\quant-backtest-web
 ```
 
 今日主线：
+- 本轮补充实现策略驱动组合回测：前端只选择后端 Python 策略和回测起止日期，不再暴露股票池、单股仓位上限、最大持仓和现金保留等策略参数。
+- 新增 `app/portfolio_strategies/` 策略模块，包含组合策略基类、注册表、示例策略 `ma-volume-breakout` 和个股收益归因计算。
+- 新增 `GET /portfolio-strategies` 与 `POST /portfolio-strategies/run`，运行时按策略定义自动构造组合回测请求、扩展 `warmup_days` 数据准备范围、保存策略快照并持久化回测记录。
+- 组合回测结果新增 `asset_contributions`、`best_asset`、`worst_asset`，前端新增个股贡献卡片和贡献明细表。
+- 回测净值 SVG 曲线新增 X/Y 坐标轴、刻度与日期标签，继续保持无前端构建链。
 - 继续按组合回测与条件选股开发框架进入阶段 F：图表工作台前端。
 - 在现有 `/app` 静态网站中新增行情图表工作台，作为个股走势和指标查看入口。
 - 图表工作台支持股票代码自然输入、日期区间、展示周期/复权控件预留、主图指标多选和 1-4 个副图选择。
@@ -25,6 +30,18 @@ D:\Desktop\quant-backtest-web
 - 启动本地网站供验收：`http://127.0.0.1:8002/app`。
 
 今日新增或重点修改：
+- `app/portfolio_strategies/base.py`：新增 `PortfolioStrategyDefinition` 和 `PortfolioStrategy`，明确策略元信息、选股规则、仓位限制、调仓/卖出/现金规则和 `warmup_days`。
+- `app/portfolio_strategies/examples.py`：新增示例组合策略 `ma-volume-breakout`，使用完整 A 股代码、均线过滤、成交额排序和固定仓位约束。
+- `app/portfolio_strategies/registry.py`：新增组合策略注册表和未知策略错误。
+- `app/portfolio_strategies/attribution.py`：新增个股收益归因，支持多次买卖、期末仍持仓和缺失期末市值 warning。
+- `app/api/routes/portfolio_strategies.py`：新增组合策略列表和策略驱动组合回测运行接口。
+- `app/portfolio_backtest/models.py`：组合回测结果新增个股归因字段，旧结果缺字段时保持兼容。
+- `app/main.py`：挂载 `portfolio-strategies` 路由。
+- `app/web/static/index.html`：组合回测表单改为策略选择 + 起止日期；新增个股贡献面板。
+- `app/web/static/app.js`：新增组合策略列表加载、`/portfolio-strategies/run` 调用、个股贡献渲染和带坐标净值曲线。
+- `app/web/static/styles.css`：新增个股贡献卡片、贡献表和净值图坐标网格样式。
+- `tests/test_portfolio_strategies.py`、`tests/test_portfolio_strategies_api.py`：新增策略注册、策略定义、归因和新 API 测试。
+- `tests/test_static_frontend.py`：更新组合回测前端契约，确认不再暴露策略内部参数。
 - `app/web/static/index.html`：新增 `chart-form`、股票代码/日期/周期/复权控件、主图指标区域、副图数量和副图指标选择区域；新增行情图表展示区、图例和 warnings 区域。
 - `app/web/static/app.js`：新增指标库加载、图表请求构造、默认行情自动加载、K 线渲染、overlay 指标线渲染、副图柱线渲染和图表 warnings 展示。
 - `app/web/static/styles.css`：新增图表工作台、指标选项、K 线主图、副图、图例、warning、A 股红涨绿跌蜡烛图样式。
@@ -49,6 +66,27 @@ D:\Desktop\quant-backtest-web
 今日验证：
 
 ```text
+.\.venv\Scripts\python.exe -m pytest tests\test_portfolio_strategies.py tests\test_portfolio_strategies_api.py -p no:cacheprovider
+11 passed, 1 warning
+
+.\.venv\Scripts\python.exe -m pytest tests\test_static_frontend.py -p no:cacheprovider
+22 passed, 1 warning
+
+C:\Users\赵一洲\.cache\codex-runtimes\codex-primary-runtime\dependencies\node\bin\node.exe --check app\web\static\app.js
+exit code 0
+
+.\.venv\Scripts\python.exe -m pytest tests\test_portfolio_strategies.py tests\test_portfolio_strategies_api.py tests\test_portfolio_backtest_api.py tests\test_portfolio_backtest_engine.py tests\test_backtest_runs.py -p no:cacheprovider
+24 passed, 1 warning
+
+.\.venv\Scripts\python.exe -m pytest -p no:cacheprovider
+155 passed, 1 warning
+
+.\.venv\Scripts\python.exe -m ruff check --no-cache
+All checks passed!
+
+git diff --check
+仅提示 Windows CRLF 换行转换，无空白错误
+
 .\.venv\Scripts\python.exe -m pytest tests\test_static_frontend.py -p no:cacheprovider
 16 passed, 1 warning
 
@@ -123,6 +161,9 @@ git diff --check
 ```
 
 当前结果：
+- 策略驱动组合回测第一版已完成：以后新增组合策略时优先在后端 Python 策略类中定义股票池、指标、筛选、排序和仓位规则，前端只负责选择策略和日期。
+- 新接口会保存策略快照和个股贡献归因，历史记录可直接回看本次回测使用的策略定义。
+- 回测页已新增最大收益个股、最大亏损个股和个股贡献明细表。
 - 阶段 F 图表工作台前端第一版已完成，可在 `/app` 页面查看个股 K 线、主图叠加指标和 1-4 个副图指标；阶段 H 后图表页默认留空日期并加载本地全量日线。
 - 本机实测 `/chart/data` 省略日期时，`000001.SZ` 返回 22 根 K 线、1 个主图指标和 2 个副图。
 - 阶段 G 前端工作区重构已完成，`/app` 默认进入大盘总览，回测、选股、个股 K 线、数据管理和系统配置已拆为独立工作区。

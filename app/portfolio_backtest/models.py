@@ -117,6 +117,9 @@ class PortfolioBacktestResult:
     metrics: PerformanceMetrics
     payload: dict[str, Any] = field(default_factory=dict)
     warnings: list[str] = field(default_factory=list)
+    asset_contributions: list[dict[str, Any]] = field(default_factory=list)
+    best_asset: dict[str, Any] | None = None
+    worst_asset: dict[str, Any] | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -141,4 +144,7 @@ class PortfolioBacktestResult:
             },
             "payload": self.payload,
             "warnings": self.warnings,
+            "asset_contributions": self.asset_contributions,
+            "best_asset": self.best_asset,
+            "worst_asset": self.worst_asset,
         }

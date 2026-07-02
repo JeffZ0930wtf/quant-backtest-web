@@ -470,6 +470,11 @@ button:focus {
   stroke-width: 1;
 }
 
+.axis-grid {
+  stroke: rgba(105, 117, 109, 0.22);
+  stroke-width: 1;
+}
+
 .axis-label,
 .chart-empty,
 .chart-empty-text {
@@ -501,7 +506,8 @@ table {
 }
 
 .positions-table,
-.daily-selections-table {
+.daily-selections-table,
+.asset-contributions-table {
   min-width: 820px;
 }
 
@@ -546,6 +552,41 @@ th {
   display: grid;
   gap: 10px;
   grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.asset-contribution-grid {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin-bottom: 12px;
+}
+
+.asset-contribution-card {
+  background: #fbfcf7;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  display: grid;
+  gap: 6px;
+  padding: 12px;
+}
+
+.asset-contribution-card span,
+.asset-contribution-card small {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.asset-contribution-card strong {
+  font-family: Consolas, "Cascadia Mono", monospace;
+  font-size: 18px;
+}
+
+.asset-contribution-card-positive {
+  border-left: 3px solid var(--positive);
+}
+
+.asset-contribution-card-negative {
+  border-left: 3px solid var(--negative);
 }
 
 .compact-json {
@@ -674,6 +715,10 @@ th {
 
 @media (max-width: 420px) {
   .metrics-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .asset-contribution-grid {
     grid-template-columns: 1fr;
   }
 

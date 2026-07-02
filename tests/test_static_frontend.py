@@ -92,17 +92,23 @@ def test_index_contains_portfolio_backtest_regions() -> None:
 
     for expected in [
         'id="portfolio-form"',
-        'id="portfolio-universe"',
+        'id="portfolio-strategy-name"',
         'id="portfolio-start-date"',
         'id="portfolio-end-date"',
-        'id="portfolio-max-positions"',
-        'id="portfolio-max-weight"',
-        'id="portfolio-cash-reserve"',
         'id="portfolio-run-button"',
+        'id="asset-contribution-cards"',
+        'id="asset-contributions-table"',
         'id="positions-table"',
         'id="daily-selections-table"',
     ]:
         assert expected in html
+    for removed in [
+        'id="portfolio-universe"',
+        'id="portfolio-max-positions"',
+        'id="portfolio-max-weight"',
+        'id="portfolio-cash-reserve"',
+    ]:
+        assert removed not in html
 
 
 def test_index_contains_chart_workbench_regions() -> None:
@@ -238,16 +244,43 @@ def test_app_js_contains_portfolio_backtest_flow() -> None:
     js = TestClient(create_app()).get("/static/app.js").text
 
     for expected in [
-        "/portfolio-backtest/run",
+        "/portfolio-strategies",
+        "/portfolio-strategies/run",
+        "function loadPortfolioStrategies(",
         "function runPortfolioBacktest(",
         "function buildPortfolioBacktestRequest(",
+        "function renderAssetContributions(",
+        "function renderAssetContributionCard(",
         "function renderPortfolioDetails(",
         "function renderPositions(",
         "function renderDailySelections(",
         "portfolioRunning",
-        "position_limits",
+        "asset_contributions",
+        "best_asset",
+        "worst_asset",
         "daily_selections",
         "positions",
+    ]:
+        assert expected in js
+    for removed in [
+        "parseCodeList(dom.portfolioUniverse.value)",
+        "portfolio-backtest/run",
+        "position_limits: {",
+    ]:
+        assert removed not in js
+
+
+def test_app_js_contains_equity_axis_rendering() -> None:
+    js = TestClient(create_app()).get("/static/app.js").text
+
+    for expected in [
+        "function renderEquityAxes(",
+        "function equityXScale(",
+        "function equityYScale(",
+        "axis-line",
+        "axis-label",
+        "yTicks",
+        "xTicks",
     ]:
         assert expected in js
 
@@ -386,6 +419,9 @@ def test_styles_contain_portfolio_backtest_rules() -> None:
 
     for expected in [
         ".portfolio-form",
+        ".asset-contribution-grid",
+        ".asset-contribution-card",
+        ".asset-contributions-table",
         ".portfolio-detail-grid",
         ".positions-table",
         ".daily-selections-table",

@@ -33,6 +33,7 @@ const STATE = {
   running: false,
   screenerRunning: false,
   portfolioRunning: false,
+  portfolioStrategies: [],
   chartLoading: false,
   chartSyncing: false,
   chartIndicators: [],
@@ -60,6 +61,7 @@ document.addEventListener("DOMContentLoaded", () => {
   populateStrategies();
   bindEvents();
   initializeWorkspaceRouter();
+  loadPortfolioStrategies();
   loadIndicatorLibrary();
   loadHistory({ autoSelectLatest: true });
 });
@@ -89,12 +91,9 @@ function bindDom() {
   dom.priceChart = document.getElementById("price-chart");
   dom.paneCharts = document.getElementById("pane-charts");
   dom.portfolioForm = document.getElementById("portfolio-form");
-  dom.portfolioUniverse = document.getElementById("portfolio-universe");
+  dom.portfolioStrategyName = document.getElementById("portfolio-strategy-name");
   dom.portfolioStartDate = document.getElementById("portfolio-start-date");
   dom.portfolioEndDate = document.getElementById("portfolio-end-date");
-  dom.portfolioMaxPositions = document.getElementById("portfolio-max-positions");
-  dom.portfolioMaxWeight = document.getElementById("portfolio-max-weight");
-  dom.portfolioCashReserve = document.getElementById("portfolio-cash-reserve");
   dom.portfolioRunButton = document.getElementById("portfolio-run-button");
   dom.screenerForm = document.getElementById("screener-form");
   dom.screenerDate = document.getElementById("screener-date");
@@ -124,6 +123,9 @@ function bindDom() {
   dom.equityChart = document.getElementById("equity-chart");
   dom.tradesNote = document.getElementById("trades-note");
   dom.tradesBody = document.querySelector("#trades-table tbody");
+  dom.assetContributionsNote = document.getElementById("asset-contributions-note");
+  dom.assetContributionCards = document.getElementById("asset-contribution-cards");
+  dom.assetContributionsBody = document.querySelector("#asset-contributions-table tbody");
   dom.positionsNote = document.getElementById("positions-note");
   dom.positionsBody = document.querySelector("#positions-table tbody");
   dom.dailySelectionsNote = document.getElementById("daily-selections-note");
@@ -135,6 +137,41 @@ function populateStrategies() {
   dom.strategyName.innerHTML = STRATEGIES.map(
     (item) => `<option value="${escapeHtml(item.value)}">${escapeHtml(item.label)}</option>`,
   ).join("");
+}
+
+async function loadPortfolioStrategies() {
+  try {
+    const strategies = await requestJson("/portfolio-strategies");
+    STATE.portfolioStrategies = Array.isArray(strategies)
+      ? strategies.filter((item) => item.status !== "disabled")
+      : [];
+  } catch (error) {
+    STATE.portfolioStrategies = [
+      {
+        name: "ma-volume-breakout",
+        display_name: "均线放量突破",
+        description: "示例组合策略：均线过滤、成交额排序、固定仓位约束。",
+        frequency: "daily",
+        adjust: "none",
+        status: "example",
+      },
+    ];
+    renderError(error.message || "无法加载组合策略列表，已使用本地默认策略。");
+  }
+  renderPortfolioStrategyOptions();
+}
+
+function renderPortfolioStrategyOptions() {
+  if (!STATE.portfolioStrategies.length) {
+    dom.portfolioStrategyName.innerHTML = '<option value="">暂无可用策略</option>';
+    return;
+  }
+  dom.portfolioStrategyName.innerHTML = STATE.portfolioStrategies.map((item) => {
+    const name = item.name || "";
+    const label = item.display_name || name;
+    const suffix = item.status ? ` · ${item.status}` : "";
+    return `<option value="${escapeHtml(name)}">${escapeHtml(label + suffix)}</option>`;
+  }).join("");
 }
 
 function bindEvents() {
@@ -392,7 +429,7 @@ async function runPortfolioBacktest() {
   clearMessage();
 
   try {
-    const response = await requestJson("/portfolio-backtest/run", {
+    const response = await requestJson("/portfolio-strategies/run", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
@@ -743,33 +780,19 @@ function buildScreenerRequest() {
 }
 
 function buildPortfolioBacktestRequest() {
+  const strategyName = dom.portfolioStrategyName.value.trim();
   const startDate = dom.portfolioStartDate.value.trim();
   const endDate = dom.portfolioEndDate.value.trim();
+  if (!strategyName) {
+    throw new Error("请选择组合策略");
+  }
   if (!DATE_PATTERN.test(startDate) || !DATE_PATTERN.test(endDate)) {
     throw new Error("组合回测日期格式应为 YYYYMMDD，例如 20260131");
   }
-  const codes = parseCodeList(dom.portfolioUniverse.value);
-  const maxPositions = parseIntegerInput(dom.portfolioMaxPositions.value, "最大持仓", 1, 500);
-  const maxWeight = parseFloatInput(dom.portfolioMaxWeight.value, "单股上限", 0.0001, 1);
-  const cashReserve = parseFloatInput(dom.portfolioCashReserve.value, "现金保留", 0, 0.9999);
   return {
-    strategy_name: "portfolio-screener",
-    scope: {
-      assets: codes.map((code) => ({ asset_type: "stock", code })),
-      start_date: startDate,
-      end_date: endDate,
-      frequency: "daily",
-      adjust: "none",
-    },
-    universe: { type: "manual", codes },
-    indicators: [],
-    screening_rules: [{ field: "close", operator: ">", value: 0 }],
-    ranking_rules: [{ field: "amount", direction: "desc" }],
-    position_limits: {
-      max_positions: maxPositions,
-      max_weight_per_asset: maxWeight,
-      cash_reserve: cashReserve,
-    },
+    strategy_name: strategyName,
+    start_date: startDate,
+    end_date: endDate,
   };
 }
 
@@ -984,6 +1007,7 @@ function renderResult(recordOrResponse) {
   dom.metricStartValue.textContent = formatNumber(result.metrics.start_value);
   dom.metricEndValue.textContent = formatNumber(result.metrics.end_value);
   renderChart(Array.isArray(result.equity_curve) ? result.equity_curve : []);
+  renderAssetContributions(result);
   renderTrades(Array.isArray(result.trades) ? result.trades : []);
   renderPortfolioDetails(result);
   renderDiagnostics(result.payload || {}, result.warnings || []);
@@ -994,6 +1018,7 @@ function renderFailure(record) {
   dom.selectedBacktestId.textContent = record.backtest_id || "失败记录";
   resetMetrics();
   renderChart([]);
+  renderAssetContributions({});
   renderTrades([]);
   renderPortfolioDetails({});
   renderError(error.message || "回测失败。", record.backtest_id);
@@ -1012,6 +1037,7 @@ function renderRunningDetail(backtestId) {
   dom.selectedBacktestId.textContent = backtestId || "running";
   resetMetrics();
   renderChart([]);
+  renderAssetContributions({});
   renderTrades([]);
   renderPortfolioDetails({});
   renderInfo("回测运行中，暂无结果");
@@ -1034,19 +1060,107 @@ function renderChart(equityCurve) {
     dom.chartNote.textContent = "暂无净值曲线数据。";
     return;
   }
+  const width = 800;
+  const height = 260;
+  const padding = { left: 58, right: 18, top: 16, bottom: 34 };
   const min = Math.min(...values);
   const max = Math.max(...values);
   const spread = max - min || 1;
-  const width = 800;
-  const height = 260;
+  const xScale = equityXScale(sampled, width, padding);
+  const yScale = equityYScale(min, spread, height, padding);
   const points = sampled.map((point, index) => {
     const value = Number(point.value);
-    const x = sampled.length === 1 ? 0 : (index / (sampled.length - 1)) * width;
-    const y = height - ((value - min) / spread) * (height - 24) - 12;
+    const x = xScale(index);
+    const y = yScale(value);
     return `${index === 0 ? "M" : "L"} ${x.toFixed(2)} ${y.toFixed(2)}`;
   }).join(" ");
   dom.equityChart.innerHTML = `
+    ${renderEquityAxes(sampled, min, max, width, height, padding)}
     <path d="${points}" fill="none" stroke="#C7A64B" stroke-width="3" stroke-linejoin="round" />
+  `;
+}
+
+function equityXScale(points, width, padding) {
+  return (index) => {
+    if (points.length === 1) {
+      return padding.left;
+    }
+    return padding.left + (index / (points.length - 1)) * (width - padding.left - padding.right);
+  };
+}
+
+function equityYScale(min, spread, height, padding) {
+  return (value) => height - padding.bottom - ((value - min) / spread) * (height - padding.top - padding.bottom);
+}
+
+function renderEquityAxes(points, min, max, width, height, padding) {
+  const xScale = equityXScale(points, width, padding);
+  const yScale = equityYScale(min, max - min || 1, height, padding);
+  const yTicks = [min, min + (max - min) / 2, max];
+  const xTicks = [0, Math.floor((points.length - 1) / 2), points.length - 1]
+    .filter((value, index, values) => values.indexOf(value) === index);
+  const yLabels = yTicks.map((value) => {
+    const y = yScale(value);
+    return `
+      <line class="axis-grid" x1="${padding.left}" y1="${y.toFixed(2)}" x2="${width - padding.right}" y2="${y.toFixed(2)}" />
+      <text class="axis-label" x="${padding.left - 8}" y="${(y + 4).toFixed(2)}" text-anchor="end">${formatNumber(value, 3)}</text>
+    `;
+  }).join("");
+  const xLabels = xTicks.map((index) => {
+    const point = points[index] || {};
+    const x = xScale(index);
+    return `<text class="axis-label" x="${x.toFixed(2)}" y="${height - 10}" text-anchor="middle">${escapeHtml(point.trade_date || "")}</text>`;
+  }).join("");
+  return `
+    <line class="axis-line" x1="${padding.left}" y1="${padding.top}" x2="${padding.left}" y2="${height - padding.bottom}" />
+    <line class="axis-line" x1="${padding.left}" y1="${height - padding.bottom}" x2="${width - padding.right}" y2="${height - padding.bottom}" />
+    ${yLabels}
+    ${xLabels}
+  `;
+}
+
+function renderAssetContributions(result) {
+  const contributions = Array.isArray(result.asset_contributions) ? result.asset_contributions : [];
+  const bestAsset = result.best_asset || null;
+  const worstAsset = result.worst_asset || null;
+  dom.assetContributionsNote.textContent = contributions.length
+    ? `共 ${contributions.length} 只股票有交易归因`
+    : "暂无个股贡献";
+  dom.assetContributionCards.innerHTML = [
+    renderAssetContributionCard("最大收益个股", bestAsset, "positive"),
+    renderAssetContributionCard("最大亏损个股", worstAsset, "negative"),
+  ].join("");
+  dom.assetContributionsBody.innerHTML = contributions.map((item) => `
+    <tr>
+      <td>${escapeHtml(formatAsset(item.asset))}</td>
+      <td>${formatNumber(item.buy_amount)}</td>
+      <td>${formatNumber(item.sell_amount)}</td>
+      <td>${formatNumber(item.ending_market_value)}</td>
+      <td class="${Number(item.pnl) >= 0 ? "status-success" : "status-failed"}">${formatNumber(item.pnl)}</td>
+      <td>${formatPercent(item.return_rate)}</td>
+      <td>${escapeHtml(item.first_trade_date || "")}</td>
+      <td>${escapeHtml(item.last_trade_date || "")}</td>
+    </tr>
+  `).join("");
+}
+
+function renderAssetContributionCard(title, item, tone) {
+  if (!item) {
+    return `
+      <article class="asset-contribution-card">
+        <span>${escapeHtml(title)}</span>
+        <strong>--</strong>
+        <small>暂无数据</small>
+      </article>
+    `;
+  }
+  return `
+    <article class="asset-contribution-card asset-contribution-card-${tone}">
+      <span>${escapeHtml(title)}</span>
+      <strong>${escapeHtml(formatAsset(item.asset))}</strong>
+      <div>${formatNumber(item.pnl)} / ${formatPercent(item.return_rate)}</div>
+      <small>${escapeHtml(item.first_trade_date || "")} - ${escapeHtml(item.last_trade_date || "")}</small>
+    </article>
   `;
 }
 
@@ -1582,6 +1696,7 @@ function clearResult() {
   dom.selectedBacktestId.textContent = "未选择回测";
   resetMetrics();
   renderChart([]);
+  renderAssetContributions({});
   renderTrades([]);
   renderPortfolioDetails({});
   dom.diagnostics.textContent = "暂无诊断信息。";
