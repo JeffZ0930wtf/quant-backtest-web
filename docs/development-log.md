@@ -1,5 +1,32 @@
 # 开发日志
 
+## 2026-07-03 电脑A开发汇总
+
+当前电脑：电脑A
+主机名：`LAPTOP-58T6KUHO`
+当前开发目录：
+
+```text
+D:\Desktop\quant-backtest-web
+```
+
+今日主线：
+- 根据后续真实选股策略需求，补充“因子选股底座”设计文档。
+- 明确选股模块后续需要支持市值、板块、指定时间段涨跌幅、成交量、成交额和自定义指标等因子。
+- 设计统一的 `UniverseService`、`FactorEngine` 和 `FactorRequest` 模型，让条件选股页、组合回测策略和后续真实策略共享同一套选股能力。
+- 明确第一阶段全 A 股票池保护策略：基于本地已有数据运行，不在一次网页请求里隐式同步几千只股票历史行情。
+
+今日新增或重点修改：
+- `docs/superpowers/specs/2026-07-03-factor-screener-design.md`：新增因子选股底座设计，覆盖股票池模型、因子模型、FactorEngine、选股 API、组合策略接入、数据准备、错误处理、测试策略和实施顺序。
+- `docs/development-log.md`：补充今天电脑A的设计工作记录。
+
+今日验证：
+
+```text
+rg -n "TBD|TODO|待定|placeholder|xxx|\?\?\?" docs\superpowers\specs\2026-07-03-factor-screener-design.md
+仅命中文档中的股票代码格式示例 xxxxxx.SZ，无未完成占位。
+```
+
 ## 2026-07-02 电脑A开发汇总
 
 当前电脑：电脑A
