@@ -87,6 +87,24 @@ IndicatorRequest(id="ma", params={"windows": [5, 20]})
 
 后续全市场每日数据应通过独立数据任务补齐，不应由一次回测请求隐式触发。
 
+### 4.5 关键实现约束
+
+进入实现前必须固定以下契约：
+
+1. `FactorEngine` 默认输出基础行情字段：`open`、`high`、`low`、`close`、`volume`、`amount`、`trade_date`。
+2. API/因子层统一字段单位：`volume=股`、`amount=元`、`pct_chg/return_pct=小数收益率`。
+3. 所有 `FactorRequest` 必须通过 `FactorRegistry` 校验。
+4. `alias` 对单输出因子表示字段名；对多输出因子表示字段前缀。
+5. `return_pct(window=N) = close(trade_date) / close(N 个交易日前) - 1`，需要 `N + 1` 根交易数据。
+6. `avg_amount(window=N)` 和 `avg_volume(window=N)` 使用最近 `N` 个有行情交易日，包含 `trade_date`。
+7. `UniverseService` 返回 `UniverseResult`，不是单纯的 `list[AssetRef]`。
+8. `all_a` 第一阶段 `local_data_only=true`，不自动补齐全市场历史行情。
+9. `all_a` 过滤后超过 `max_universe_size` 返回错误，不自动截断。
+10. `trade_date` 必须是本地存在行情的交易日；第一阶段不自动回退到前一交易日。
+11. `NaN`、`inf`、`-inf` 在 API 响应前统一转为 `null`。
+12. 市值因子在 daily basic 接入前标记为 `unavailable`，请求时返回明确错误。
+13. `daily_selections` 记录 `selection_date` 和 `execution_date`，避免选股日和交易日混淆。
+
 ## 5. 模块结构
 
 新增模块建议：
@@ -100,6 +118,7 @@ app/
   factors/
     __init__.py
     models.py
+    registry.py
     engine.py
     calculators.py
 ```
@@ -138,6 +157,7 @@ class UniverseDefinition(BaseModel):
     markets: list[str] = Field(default_factory=list)
     industries: list[str] = Field(default_factory=list)
     exclude_st: bool = True
+    local_data_only: bool = True
     min_list_days: int | None = None
     max_universe_size: int = 500
 ```
@@ -150,6 +170,7 @@ class UniverseDefinition(BaseModel):
 - `markets`：可选过滤主板、创业板、科创板、北交所等，具体取决于 `stock_basic.market`。
 - `industries`：可选过滤本地 `stock_basic.industry`。
 - `exclude_st`：第一阶段如果 `stock_basic` 没有 ST 字段，可暂不生效，但必须在 warnings 中说明。
+- `local_data_only`：第一阶段对 `all_a` 固定为 `true`，只使用本地已有行情文件的股票，不在选股或回测请求中自动补齐全市场历史。
 - `min_list_days`：过滤上市天数不足的股票，避免新股缺历史。
 - `max_universe_size`：保护同步和回测耗时。
 
@@ -158,21 +179,44 @@ class UniverseDefinition(BaseModel):
 职责：
 
 ```text
-UniverseDefinition + trade_date -> list[AssetRef]
+UniverseDefinition + trade_date -> UniverseResult
+```
+
+建议返回模型：
+
+```python
+class UniverseResult(BaseModel):
+    trade_date: str
+    assets: list[AssetRef]
+    raw_count: int
+    filtered_count: int
+    warnings: list[str] = Field(default_factory=list)
 ```
 
 规则：
 
 - `manual` 如果代码为空，返回校验错误。
 - `all_a` 如果本地无 `stock_basic`，返回明确错误：`stock_basic is missing; sync stock basic first`。
-- `all_a` 解析后超过 `max_universe_size`，第一阶段返回错误，不自动截断，避免结果不可解释。
+- `all_a` 第一阶段按固定顺序处理：读取 `stock_basic` -> 应用 exchange/market/industry/min_list_days/exclude_st 过滤 -> 当 `local_data_only=true` 时只保留本地已有行情文件的股票 -> 判断数量是否超过 `max_universe_size`。
+- `all_a` 过滤后超过 `max_universe_size`，第一阶段返回错误，不自动截断，避免结果不可解释。
 - 所有输出统一为 `AssetRef(asset_type="stock", code="xxxxxx.SZ")`。
+- `exclude_st`、本地行情过滤等产生的说明进入 `UniverseResult.warnings`，并一路透传到选股响应或回测结果。
 
 ## 7. 因子模型
 
-### 7.1 FactorRequest
+### 7.1 FactorDefinition 与 FactorRegistry
 
-建议新增统一因子请求：
+所有 `FactorRequest` 必须先经过 `FactorRegistry` 校验，不能让计算器隐式接受任意 `id`。注册表负责回答：
+
+- 因子是否存在。
+- 因子属于哪一类。
+- 默认参数是什么。
+- 参数是否合法。
+- 默认输出字段是什么。
+- 至少需要多少根历史 bar。
+- 因子当前是否可用。
+
+建议新增：
 
 ```python
 from typing import Any, Literal
@@ -181,6 +225,57 @@ from pydantic import BaseModel, Field
 
 
 FactorKind = Literal["static", "market", "window", "indicator"]
+FactorStatus = Literal["stable", "experimental", "unavailable"]
+
+
+class FactorDefinition(BaseModel):
+    id: str
+    kind: FactorKind
+    name: str
+    description: str
+    default_params: dict[str, Any] = Field(default_factory=dict)
+    output_fields: list[str] = Field(default_factory=list)
+    required_bars: int = 0
+    status: FactorStatus = "stable"
+```
+
+示例：
+
+```python
+FactorDefinition(
+    id="avg_amount",
+    kind="window",
+    name="近 N 日平均成交额",
+    description="最近 N 个有行情交易日成交额均值，包含 trade_date。",
+    default_params={"window": 20},
+    output_fields=["avg_amount_20"],
+    required_bars=20,
+)
+```
+
+市值因子在接入 daily basic 或其他市值数据源前，应注册为 `unavailable`：
+
+```text
+total_mv: unavailable
+circ_mv: unavailable
+```
+
+如果策略请求 `unavailable` 因子，直接返回明确错误：
+
+```text
+Factor total_mv is defined but unavailable; daily basic data is not configured.
+```
+
+不要用 warning + 全部 `None` 的方式半支持市值因子，否则策略可能把所有股票过滤掉且难以排查。
+
+### 7.2 FactorRequest
+
+建议新增统一因子请求：
+
+```python
+from typing import Any
+
+from pydantic import BaseModel, Field
 
 
 class FactorRequest(BaseModel):
@@ -197,7 +292,15 @@ class FactorRequest(BaseModel):
 - `params` 保存窗口、字段、指标参数等。
 - `alias` 可选。设置后输出字段使用 alias；不设置时使用默认字段名。
 
-### 7.2 因子类别
+`alias` 命名规则必须固定：
+
+- 单输出因子：`alias` 表示最终字段名。例如 `return_pct(window=20, alias="ret20") -> ret20`。
+- 多输出因子：`alias` 表示字段前缀。例如 `macd(alias="macd_fast") -> macd_fast_dif / macd_fast_dea / macd_fast_macd`。
+- MA 这类参数决定多输出的指标同样使用前缀规则。例如 `ma(windows=[5, 20], alias="trend") -> trend_ma5 / trend_ma20`。
+- 未设置 `alias` 时使用指标默认输出字段。
+- 同一请求内如果产生重复字段名，视为策略配置错误，直接返回明确错误。
+
+### 7.3 因子类别
 
 第一阶段支持四类：
 
@@ -212,7 +315,7 @@ exchange
 list_date
 ```
 
-市值也属于静态/截面基础因子，但当前本地数据还没有 daily basic 表。第一阶段先定义接口，不强行实现真实市值。
+市值也属于静态/截面基础因子，但当前本地数据还没有 daily basic 表。第一阶段只在 `FactorRegistry` 中定义为 `unavailable`，不实现真实计算。
 
 建议市值因子字段：
 
@@ -221,7 +324,7 @@ total_mv
 circ_mv
 ```
 
-如果本地没有数据，返回 warning 或明确错误，由策略决定是否必须。
+如果策略请求这些字段，直接返回 unavailable 错误，等接入 daily basic 后再改为 `stable`。
 
 #### market
 
@@ -238,6 +341,13 @@ pct_chg
 ```
 
 API 层统一输出 `volume`，底层兼容 Tushare 的 `vol`。
+
+字段单位约定：
+
+- `volume`：股。底层如为 Tushare `vol`（手），在 API/因子层统一乘以 100。
+- `amount`：元。底层如为 Tushare `amount`（千元），在 API/因子层统一乘以 1000。
+- `pct_chg`：小数收益率，`0.0123` 表示 `1.23%`。
+- `return_pct`：小数收益率，`0.10` 表示 `10%`。
 
 #### window
 
@@ -259,7 +369,12 @@ volatility_n
 - `avg_volume`：支持 `window`。
 - `avg_amount`：支持 `window`。
 
-窗口基于交易日，不基于自然日。
+窗口基于交易日，不基于自然日。精确口径：
+
+- `return_pct(window=N) = close(trade_date) / close(N 个交易日前) - 1`，需要 `N + 1` 根交易数据，历史不足时输出 `None`。
+- `avg_amount(window=N)` 使用最近 `N` 个有行情交易日的 `amount` 平均值，包含 `trade_date`，需要 `N` 根交易数据。
+- `avg_volume(window=N)` 使用最近 `N` 个有行情交易日的 `volume` 平均值，包含 `trade_date`，需要 `N` 根交易数据。
+- `return_pct(start_date/end_date)` 第一阶段只在手工查询中使用；组合回测优先使用 `window`，避免每个调仓日的区间语义不清。
 
 #### indicator
 
@@ -288,7 +403,7 @@ mid
 lower
 ```
 
-如果同一策略多次请求同一指标但参数不同，必须使用 `alias` 或带参数字段名，避免字段冲突。第一阶段建议禁止同 id 不同参数的重复 indicator 请求，除非显式 alias。
+如果同一策略多次请求同一指标但参数不同，必须使用 `alias`，并由前缀规则生成不冲突字段。没有 `alias` 且输出字段冲突时，直接返回策略配置错误。
 
 ## 8. FactorEngine
 
@@ -313,6 +428,9 @@ class FactorEngine:
 输出：
 
 ```python
+FieldValue = float | int | str | bool | None
+
+
 class FactorRow(BaseModel):
     asset: AssetRef
     fields: dict[str, FieldValue]
@@ -324,7 +442,25 @@ class FactorResult(BaseModel):
     warnings: list[str]
 ```
 
-### 8.2 行情历史边界
+### 8.2 默认基础行情字段
+
+`FactorEngine` 对每只有效股票默认输出基础行情字段，不需要在 `factor_requests` 中显式声明：
+
+```text
+open
+high
+low
+close
+volume
+amount
+trade_date
+```
+
+因此过滤规则可以直接引用 `close`、`amount`、`volume` 等字段。基础字段属于 `FactorResult` 的默认字段来源，不算用户额外请求的因子。
+
+输出前必须将 `NaN`、`inf`、`-inf` 统一转换为 `None`，API 响应中禁止出现字符串 `"nan"`。
+
+### 8.3 行情历史边界
 
 对每只股票，`FactorEngine` 只能使用 `trade_date` 当日及之前的数据。
 
@@ -337,7 +473,32 @@ class FactorResult(BaseModel):
 
 这保持现有组合回测的“前一交易日选股，下一交易日执行”语义，避免未来信息泄露。
 
-### 8.3 缺数据行为
+`daily_selections` 必须同时记录：
+
+```text
+selection_date  # 因子计算日期
+execution_date  # 交易执行日期
+```
+
+否则前端和历史结果中无法解释“为什么执行日买入的是上一交易日选出的股票”。
+
+### 8.4 trade_date 交易日约束
+
+第一阶段使用严格模式：
+
+- `trade_date` 必须是本地存在行情的交易日。
+- 如果 `trade_date` 当天没有任何本地行情数据，返回 400：`No market data found on trade_date; please choose a valid trading day.`
+- 不自动回退到前一交易日，避免用户输入日期和结果日期不一致。
+
+后续可扩展：
+
+```text
+date_policy: exact | previous_trading_day
+```
+
+第一阶段固定为 `exact`。
+
+### 8.5 缺数据行为
 
 第一阶段规则：
 
@@ -408,7 +569,7 @@ POST /screener/run
   "filters": [
     {"field": "ret20", "operator": ">", "value": 0.1},
     {"field": "close", "operator": ">", "field_ref": "ma20"},
-    {"field": "avg_amount20", "operator": ">", "value": 100000}
+    {"field": "avg_amount20", "operator": ">", "value": 100000000}
   ],
   "sort": [
     {"field": "avg_amount20", "direction": "desc"}
@@ -435,6 +596,7 @@ POST /factors/preview
 
 - 调试某个日期、某个股票池、某组因子的原始字段。
 - 前端选股页排查为什么某股票未入选。
+- 默认最多返回 100 行，`max_limit=500`，避免全 A 请求一次性返回过大响应。
 
 返回：
 
@@ -443,11 +605,12 @@ POST /factors/preview
   "trade_date": "20260702",
   "universe_count": 300,
   "row_count": 280,
+  "returned_count": 100,
   "fields": ["close", "amount", "ret20", "ma20"],
   "rows": [
     {
       "asset": {"asset_type": "stock", "code": "600000.SH"},
-      "fields": {"close": 10.16, "amount": 915838.54, "ret20": 0.08, "ma20": 9.97}
+      "fields": {"close": 10.16, "amount": 915838540.0, "ret20": 0.08, "ma20": 9.97}
     }
   ],
   "warnings": []
@@ -500,7 +663,7 @@ PortfolioStrategyDefinition(
 
 ```text
 market amount          -> 0
-window return_pct 20   -> 20 trading bars
+window return_pct 20   -> 21 trading bars
 indicator ma windows20 -> 20 trading bars
 indicator macd         -> 建议 60 trading bars
 indicator kdj period9  -> 9 trading bars
@@ -562,22 +725,39 @@ required_calendar_days = max_required_bars * 3
 
 ## 14. 错误处理
 
-需要明确错误分类：
+需要按接口类型明确错误分类。
 
-请求校验失败，不创建回测记录：
+### 14.1 `/screener/run` 与 `/factors/preview`
+
+这些接口不创建回测记录：
+
+- 请求错误：返回 400 / 422。
+- 数据缺失：返回 400。
+- 因子计算失败：返回 500。
+- warnings 随正常响应返回。
+
+### 14.2 `/portfolio-strategies/run`
+
+请求尚未进入策略运行阶段时，不创建 `backtest_id`：
+
+- `strategy_name` 缺失。
+- 日期格式错误。
+- 未知策略。
+- 因子请求格式错误。
+
+策略已解析并开始运行后，创建 failed 回测记录：
 
 - 未知因子类型。
 - 因子参数类型错误。
 - `all_a` 超过 `max_universe_size`。
 - 过滤或排序字段不存在。
 - 未知股票池类型。
-
-运行期失败，创建 failed 回测记录：
-
 - 本地 `stock_basic` 缺失。
 - `manual` 股票池行情同步失败。
+- 数据准备失败。
 - 因子计算器内部异常。
 - 全部股票因缺数据被跳过。
+- 回测引擎异常。
 
 warnings，不中断：
 
@@ -594,56 +774,76 @@ warnings，不中断：
 - `manual` 空代码报错。
 - `all_a` 从本地 `stock_basic` 读取股票。
 - `all_a` 支持 industry/market 过滤。
+- `all_a.local_data_only=true` 时只保留本地已有行情文件的股票。
 - `all_a` 超过 `max_universe_size` 报错。
 - 本地缺 `stock_basic` 报错。
+- `UniverseResult` 返回 raw_count、filtered_count 和 warnings。
 
-### 15.2 FactorEngine
+### 15.2 FactorRegistry
 
-- market 因子输出 close/amount/volume。
+- 未知因子 id 报错。
+- unavailable 因子请求报错。
+- 默认参数能合并到请求参数。
+- `required_bars` 能被数据准备阶段读取。
+- 多输出因子 alias 前缀生成字段名。
+
+### 15.3 FactorEngine
+
+- 默认输出 open/high/low/close/volume/amount/trade_date。
+- market 因子输出字段单位统一为股、元、小数收益率。
 - window 因子计算近 N 日涨跌幅。
 - window 因子计算近 N 日平均成交额。
+- `return_pct(window=20)` 历史不足 21 根时输出 `None`。
 - indicator 因子调用现有 MA 指标并输出 ma20。
 - 历史不足时字段为 `None`。
 - 完全缺行情时写 warning 并跳过股票。
 - 重复指标字段冲突时返回明确错误。
+- `NaN`、`inf`、`-inf` 输出前转为 `None`。
+- 非交易日 `trade_date` 返回明确错误，不自动回退。
 
-### 15.3 ScreenerEngine
+### 15.4 ScreenerEngine
 
 - 使用 FactorResult 执行过滤和排序。
 - 字段不存在时报错。
 - `None` 字段在大小比较中过滤掉。
 - 旧 `indicators` 请求仍能工作。
 
-### 15.4 API
+### 15.5 API
 
 - `/screener/run` 支持 factors 请求。
 - `/screener/run` 兼容旧 indicators 请求。
 - `/factors/preview` 返回字段列表、行和 warnings。
+- `/factors/preview` 默认限制返回 100 行，并返回 `returned_count`。
 - `all_a` 缺 stock_basic 返回清晰错误。
+- screener 请求失败不创建回测记录。
 
-### 15.5 Portfolio Strategy
+### 15.6 Portfolio Strategy
 
 - 策略快照包含 `factor_requests`。
 - 组合回测按因子选股结果生成 daily_selections。
+- `daily_selections` 同时包含 `selection_date` 和 `execution_date`。
 - `all_a` 策略不自动大规模同步行情。
 
 ## 16. 实施顺序建议
 
-1. 新增 `UniverseDefinition` 和 `UniverseService`。
-2. 新增 `FactorRequest`、`FactorResult`、`FactorEngine`。
-3. 实现 market/window/indicator 三类第一批因子。
-4. 改造 `ScreenerEngine` 使用 `FactorEngine`。
-5. 扩展 `/screener/run` 支持 `factors`，保留旧 `indicators` 兼容。
-6. 新增 `/factors/preview`。
-7. 扩展 `PortfolioStrategyDefinition` 支持 `factor_requests`。
-8. 新增一个因子驱动示例策略。
-9. 前端选股页展示动态字段和因子 warnings。
-10. 前端组合回测页展示策略股票池/因子摘要。
-11. 更新开发日志并提交。
+1. 新增 `FactorDefinition` 和 `FactorRegistry`。
+2. 新增 `UniverseDefinition`、`UniverseResult` 和 `UniverseService`。
+3. 新增 `FactorRequest`、`FactorResult`、`FactorEngine`。
+4. 先实现默认基础行情字段和 market 因子。
+5. 再实现 window 因子。
+6. 再接入 indicator 因子。
+7. 改造 `ScreenerEngine` 使用 `FactorEngine`。
+8. 扩展 `/screener/run` 支持 `factors`，保留旧 `indicators` 兼容。
+9. 新增 `/factors/preview`。
+10. 扩展 `PortfolioStrategyDefinition` 支持 `factor_requests`。
+11. 新增一个因子驱动示例策略。
+12. 前端选股页展示动态字段和因子 warnings。
+13. 前端组合回测页展示策略股票池/因子摘要。
+14. 更新开发日志并提交。
 
 ## 17. 已知限制
 
-- 第一阶段市值因子只定义接口，是否可用取决于后续是否接入 daily basic 或其他市值数据源。
+- 第一阶段市值因子在 `FactorRegistry` 中标记为 `unavailable`，接入 daily basic 或其他市值数据源后再开放。
 - `all_a` 第一阶段基于本地已有行情运行，不负责自动补齐全市场历史。
 - 因子计算不做缓存，股票池过大时会慢。
 - 窗口回退第一阶段可按自然日估算，后续再基于交易日历精确回退。

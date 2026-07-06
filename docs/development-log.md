@@ -1,5 +1,38 @@
 # 开发日志
 
+## 2026-07-06 电脑A开发汇总
+
+当前电脑：电脑A
+主机名：`LAPTOP-58T6KUHO`
+当前开发目录：
+
+```text
+D:\Desktop\quant-backtest-web
+```
+
+今日主线：
+- 根据《因子选股底座设计》的审查意见，补充实现前必须固定的契约级细节。
+- 明确基础行情字段、字段单位、窗口因子公式、`FactorRegistry`、`UniverseResult`、全 A 保护顺序、非交易日行为和错误分类。
+- 暂未进入代码实现，先确保后续因子选股重构不会在字段名、未来函数、全 A 性能边界和旧接口兼容上返工。
+
+今日新增或重点修改：
+- `docs/superpowers/specs/2026-07-03-factor-screener-design.md`：补充 `FactorDefinition` / `FactorRegistry`、`UniverseResult`、`local_data_only`、`alias` 多输出命名规则、字段单位约定、`return_pct` / `avg_amount` / `avg_volume` 精确口径、`trade_date` 严格交易日策略、`/factors/preview` 返回限制、screener 与 portfolio backtest 的错误分类，以及调整后的实施顺序。
+- `docs/development-log.md`：补充今天电脑A的设计修订记录。
+
+今日验证：
+
+```text
+git fetch
+git status --short --branch
+当前 main 与 origin/main 同步，修订前工作区干净。
+
+rg -n "^### 8\.|TBD|TODO|待定|placeholder|\?\?\?|FactorKind|unavailable|selection_date|returned_count|local_data_only" docs\superpowers\specs\2026-07-03-factor-screener-design.md
+确认 8.x 小节编号连续，新增契约关键词均已落入文档，无未完成占位。
+
+git diff --check
+仅提示 Windows CRLF 换行转换，无空白错误。
+```
+
 ## 2026-07-03 电脑A开发汇总
 
 当前电脑：电脑A
