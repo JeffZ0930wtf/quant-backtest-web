@@ -19,6 +19,7 @@ D:\Desktop\quant-backtest-web
 - 组合策略定义新增 `factor_requests` 快照；组合回测结果中的 `daily_selections` 开始区分 `selection_date` 和 `execution_date`。
 - 继续把条件选股前端接入因子底座：选股页改为因子模板请求，新增因子预览按钮，并把结果表改为动态字段列。
 - 补充下一阶段“A 股数据底座与市值因子接入”设计，明确 daily basic、全 A 覆盖率、显式全市场同步、市值因子和数据管理页的后续建设路径。
+- 根据数据底座设计审查意见，进一步收紧 daily basic 全市场同步、upsert 写入、单位归一化、覆盖率分层、Tushare 错误分类、Web 同步边界和因子读取服务拆分。
 
 今日新增或重点修改：
 - `docs/superpowers/specs/2026-07-03-factor-screener-design.md`：补充 `FactorDefinition` / `FactorRegistry`、`UniverseResult`、`local_data_only`、`alias` 多输出命名规则、字段单位约定、`return_pct` / `avg_amount` / `avg_volume` 精确口径、`trade_date` 严格交易日策略、`/factors/preview` 返回限制、screener 与 portfolio backtest 的错误分类，以及调整后的实施顺序。
@@ -32,7 +33,7 @@ D:\Desktop\quant-backtest-web
 - `app/web/static/index.html`：条件选股模板新增“近 2 日涨幅突破”，选股表单新增“预览因子”按钮。
 - `app/web/static/app.js`：条件选股请求改为发送 `factors`；新增 `/factors/preview` 调用；选股结果和因子预览共用动态字段表格渲染。
 - `app/web/static/styles.css`：新增按钮行和次级按钮样式。
-- `docs/superpowers/specs/2026-07-06-a-share-data-foundation-design.md`：新增 A 股数据底座与市值因子接入设计，覆盖 daily basic 存储、同步服务、覆盖率服务、全 A 显式同步、数据管理 API、FactorEngine 市值因子接入和测试策略。
+- `docs/superpowers/specs/2026-07-06-a-share-data-foundation-design.md`：新增并修订 A 股数据底座与市值因子接入设计，覆盖 daily basic 存储、按交易日全市场同步、upsert 批量写入、单位归一化、覆盖率服务、全 A 显式同步、数据管理 API、`DailyBasicService`、`DailyBasicFactorCalculator` 和测试策略。
 - `tests/test_factor_registry.py`、`tests/test_universe_service.py`、`tests/test_factor_engine.py`：新增因子注册表、股票池解析和因子计算测试。
 - `tests/test_screener_engine.py`、`tests/test_screener_api.py`、`tests/test_portfolio_backtest_engine.py`、`tests/test_portfolio_strategies.py`、`tests/test_portfolio_strategies_api.py`：更新旧接口兼容、新 factors 请求、preview 接口和组合策略快照测试。
 - `tests/test_static_frontend.py`：补充条件选股前端的因子预览、动态渲染和 factors 请求静态契约。
@@ -92,6 +93,12 @@ All checks passed!
 
 rg -n "TBD|TODO|待定|placeholder|\?\?\?|以后再说|暂定" docs\superpowers\specs\2026-07-06-a-share-data-foundation-design.md
 无匹配。
+
+rg -n "all_a_daily|按股票逐只同步|若 Tushare 返回万元，则写入或因子层|write_daily_basic\(self, data: pd.DataFrame, \*, code: str\)" docs\superpowers\specs\2026-07-06-a-share-data-foundation-design.md
+无旧契约残留。
+
+rg -n "^## |^### " docs\superpowers\specs\2026-07-06-a-share-data-foundation-design.md
+确认章节编号连续。
 ```
 
 ## 2026-07-03 电脑A开发汇总
