@@ -42,6 +42,7 @@ class PortfolioBacktestEngine:
                 ScreenerRequest(
                     trade_date=previous_date,
                     universe=request.universe,
+                    factors=request.factor_requests,
                     indicators=request.indicators,
                     filters=request.screening_rules,
                     sort=request.ranking_rules,
@@ -54,6 +55,8 @@ class PortfolioBacktestEngine:
             daily_selections.append(
                 DailySelection(
                     trade_date=execution_date,
+                    selection_date=previous_date,
+                    execution_date=execution_date,
                     candidates=[
                         {
                             "asset": item.asset.model_dump(mode="json"),

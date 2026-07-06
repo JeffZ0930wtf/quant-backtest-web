@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import pandas as pd
 
+from app.factors.models import FactorRequest
 from app.indicators.models import IndicatorRequest
 from app.screener.engine import ScreenerEngine
 from app.screener.models import ScreenerFilter, ScreenerRequest, ScreenerSort, ScreenerUniverse
@@ -14,7 +15,7 @@ def test_screener_engine_filters_with_indicator_field_ref() -> None:
         indicators=[IndicatorRequest(id="ma", params={"windows": [2, 3]})],
         filters=[
             ScreenerFilter(field="ma2", operator=">", field_ref="ma3"),
-            ScreenerFilter(field="amount", operator=">=", value=300.0),
+            ScreenerFilter(field="amount", operator=">=", value=300000.0),
         ],
         sort=[ScreenerSort(field="amount", direction="desc")],
         limit=10,
@@ -45,7 +46,24 @@ def test_screener_engine_applies_sort_and_limit() -> None:
 
     assert result.candidate_count == 1
     assert result.results[0].asset.code == "600000.SH"
-    assert result.results[0].fields["amount"] == 500.0
+    assert result.results[0].fields["amount"] == 500000.0
+
+
+def test_screener_engine_filters_with_factor_request() -> None:
+    request = ScreenerRequest(
+        trade_date="20260103",
+        universe=ScreenerUniverse(type="manual", codes=["000001", "600000"]),
+        factors=[FactorRequest(id="return_pct", kind="window", params={"window": 2}, alias="ret2")],
+        filters=[ScreenerFilter(field="ret2", operator=">", value=0.2)],
+        sort=[ScreenerSort(field="ret2", direction="desc")],
+        limit=10,
+    )
+
+    result = ScreenerEngine().run(request, _market_data())
+
+    assert result.candidate_count == 1
+    assert result.results[0].asset.code == "000001.SZ"
+    assert result.results[0].fields["ret2"] == 0.4
 
 
 def test_screener_engine_warns_and_skips_missing_market_data() -> None:

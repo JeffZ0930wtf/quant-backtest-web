@@ -4,6 +4,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, model_validator
 
+from app.factors.models import FactorRequest
 from app.indicators.models import IndicatorRequest
 from app.market.scope import AssetRef, DateText
 
@@ -50,6 +51,7 @@ class ScreenerSort(BaseModel):
 class ScreenerRequest(BaseModel):
     trade_date: DateText
     universe: ScreenerUniverse
+    factors: list[FactorRequest] = Field(default_factory=list)
     indicators: list[IndicatorRequest] = Field(default_factory=list)
     filters: list[ScreenerFilter] = Field(default_factory=list)
     sort: list[ScreenerSort] = Field(default_factory=list)
@@ -68,4 +70,3 @@ class ScreenerResponse(BaseModel):
     candidate_count: int
     results: list[ScreenerCandidate]
     warnings: list[str] = Field(default_factory=list)
-

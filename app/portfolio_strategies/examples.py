@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from app.factors.models import FactorRequest
 from app.indicators.models import IndicatorRequest
 from app.portfolio_backtest.models import PositionLimit
 from app.portfolio_strategies.base import PortfolioStrategy, PortfolioStrategyDefinition
@@ -22,6 +23,7 @@ class MaVolumeBreakoutStrategy(PortfolioStrategy):
             status=self.status,
             universe=ScreenerUniverse(type="manual", codes=["000001.SZ", "600000.SH", "601799.SH"]),
             indicators=[IndicatorRequest(id="ma", params={"windows": [2]})],
+            factor_requests=[FactorRequest(id="ma", kind="indicator", params={"windows": [2]})],
             screening_rules=[
                 ScreenerFilter(field="amount", operator=">", value=0),
                 ScreenerFilter(field="close", operator=">", field_ref="ma2"),
@@ -33,4 +35,3 @@ class MaVolumeBreakoutStrategy(PortfolioStrategy):
             cash_policy="fully_invest_available_cash",
             warmup_days=60,
         )
-

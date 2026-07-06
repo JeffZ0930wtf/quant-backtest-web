@@ -13,11 +13,23 @@ D:\Desktop\quant-backtest-web
 今日主线：
 - 根据《因子选股底座设计》的审查意见，补充实现前必须固定的契约级细节。
 - 明确基础行情字段、字段单位、窗口因子公式、`FactorRegistry`、`UniverseResult`、全 A 保护顺序、非交易日行为和错误分类。
-- 暂未进入代码实现，先确保后续因子选股重构不会在字段名、未来函数、全 A 性能边界和旧接口兼容上返工。
+- 按修订后的设计进入因子选股底座第一阶段实现，先完成后端基础抽象和 API 兼容，不做前端因子编辑器和市值数据源接入。
+- 新增 `FactorRegistry`、`UniverseService`、`FactorEngine`，并让 `ScreenerEngine` 改为消费因子结果。
+- 保持旧 `indicators` 请求兼容，同时新增 `factors` 请求和 `/factors/preview` 调试接口。
+- 组合策略定义新增 `factor_requests` 快照；组合回测结果中的 `daily_selections` 开始区分 `selection_date` 和 `execution_date`。
 
 今日新增或重点修改：
 - `docs/superpowers/specs/2026-07-03-factor-screener-design.md`：补充 `FactorDefinition` / `FactorRegistry`、`UniverseResult`、`local_data_only`、`alias` 多输出命名规则、字段单位约定、`return_pct` / `avg_amount` / `avg_volume` 精确口径、`trade_date` 严格交易日策略、`/factors/preview` 返回限制、screener 与 portfolio backtest 的错误分类，以及调整后的实施顺序。
-- `docs/development-log.md`：补充今天电脑A的设计修订记录。
+- `docs/superpowers/plans/2026-07-06-factor-screener-foundation.md`：新增因子选股底座第一阶段实施计划。
+- `app/factors/`：新增因子模型、注册表和计算引擎；支持基础行情字段默认输出、Tushare 单位归一化、窗口涨跌幅、平均成交额/成交量和指标库因子。
+- `app/universe/`：新增股票池模型与解析服务；支持 manual 股票池和 `all_a.local_data_only=true` 的本地数据过滤。
+- `app/screener/models.py`、`app/screener/engine.py`：`ScreenerRequest` 新增 `factors` 字段；引擎改为调用 `FactorEngine`，旧 `indicators` 自动转换并保持旧错误信息。
+- `app/api/routes/screener.py`、`app/main.py`：`/screener/run` 接入 `UniverseService`；新增 `/factors/preview`。
+- `app/portfolio_backtest/models.py`、`app/portfolio_backtest/engine.py`：组合回测请求新增 `factor_requests`；`DailySelection` 新增 `selection_date` 和 `execution_date`。
+- `app/portfolio_strategies/base.py`、`app/portfolio_strategies/examples.py`、`app/api/routes/portfolio_strategies.py`：组合策略定义和快照新增 `factor_requests`。
+- `tests/test_factor_registry.py`、`tests/test_universe_service.py`、`tests/test_factor_engine.py`：新增因子注册表、股票池解析和因子计算测试。
+- `tests/test_screener_engine.py`、`tests/test_screener_api.py`、`tests/test_portfolio_backtest_engine.py`、`tests/test_portfolio_strategies.py`、`tests/test_portfolio_strategies_api.py`：更新旧接口兼容、新 factors 请求、preview 接口和组合策略快照测试。
+- `docs/development-log.md`：补充今天电脑A的设计修订和实现记录。
 
 今日验证：
 
@@ -31,6 +43,30 @@ rg -n "^### 8\.|TBD|TODO|待定|placeholder|\?\?\?|FactorKind|unavailable|select
 
 git diff --check
 仅提示 Windows CRLF 换行转换，无空白错误。
+
+.\.venv\Scripts\python.exe -m pytest tests\test_factor_registry.py -p no:cacheprovider
+3 passed
+
+.\.venv\Scripts\python.exe -m pytest tests\test_universe_service.py -p no:cacheprovider
+3 passed
+
+.\.venv\Scripts\python.exe -m pytest tests\test_factor_engine.py -p no:cacheprovider
+3 passed
+
+.\.venv\Scripts\python.exe -m pytest tests\test_screener_engine.py -p no:cacheprovider
+4 passed
+
+.\.venv\Scripts\python.exe -m pytest tests\test_screener_api.py -p no:cacheprovider
+6 passed, 1 warning
+
+.\.venv\Scripts\python.exe -m pytest tests\test_portfolio_strategies.py tests\test_portfolio_backtest_engine.py tests\test_portfolio_strategies_api.py -p no:cacheprovider
+13 passed, 1 warning
+
+.\.venv\Scripts\python.exe -m pytest -p no:cacheprovider
+168 passed, 1 warning
+
+.\.venv\Scripts\python.exe -m ruff check --no-cache
+All checks passed!
 ```
 
 ## 2026-07-03 电脑A开发汇总

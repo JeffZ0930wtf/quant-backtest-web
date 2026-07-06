@@ -20,7 +20,7 @@ def test_screener_run_returns_ranked_candidates(tmp_path) -> None:
             "indicators": [{"id": "ma", "params": {"windows": [2, 3]}}],
             "filters": [
                 {"field": "ma2", "operator": ">", "field_ref": "ma3"},
-                {"field": "amount", "operator": ">=", "value": 300},
+                {"field": "amount", "operator": ">=", "value": 300000},
             ],
             "sort": [{"field": "amount", "direction": "desc"}],
             "limit": 10,
@@ -37,6 +37,29 @@ def test_screener_run_returns_ranked_candidates(tmp_path) -> None:
     assert payload["results"][0]["fields"]["ma2"] == 13.0
     assert payload["results"][0]["fields"]["ma3"] == 12.0
     assert payload["warnings"] == []
+
+
+def test_screener_run_accepts_factor_request(tmp_path) -> None:
+    _write_screener_bars(tmp_path / "data")
+    client = _client(tmp_path)
+
+    response = client.post(
+        "/screener/run",
+        json={
+            "trade_date": "20260103",
+            "universe": {"type": "manual", "codes": ["000001", "600000"]},
+            "factors": [{"id": "return_pct", "kind": "window", "params": {"window": 2}, "alias": "ret2"}],
+            "filters": [{"field": "ret2", "operator": ">", "value": 0.2}],
+            "sort": [{"field": "ret2", "direction": "desc"}],
+            "limit": 10,
+        },
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["candidate_count"] == 1
+    assert payload["results"][0]["asset"] == {"asset_type": "stock", "code": "000001.SZ"}
+    assert payload["results"][0]["fields"]["ret2"] == 0.4
 
 
 def test_screener_run_rejects_unknown_indicator_with_400(tmp_path) -> None:
@@ -73,7 +96,7 @@ def test_screener_run_rejects_missing_filter_field_with_400(tmp_path) -> None:
     assert response.json() == {"detail": "Screener field not found: ma5"}
 
 
-def test_screener_run_rejects_all_a_universe_with_400(tmp_path) -> None:
+def test_screener_run_rejects_all_a_without_stock_basic_with_400(tmp_path) -> None:
     client = _client(tmp_path)
 
     response = client.post(
@@ -86,7 +109,32 @@ def test_screener_run_rejects_all_a_universe_with_400(tmp_path) -> None:
     )
 
     assert response.status_code == 400
-    assert response.json() == {"detail": "Universe type all_a is not supported in phase B"}
+    assert response.json() == {"detail": "stock_basic is missing; sync stock basic first"}
+
+
+def test_factors_preview_returns_limited_rows(tmp_path) -> None:
+    _write_screener_bars(tmp_path / "data")
+    client = _client(tmp_path)
+
+    response = client.post(
+        "/factors/preview",
+        json={
+            "trade_date": "20260103",
+            "universe": {"type": "manual", "codes": ["000001", "600000"]},
+            "factors": [{"id": "return_pct", "kind": "window", "params": {"window": 2}, "alias": "ret2"}],
+            "limit": 1,
+        },
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["trade_date"] == "20260103"
+    assert payload["universe_count"] == 2
+    assert payload["row_count"] == 2
+    assert payload["returned_count"] == 1
+    assert payload["fields"] == ["amount", "close", "high", "low", "open", "ret2", "trade_date", "volume"]
+    assert payload["rows"][0]["asset"] == {"asset_type": "stock", "code": "000001.SZ"}
+    assert payload["warnings"] == []
 
 
 def _client(tmp_path) -> TestClient:

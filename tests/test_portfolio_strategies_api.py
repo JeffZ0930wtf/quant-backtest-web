@@ -39,6 +39,11 @@ def test_run_portfolio_strategy_persists_result_with_snapshot_and_contributions(
     assert payload["scope"]["start_date"] == "20260102"
     assert payload["payload"]["data_start_date"] == "20251103"
     assert payload["payload"]["strategy_definition"]["warmup_days"] == 60
+    assert payload["payload"]["strategy_definition"]["factor_requests"] == [
+        {"id": "ma", "kind": "indicator", "params": {"windows": [2]}, "alias": None}
+    ]
+    assert payload["daily_selections"][0]["selection_date"] == "20260101"
+    assert payload["daily_selections"][0]["execution_date"] == "20260102"
     assert payload["asset_contributions"]
     assert payload["best_asset"]["asset"]["code"]
     assert payload["worst_asset"]["asset"]["code"]

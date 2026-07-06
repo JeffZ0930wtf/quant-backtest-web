@@ -1,7 +1,8 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
+from app.factors.models import FactorRequest
 from app.indicators.models import IndicatorRequest
 from app.portfolio_backtest.models import PositionLimit
 from app.screener.models import ScreenerFilter, ScreenerSort, ScreenerUniverse
@@ -18,6 +19,7 @@ class PortfolioStrategyDefinition:
     screening_rules: list[ScreenerFilter]
     ranking_rules: list[ScreenerSort]
     position_limits: PositionLimit
+    factor_requests: list[FactorRequest] = field(default_factory=list)
     rebalance_frequency: str = "daily"
     sell_policy: str = "sell_if_not_selected"
     cash_policy: str = "fully_invest_available_cash"
@@ -33,6 +35,7 @@ class PortfolioStrategyDefinition:
             "status": self.status,
             "universe": self.universe.model_dump(mode="json"),
             "indicators": [item.model_dump(mode="json") for item in self.indicators],
+            "factor_requests": [item.model_dump(mode="json") for item in self.factor_requests],
             "screening_rules": [item.model_dump(mode="json") for item in self.screening_rules],
             "ranking_rules": [item.model_dump(mode="json") for item in self.ranking_rules],
             "position_limits": self.position_limits.model_dump(mode="json"),
@@ -65,4 +68,3 @@ class PortfolioStrategy:
             "adjust": self.adjust,
             "status": self.status,
         }
-

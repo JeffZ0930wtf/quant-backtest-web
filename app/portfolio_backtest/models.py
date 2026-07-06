@@ -5,6 +5,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field, model_validator
 
+from app.factors.models import FactorRequest
 from app.indicators.models import IndicatorRequest
 from app.market.scope import AssetRef, MarketScope
 from app.screener.models import ScreenerFilter, ScreenerSort, ScreenerUniverse
@@ -81,6 +82,7 @@ class PortfolioBacktestRequest(BaseModel):
     strategy_name: str = "portfolio-screener"
     scope: MarketScope
     universe: ScreenerUniverse
+    factor_requests: list[FactorRequest] = Field(default_factory=list)
     indicators: list[IndicatorRequest] = Field(default_factory=list)
     screening_rules: list[ScreenerFilter] = Field(default_factory=list)
     ranking_rules: list[ScreenerSort] = Field(default_factory=list)
@@ -97,11 +99,15 @@ class PortfolioBacktestRequest(BaseModel):
 @dataclass(frozen=True)
 class DailySelection:
     trade_date: str
+    selection_date: str
+    execution_date: str
     candidates: list[dict[str, Any]]
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "trade_date": self.trade_date,
+            "selection_date": self.selection_date,
+            "execution_date": self.execution_date,
             "candidates": self.candidates,
         }
 

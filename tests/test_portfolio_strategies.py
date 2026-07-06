@@ -27,6 +27,12 @@ def test_example_strategy_definition_contains_execution_policy() -> None:
     assert definition.sell_policy == "sell_if_not_selected"
     assert definition.cash_policy == "fully_invest_available_cash"
     assert definition.warmup_days == 60
+    assert [item.model_dump(mode="json") for item in definition.factor_requests] == [
+        {"id": "ma", "kind": "indicator", "params": {"windows": [2]}, "alias": None}
+    ]
+    assert definition.to_snapshot()["factor_requests"] == [
+        {"id": "ma", "kind": "indicator", "params": {"windows": [2]}, "alias": None}
+    ]
 
 
 def test_unknown_portfolio_strategy_has_clear_error() -> None:

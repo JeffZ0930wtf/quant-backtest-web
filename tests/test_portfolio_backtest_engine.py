@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import pandas as pd
 
+from app.factors.models import FactorRequest
 from app.market.scope import AssetRef, AssetType, MarketScope
 from app.portfolio_backtest.engine import PortfolioBacktestEngine
 from app.portfolio_backtest.models import PortfolioBacktestRequest, PositionLimit
@@ -16,6 +17,7 @@ def test_portfolio_backtest_engine_rebalances_ranked_candidates() -> None:
             end_date="20260103",
         ),
         universe=ScreenerUniverse(type="manual", codes=["000001", "600000"]),
+        factor_requests=[FactorRequest(id="return_pct", kind="window", params={"window": 1}, alias="ret1")],
         screening_rules=[ScreenerFilter(field="close", operator=">", value=0)],
         ranking_rules=[ScreenerSort(field="amount", direction="desc")],
         position_limits=PositionLimit(max_positions=1, max_weight_per_asset=0.5, cash_reserve=0.1),
@@ -31,7 +33,11 @@ def test_portfolio_backtest_engine_rebalances_ranked_candidates() -> None:
     assert result.positions[0].positions[0].weight == 0.5
     assert result.positions[1].positions[0].asset.code == "000001.SZ"
     assert result.positions[1].positions[0].weight == 0.5
+    assert result.daily_selections[0].selection_date == "20260101"
+    assert result.daily_selections[0].execution_date == "20260102"
     assert result.daily_selections[0].candidates[0]["asset"]["code"] == "600000.SH"
+    assert result.daily_selections[1].selection_date == "20260102"
+    assert result.daily_selections[1].execution_date == "20260103"
     assert result.daily_selections[1].candidates[0]["asset"]["code"] == "000001.SZ"
     assert result.metrics.start_value == 1.0
     assert result.metrics.end_value == 1.05

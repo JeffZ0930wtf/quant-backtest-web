@@ -9,7 +9,7 @@ from app.api.routes.chart import router as chart_router
 from app.api.routes.data import router as data_router
 from app.api.routes.portfolio_backtest import router as portfolio_backtest_router
 from app.api.routes.portfolio_strategies import router as portfolio_strategies_router
-from app.api.routes.screener import router as screener_router
+from app.api.routes.screener import factors_router, router as screener_router
 from app.api.routes.strategy import router as strategy_router
 from app.core.config import Settings, get_settings
 from app.core.logging import configure_logging
@@ -31,6 +31,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(data_router)
     app.include_router(portfolio_backtest_router)
     app.include_router(portfolio_strategies_router)
+    app.include_router(factors_router)
     app.include_router(screener_router)
     app.include_router(strategy_router)
 

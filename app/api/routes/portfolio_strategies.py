@@ -143,6 +143,7 @@ def _portfolio_request_from_definition(
         scope=scope,
         universe=definition.universe,
         indicators=definition.indicators,
+        factor_requests=definition.factor_requests,
         screening_rules=definition.screening_rules,
         ranking_rules=definition.ranking_rules,
         position_limits=definition.position_limits,
