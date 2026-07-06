@@ -280,6 +280,7 @@
                   <label>
                     条件模板
                     <select id="screener-template" name="screener-template">
+                      <option value="return-breakout">近 2 日涨幅突破</option>
                       <option value="ma2-gt-ma3">MA2 大于 MA3</option>
                     </select>
                   </label>
@@ -289,6 +290,7 @@
                       <select id="screener-sort-field" name="screener-sort-field">
                         <option value="amount">成交额</option>
                         <option value="close">收盘价</option>
+                        <option value="ret2">近 2 日涨幅</option>
                         <option value="ma2">MA2</option>
                       </select>
                     </label>
@@ -297,7 +299,10 @@
                       <input id="screener-limit" name="screener-limit" value="20" inputmode="numeric">
                     </label>
                   </div>
-                  <button id="screener-run-button" class="primary-button" type="submit">运行选股</button>
+                  <div class="button-row">
+                    <button id="screener-run-button" class="primary-button" type="submit">运行选股</button>
+                    <button id="screener-preview-button" class="secondary-button" type="button">预览因子</button>
+                  </div>
                 </form>
               </section>
 
@@ -313,10 +318,6 @@
                       <tr>
                         <th>排名</th>
                         <th>股票</th>
-                        <th>收盘价</th>
-                        <th>成交额</th>
-                        <th>MA2</th>
-                        <th>MA3</th>
                       </tr>
                     </thead>
                     <tbody></tbody>

@@ -32,6 +32,7 @@ const STATE = {
   routeWarning: null,
   running: false,
   screenerRunning: false,
+  screenerPreviewRunning: false,
   portfolioRunning: false,
   portfolioStrategies: [],
   chartLoading: false,
@@ -102,8 +103,10 @@ function bindDom() {
   dom.screenerSortField = document.getElementById("screener-sort-field");
   dom.screenerLimit = document.getElementById("screener-limit");
   dom.screenerRunButton = document.getElementById("screener-run-button");
+  dom.screenerPreviewButton = document.getElementById("screener-preview-button");
   dom.screenerSummary = document.getElementById("screener-summary");
   dom.screenerWarnings = document.getElementById("screener-warnings");
+  dom.screenerHead = document.querySelector("#screener-table thead");
   dom.screenerBody = document.querySelector("#screener-table tbody");
   dom.refreshHistory = document.getElementById("refresh-history");
   dom.toggleHistory = document.getElementById("toggle-history");
@@ -201,6 +204,8 @@ function bindEvents() {
     event.preventDefault();
     runScreener();
   });
+
+  dom.screenerPreviewButton.addEventListener("click", previewScreenerFactors);
 
   dom.refreshHistory.addEventListener("click", () => {
     STATE.selectedBacktestId = null;
@@ -407,6 +412,39 @@ async function runScreener() {
     renderError(error.message);
   } finally {
     STATE.screenerRunning = false;
+    renderScreenerRunningState();
+  }
+}
+
+async function previewScreenerFactors() {
+  if (STATE.screenerPreviewRunning) {
+    return;
+  }
+
+  let payload;
+  try {
+    payload = buildScreenerPreviewRequest();
+  } catch (error) {
+    renderError(error.message);
+    return;
+  }
+
+  STATE.screenerPreviewRunning = true;
+  renderScreenerRunningState();
+  clearMessage();
+
+  try {
+    const response = await requestJson("/factors/preview", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+      timeoutMs: STATE.requestTimeoutMs,
+    });
+    renderScreenerPreview(response);
+  } catch (error) {
+    renderError(error.message);
+  } finally {
+    STATE.screenerPreviewRunning = false;
     renderScreenerRunningState();
   }
 }
@@ -752,6 +790,26 @@ function buildStrategyRequest() {
 }
 
 function buildScreenerRequest() {
+  const base = buildScreenerBaseRequest();
+  const template = buildScreenerTemplate(dom.screenerTemplate.value);
+  return {
+    ...base,
+    factors: template.factors,
+    filters: template.filters,
+    sort: [{ field: dom.screenerSortField.value, direction: "desc" }],
+  };
+}
+
+function buildScreenerPreviewRequest() {
+  const base = buildScreenerBaseRequest();
+  const template = buildScreenerTemplate(dom.screenerTemplate.value);
+  return {
+    ...base,
+    factors: template.factors,
+  };
+}
+
+function buildScreenerBaseRequest() {
   const tradeDate = dom.screenerDate.value.trim();
   if (!DATE_PATTERN.test(tradeDate)) {
     throw new Error("选股日期格式应为 YYYYMMDD，例如 20260131");
@@ -768,13 +826,9 @@ function buildScreenerRequest() {
   if (!Number.isInteger(limit) || limit < 1 || limit > 500) {
     throw new Error("结果数量应为 1 到 500 的整数");
   }
-  const template = buildScreenerTemplate(dom.screenerTemplate.value);
   return {
     trade_date: tradeDate,
     universe: { type: "manual", codes },
-    indicators: template.indicators,
-    filters: template.filters,
-    sort: [{ field: dom.screenerSortField.value, direction: "desc" }],
     limit,
   };
 }
@@ -797,9 +851,18 @@ function buildPortfolioBacktestRequest() {
 }
 
 function buildScreenerTemplate(value) {
+  if (value === "return-breakout") {
+    return {
+      factors: [
+        { id: "return_pct", kind: "window", params: { window: 2 }, alias: "ret2" },
+        { id: "avg_amount", kind: "window", params: { window: 2 }, alias: "avg_amount2" },
+      ],
+      filters: [{ field: "ret2", operator: ">", value: 0.05 }],
+    };
+  }
   if (value === "ma2-gt-ma3") {
     return {
-      indicators: [{ id: "ma", params: { windows: [2, 3] } }],
+      factors: [{ id: "ma", kind: "indicator", params: { windows: [2, 3] } }],
       filters: [{ field: "ma2", operator: ">", field_ref: "ma3" }],
     };
   }
@@ -955,22 +1018,40 @@ function renderHistory() {
 function renderScreenerResult(result) {
   const rows = Array.isArray(result.results) ? result.results : [];
   dom.screenerSummary.textContent = `${result.trade_date || ""} 候选 ${result.candidate_count || 0} / 股票池 ${result.universe_count || 0}`;
+  renderScreenerRows(rows, { includeRank: true });
+  renderScreenerWarnings(result.warnings || []);
+}
+
+function renderScreenerPreview(result) {
+  const rows = Array.isArray(result.rows) ? result.rows : [];
+  dom.screenerSummary.textContent =
+    `${result.trade_date || ""} 因子预览 ${result.returned_count || 0} / 有效 ${result.row_count || 0} / 股票池 ${result.universe_count || 0}`;
+  renderScreenerRows(rows, { includeRank: false, fields: result.fields || [] });
+  renderScreenerWarnings(result.warnings || []);
+}
+
+function renderScreenerRows(rows, options = {}) {
+  const includeRank = options.includeRank !== false;
+  const fields = screenerDisplayFields(rows, options.fields || []);
+  dom.screenerHead.innerHTML = `
+    <tr>
+      ${includeRank ? "<th>排名</th>" : ""}
+      <th>股票</th>
+      ${fields.map((field) => `<th>${escapeHtml(screenerFieldLabel(field))}</th>`).join("")}
+    </tr>
+  `;
   if (!rows.length) {
     dom.screenerBody.innerHTML = "";
-    renderScreenerWarnings(result.warnings || []);
     return;
   }
-  dom.screenerBody.innerHTML = rows.map((item) => {
-    const fields = item.fields || {};
+  dom.screenerBody.innerHTML = rows.map((item, index) => {
+    const fieldsByName = item.fields || {};
     const code = item.asset && item.asset.code ? item.asset.code : "";
     return `
       <tr>
-        <td>${formatNumber(item.rank, 0)}</td>
+        ${includeRank ? `<td>${formatNumber(item.rank || index + 1, 0)}</td>` : ""}
         <td><button class="stock-link" type="button" data-screener-code="${escapeHtml(code)}">${escapeHtml(code)}</button></td>
-        <td>${formatNumber(fields.close)}</td>
-        <td>${formatNumber(fields.amount)}</td>
-        <td>${formatNumber(fields.ma2)}</td>
-        <td>${formatNumber(fields.ma3)}</td>
+        ${fields.map((field) => `<td>${formatScreenerValue(field, fieldsByName[field])}</td>`).join("")}
       </tr>
     `;
   }).join("");
@@ -979,7 +1060,46 @@ function renderScreenerResult(result) {
       window.location.hash = `#/chart?code=${encodeURIComponent(button.dataset.screenerCode || "")}`;
     });
   });
-  renderScreenerWarnings(result.warnings || []);
+}
+
+function screenerDisplayFields(rows, preferredFields) {
+  const fields = new Set((preferredFields || []).filter((field) => field !== "trade_date"));
+  rows.forEach((row) => {
+    Object.keys(row.fields || {}).forEach((field) => {
+      if (field !== "trade_date") {
+        fields.add(field);
+      }
+    });
+  });
+  const priority = ["close", "amount", "volume", "ret2", "avg_amount2", "ma2", "ma3"];
+  return [...fields].sort((left, right) => {
+    const leftIndex = priority.indexOf(left);
+    const rightIndex = priority.indexOf(right);
+    if (leftIndex !== -1 || rightIndex !== -1) {
+      return (leftIndex === -1 ? 999 : leftIndex) - (rightIndex === -1 ? 999 : rightIndex);
+    }
+    return left.localeCompare(right);
+  });
+}
+
+function screenerFieldLabel(field) {
+  const labels = {
+    close: "收盘价",
+    amount: "成交额",
+    volume: "成交量",
+    ret2: "近 2 日涨幅",
+    avg_amount2: "近 2 日均额",
+    ma2: "MA2",
+    ma3: "MA3",
+  };
+  return labels[field] || field;
+}
+
+function formatScreenerValue(field, value) {
+  if (field.startsWith("ret") || field === "pct_chg") {
+    return formatPercent(value);
+  }
+  return formatNumber(value);
 }
 
 function renderScreenerWarnings(warnings) {
@@ -1720,9 +1840,12 @@ function renderRunningState() {
 }
 
 function renderScreenerRunningState() {
-  dom.screenerRunButton.disabled = STATE.screenerRunning;
+  dom.screenerRunButton.disabled = STATE.screenerRunning || STATE.screenerPreviewRunning;
+  dom.screenerPreviewButton.disabled = STATE.screenerRunning || STATE.screenerPreviewRunning;
   dom.screenerRunButton.classList.toggle("is-running", STATE.screenerRunning);
+  dom.screenerPreviewButton.classList.toggle("is-running", STATE.screenerPreviewRunning);
   dom.screenerRunButton.textContent = STATE.screenerRunning ? "选股运行中..." : "运行选股";
+  dom.screenerPreviewButton.textContent = STATE.screenerPreviewRunning ? "预览中..." : "预览因子";
 }
 
 function renderPortfolioRunningState() {

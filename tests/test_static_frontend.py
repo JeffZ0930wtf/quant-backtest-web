@@ -81,6 +81,7 @@ def test_index_contains_screener_regions() -> None:
         'id="screener-sort-field"',
         'id="screener-limit"',
         'id="screener-run-button"',
+        'id="screener-preview-button"',
         'id="screener-table"',
         'id="screener-warnings"',
     ]:
@@ -227,15 +228,18 @@ def test_app_js_contains_screener_flow() -> None:
 
     for expected in [
         "/screener/run",
+        "/factors/preview",
         "function runScreener(",
+        "function previewScreenerFactors(",
         "function buildScreenerRequest(",
+        "function buildScreenerPreviewRequest(",
         "function renderScreenerResult(",
+        "function renderScreenerRows(",
         "function renderScreenerWarnings(",
         "screenerRunning",
-        "field_ref",
-        "ma2",
-        "ma3",
-        "ma2-gt-ma3",
+        "screenerPreviewRunning",
+        "factors: template.factors",
+        "return-breakout",
     ]:
         assert expected in js
 

@@ -245,7 +245,14 @@ button:focus {
   grid-template-columns: 1fr 1fr;
 }
 
+.button-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .primary-button,
+.secondary-button,
 .ghost-button,
 .text-button {
   border-radius: 6px;
@@ -259,7 +266,15 @@ button:focus {
   padding: 10px 12px;
 }
 
+.secondary-button {
+  background: #fbfcf7;
+  border: 1px solid var(--line);
+  color: var(--ink);
+  padding: 10px 12px;
+}
+
 .primary-button:disabled,
+.secondary-button:disabled,
 .is-running {
   cursor: wait;
   opacity: 0.65;

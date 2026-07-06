@@ -17,6 +17,7 @@ D:\Desktop\quant-backtest-web
 - 新增 `FactorRegistry`、`UniverseService`、`FactorEngine`，并让 `ScreenerEngine` 改为消费因子结果。
 - 保持旧 `indicators` 请求兼容，同时新增 `factors` 请求和 `/factors/preview` 调试接口。
 - 组合策略定义新增 `factor_requests` 快照；组合回测结果中的 `daily_selections` 开始区分 `selection_date` 和 `execution_date`。
+- 继续把条件选股前端接入因子底座：选股页改为因子模板请求，新增因子预览按钮，并把结果表改为动态字段列。
 
 今日新增或重点修改：
 - `docs/superpowers/specs/2026-07-03-factor-screener-design.md`：补充 `FactorDefinition` / `FactorRegistry`、`UniverseResult`、`local_data_only`、`alias` 多输出命名规则、字段单位约定、`return_pct` / `avg_amount` / `avg_volume` 精确口径、`trade_date` 严格交易日策略、`/factors/preview` 返回限制、screener 与 portfolio backtest 的错误分类，以及调整后的实施顺序。
@@ -27,8 +28,12 @@ D:\Desktop\quant-backtest-web
 - `app/api/routes/screener.py`、`app/main.py`：`/screener/run` 接入 `UniverseService`；新增 `/factors/preview`。
 - `app/portfolio_backtest/models.py`、`app/portfolio_backtest/engine.py`：组合回测请求新增 `factor_requests`；`DailySelection` 新增 `selection_date` 和 `execution_date`。
 - `app/portfolio_strategies/base.py`、`app/portfolio_strategies/examples.py`、`app/api/routes/portfolio_strategies.py`：组合策略定义和快照新增 `factor_requests`。
+- `app/web/static/index.html`：条件选股模板新增“近 2 日涨幅突破”，选股表单新增“预览因子”按钮。
+- `app/web/static/app.js`：条件选股请求改为发送 `factors`；新增 `/factors/preview` 调用；选股结果和因子预览共用动态字段表格渲染。
+- `app/web/static/styles.css`：新增按钮行和次级按钮样式。
 - `tests/test_factor_registry.py`、`tests/test_universe_service.py`、`tests/test_factor_engine.py`：新增因子注册表、股票池解析和因子计算测试。
 - `tests/test_screener_engine.py`、`tests/test_screener_api.py`、`tests/test_portfolio_backtest_engine.py`、`tests/test_portfolio_strategies.py`、`tests/test_portfolio_strategies_api.py`：更新旧接口兼容、新 factors 请求、preview 接口和组合策略快照测试。
+- `tests/test_static_frontend.py`：补充条件选股前端的因子预览、动态渲染和 factors 请求静态契约。
 - `docs/development-log.md`：补充今天电脑A的设计修订和实现记录。
 
 今日验证：
@@ -61,6 +66,21 @@ git diff --check
 
 .\.venv\Scripts\python.exe -m pytest tests\test_portfolio_strategies.py tests\test_portfolio_backtest_engine.py tests\test_portfolio_strategies_api.py -p no:cacheprovider
 13 passed, 1 warning
+
+.\.venv\Scripts\python.exe -m pytest -p no:cacheprovider
+168 passed, 1 warning
+
+.\.venv\Scripts\python.exe -m ruff check --no-cache
+All checks passed!
+
+.\.venv\Scripts\python.exe -m pytest tests\test_static_frontend.py::test_index_contains_screener_regions tests\test_static_frontend.py::test_app_js_contains_screener_flow -p no:cacheprovider
+2 passed, 1 warning
+
+C:\Users\赵一洲\.cache\codex-runtimes\codex-primary-runtime\dependencies\node\bin\node.exe --check app\web\static\app.js
+exit code 0
+
+.\.venv\Scripts\python.exe -m pytest tests\test_static_frontend.py tests\test_screener_api.py -p no:cacheprovider
+28 passed, 1 warning
 
 .\.venv\Scripts\python.exe -m pytest -p no:cacheprovider
 168 passed, 1 warning
