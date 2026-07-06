@@ -65,6 +65,27 @@ class DuckDBMarketData:
             order_by="trade_date",
         )
 
+    def daily_basic(
+        self,
+        *,
+        code: str,
+        start_date: str | None = None,
+        end_date: str | None = None,
+        fields: list[str] | None = None,
+    ) -> pd.DataFrame:
+        filters: list[tuple[str, str, str]] = []
+        if start_date:
+            filters.append(("trade_date", ">=", start_date))
+        if end_date:
+            filters.append(("trade_date", "<=", end_date))
+
+        return self._select_from_parquet(
+            self.store.daily_basic_path(code),
+            fields=fields,
+            filters=filters,
+            order_by="trade_date",
+        )
+
     def _select_from_parquet(
         self,
         path: Path,

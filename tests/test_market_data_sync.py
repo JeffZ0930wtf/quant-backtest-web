@@ -7,9 +7,12 @@ from app.data.providers.tushare_provider import TushareProvider
 from app.data.storage.duckdb_market_data import DuckDBMarketData
 from app.data.storage.parquet_store import MarketDataStore
 from app.data.sync.market_data import (
+    _normalize_daily_basic,
+    sync_daily_basic_by_trade_date,
     sync_index_daily,
     sync_sector_daily,
     sync_stock_basic,
+    sync_stock_daily_basic,
     sync_stock_daily,
     sync_trade_calendar,
 )
@@ -96,6 +99,61 @@ class FakeProvider:
         end_date: str | None = None,
     ) -> pd.DataFrame:
         return _daily_frame(sector_code)
+
+    def fetch_stock_daily_basic(
+        self,
+        *,
+        ts_code: str,
+        start_date: str | None = None,
+        end_date: str | None = None,
+    ) -> pd.DataFrame:
+        return pd.DataFrame(
+            [
+                {
+                    "ts_code": ts_code,
+                    "trade_date": "20260102",
+                    "total_mv": 1.5,
+                    "circ_mv": 1.0,
+                    "total_share": 2.0,
+                    "float_share": 1.2,
+                    "free_share": 1.0,
+                    "turnover_rate": 2.5,
+                }
+            ]
+        )
+
+    def fetch_daily_basic_by_trade_date(
+        self,
+        *,
+        trade_date: str,
+    ) -> pd.DataFrame:
+        return pd.DataFrame(
+            [
+                {
+                    "ts_code": "000001.SZ",
+                    "trade_date": trade_date,
+                    "total_mv": 1.5,
+                    "circ_mv": 1.0,
+                    "total_share": 2.0,
+                },
+                {
+                    "ts_code": "600000.SH",
+                    "trade_date": trade_date,
+                    "total_mv": 2.5,
+                    "circ_mv": 2.0,
+                    "total_share": 3.0,
+                },
+            ]
+        )
+
+
+class FakeTushareClient:
+    def __init__(self) -> None:
+        self.calls: list[dict[str, str | None]] = []
+
+    def daily_basic(self, **kwargs) -> pd.DataFrame:
+        self.calls.append(kwargs)
+        return pd.DataFrame([{"ts_code": kwargs.get("ts_code", "000001.SZ"), "trade_date": kwargs.get("trade_date", "20260102")}])
 
 
 def _daily_frame(code: str) -> pd.DataFrame:
@@ -227,3 +285,134 @@ def test_tushare_provider_requires_configured_token() -> None:
 
     with pytest.raises(ValueError, match="Tushare token is not configured"):
         provider.fetch_stock_basic()
+
+
+def test_tushare_provider_fetches_single_stock_daily_basic() -> None:
+    client = FakeTushareClient()
+    provider = TushareProvider(token="token", client=client)
+
+    data = provider.fetch_stock_daily_basic(
+        ts_code="000001.SZ",
+        start_date="20260101",
+        end_date="20260131",
+        fields="ts_code,trade_date,total_mv",
+    )
+
+    assert data.to_dict("records") == [{"ts_code": "000001.SZ", "trade_date": "20260102"}]
+    assert client.calls == [
+        {
+            "ts_code": "000001.SZ",
+            "start_date": "20260101",
+            "end_date": "20260131",
+            "fields": "ts_code,trade_date,total_mv",
+        }
+    ]
+
+
+def test_tushare_provider_fetches_daily_basic_by_trade_date() -> None:
+    client = FakeTushareClient()
+    provider = TushareProvider(token="token", client=client)
+
+    provider.fetch_daily_basic_by_trade_date(
+        trade_date="20260102",
+        fields="ts_code,trade_date,total_mv",
+    )
+
+    assert client.calls == [
+        {
+            "trade_date": "20260102",
+            "fields": "ts_code,trade_date,total_mv",
+        }
+    ]
+
+
+def test_normalize_daily_basic_converts_market_value_and_share_units() -> None:
+    data = _normalize_daily_basic(
+        pd.DataFrame(
+            [
+                {
+                    "ts_code": "000001.SZ",
+                    "trade_date": 20260102,
+                    "total_mv": 1.5,
+                    "circ_mv": 1.0,
+                    "total_share": 2.0,
+                    "float_share": 1.2,
+                    "free_share": 1.0,
+                    "turnover_rate": 2.5,
+                }
+            ]
+        )
+    )
+
+    assert data.to_dict("records") == [
+        {
+            "ts_code": "000001.SZ",
+            "trade_date": "20260102",
+            "total_mv": 15000.0,
+            "circ_mv": 10000.0,
+            "total_share": 20000.0,
+            "float_share": 12000.0,
+            "free_share": 10000.0,
+            "turnover_rate": 2.5,
+        }
+    ]
+
+
+def test_sync_stock_daily_basic_normalizes_and_writes_daily_basic(tmp_path) -> None:
+    store = MarketDataStore(tmp_path)
+
+    result = sync_stock_daily_basic(
+        FakeProvider(),
+        store,
+        ts_code="000001.SZ",
+        start_date="20260101",
+        end_date="20260131",
+    )
+
+    assert result.dataset == "stock.daily_basic.000001.SZ"
+    assert result.rows == 1
+    assert result.path == store.daily_basic_path("000001.SZ")
+    assert DuckDBMarketData(store).daily_basic(code="000001.SZ").to_dict("records") == [
+        {
+            "ts_code": "000001.SZ",
+            "trade_date": "20260102",
+            "total_mv": 15000.0,
+            "circ_mv": 10000.0,
+            "total_share": 20000.0,
+            "float_share": 12000.0,
+            "free_share": 10000.0,
+            "turnover_rate": 2.5,
+        }
+    ]
+
+
+def test_sync_daily_basic_by_trade_date_groups_and_writes_batch(tmp_path) -> None:
+    store = MarketDataStore(tmp_path)
+
+    result = sync_daily_basic_by_trade_date(
+        FakeProvider(),
+        store,
+        trade_date="20260102",
+    )
+
+    assert result.dataset == "stock.daily_basic.20260102"
+    assert result.rows == 2
+    assert result.path == tmp_path / "stock" / "daily_basic"
+    assert DuckDBMarketData(store).daily_basic(code="000001.SZ").to_dict("records") == [
+        {
+            "ts_code": "000001.SZ",
+            "trade_date": "20260102",
+            "total_mv": 15000.0,
+            "circ_mv": 10000.0,
+            "total_share": 20000.0,
+        }
+    ]
+    assert DuckDBMarketData(store).daily_basic(code="600000.SH").to_dict("records") == [
+        {
+            "ts_code": "600000.SH",
+            "trade_date": "20260102",
+            "total_mv": 25000.0,
+            "circ_mv": 20000.0,
+            "total_share": 30000.0,
+        }
+    ]

@@ -9,6 +9,13 @@ from app.market.scope import AssetType
 
 
 @dataclass(frozen=True)
+class BatchWriteResult:
+    rows: int
+    files: int
+    paths: list[Path]
+
+
+@dataclass(frozen=True)
 class MarketDataStore:
     base_dir: Path
 
@@ -26,6 +33,9 @@ class MarketDataStore:
         asset_type_value = asset_type.value if isinstance(asset_type, AssetType) else asset_type
         return self.base_dir / asset_type_value / "daily" / f"code={code}" / "data.parquet"
 
+    def daily_basic_path(self, code: str) -> Path:
+        return self.base_dir / "stock" / "daily_basic" / f"code={code}" / "data.parquet"
+
     def write_stock_basic(self, data: pd.DataFrame) -> Path:
         return self._write(data, self.stock_basic_path)
 
@@ -41,6 +51,38 @@ class MarketDataStore:
     ) -> Path:
         return self._write(data, self.daily_bars_path(asset_type, code))
 
+    def write_daily_basic(
+        self,
+        data: pd.DataFrame,
+        *,
+        code: str,
+        overwrite: bool = False,
+    ) -> Path:
+        path = self.daily_basic_path(code)
+        if overwrite or not path.exists():
+            return self._write(_sort_daily_basic(data), path)
+
+        existing = pd.read_parquet(path)
+        merged = pd.concat([existing, data], ignore_index=True)
+        return self._write(_sort_daily_basic(merged), path)
+
+    def upsert_daily_basic_batch(
+        self,
+        data: pd.DataFrame,
+        *,
+        overwrite: bool = False,
+    ) -> BatchWriteResult:
+        if "ts_code" not in data.columns:
+            msg = "daily basic batch data must include ts_code"
+            raise ValueError(msg)
+
+        paths: list[Path] = []
+        for code, group in data.groupby("ts_code", sort=True):
+            path = self.write_daily_basic(group.reset_index(drop=True), code=str(code), overwrite=overwrite)
+            paths.append(path)
+
+        return BatchWriteResult(rows=len(data), files=len(paths), paths=paths)
+
     def has_stock_basic(self) -> bool:
         return self.stock_basic_path.exists()
 
@@ -50,7 +92,21 @@ class MarketDataStore:
     def has_daily_bars(self, asset_type: AssetType | str, code: str) -> bool:
         return self.daily_bars_path(asset_type, code).exists()
 
+    def has_daily_basic(self, code: str) -> bool:
+        return self.daily_basic_path(code).exists()
+
     def _write(self, data: pd.DataFrame, path: Path) -> Path:
         path.parent.mkdir(parents=True, exist_ok=True)
         data.to_parquet(path, index=False)
         return path
+
+
+def _sort_daily_basic(data: pd.DataFrame) -> pd.DataFrame:
+    if "trade_date" not in data.columns:
+        msg = "daily basic data must include trade_date"
+        raise ValueError(msg)
+    return (
+        data.drop_duplicates(subset=["trade_date"], keep="last")
+        .sort_values("trade_date")
+        .reset_index(drop=True)
+    )

@@ -49,6 +49,28 @@ DEFAULT_SECTOR_DAILY_FIELDS = ",".join(
     ]
 )
 
+DEFAULT_DAILY_BASIC_FIELDS = ",".join(
+    [
+        "ts_code",
+        "trade_date",
+        "turnover_rate",
+        "turnover_rate_f",
+        "volume_ratio",
+        "pe",
+        "pe_ttm",
+        "pb",
+        "ps",
+        "ps_ttm",
+        "dv_ratio",
+        "dv_ttm",
+        "total_share",
+        "float_share",
+        "free_share",
+        "total_mv",
+        "circ_mv",
+    ]
+)
+
 
 @dataclass
 class TushareProvider:
@@ -111,6 +133,32 @@ class TushareProvider:
             ts_code=ts_code,
             start_date=start_date,
             end_date=end_date,
+            fields=fields,
+        )
+
+    def fetch_stock_daily_basic(
+        self,
+        *,
+        ts_code: str,
+        start_date: str | None = None,
+        end_date: str | None = None,
+        fields: str = DEFAULT_DAILY_BASIC_FIELDS,
+    ) -> pd.DataFrame:
+        return self._client().daily_basic(
+            ts_code=ts_code,
+            start_date=start_date,
+            end_date=end_date,
+            fields=fields,
+        )
+
+    def fetch_daily_basic_by_trade_date(
+        self,
+        *,
+        trade_date: str,
+        fields: str = DEFAULT_DAILY_BASIC_FIELDS,
+    ) -> pd.DataFrame:
+        return self._client().daily_basic(
+            trade_date=trade_date,
             fields=fields,
         )
 

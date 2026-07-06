@@ -20,6 +20,7 @@ D:\Desktop\quant-backtest-web
 - 继续把条件选股前端接入因子底座：选股页改为因子模板请求，新增因子预览按钮，并把结果表改为动态字段列。
 - 补充下一阶段“A 股数据底座与市值因子接入”设计，明确 daily basic、全 A 覆盖率、显式全市场同步、市值因子和数据管理页的后续建设路径。
 - 根据数据底座设计审查意见，进一步收紧 daily basic 全市场同步、upsert 写入、单位归一化、覆盖率分层、Tushare 错误分类、Web 同步边界和因子读取服务拆分。
+- 按修订后的 A 股数据底座设计进入第一批实现：完成 daily basic 本地存储、upsert 写入、DuckDB 查询、Tushare provider 方法、单位归一化、单票同步和按交易日批量同步。
 
 今日新增或重点修改：
 - `docs/superpowers/specs/2026-07-03-factor-screener-design.md`：补充 `FactorDefinition` / `FactorRegistry`、`UniverseResult`、`local_data_only`、`alias` 多输出命名规则、字段单位约定、`return_pct` / `avg_amount` / `avg_volume` 精确口径、`trade_date` 严格交易日策略、`/factors/preview` 返回限制、screener 与 portfolio backtest 的错误分类，以及调整后的实施顺序。
@@ -34,8 +35,14 @@ D:\Desktop\quant-backtest-web
 - `app/web/static/app.js`：条件选股请求改为发送 `factors`；新增 `/factors/preview` 调用；选股结果和因子预览共用动态字段表格渲染。
 - `app/web/static/styles.css`：新增按钮行和次级按钮样式。
 - `docs/superpowers/specs/2026-07-06-a-share-data-foundation-design.md`：新增并修订 A 股数据底座与市值因子接入设计，覆盖 daily basic 存储、按交易日全市场同步、upsert 批量写入、单位归一化、覆盖率服务、全 A 显式同步、数据管理 API、`DailyBasicService`、`DailyBasicFactorCalculator` 和测试策略。
+- `docs/superpowers/plans/2026-07-06-a-share-data-foundation.md`：新增 A 股数据底座第一批实施计划，先聚焦后端 daily basic 存储、查询、provider 和同步助手。
+- `app/data/storage/parquet_store.py`：新增 `BatchWriteResult`、`daily_basic_path()`、`write_daily_basic()`、`upsert_daily_basic_batch()` 和 `has_daily_basic()`；默认按 `trade_date` upsert，`overwrite=True` 时整文件替换。
+- `app/data/storage/duckdb_market_data.py`：新增 `daily_basic()` 查询，支持字段选择、日期过滤和按 `trade_date` 排序。
+- `app/data/providers/tushare_provider.py`：新增 `DEFAULT_DAILY_BASIC_FIELDS`、`fetch_stock_daily_basic()` 和 `fetch_daily_basic_by_trade_date()`。
+- `app/data/sync/market_data.py`：新增 `sync_stock_daily_basic()`、`sync_daily_basic_by_trade_date()` 和 `_normalize_daily_basic()`；市值字段从万元转元，股本字段从万股转股。
+- `tests/test_market_data_store_daily_basic.py`：新增 daily basic 存储、upsert、batch 写入和 DuckDB 查询测试。
 - `tests/test_factor_registry.py`、`tests/test_universe_service.py`、`tests/test_factor_engine.py`：新增因子注册表、股票池解析和因子计算测试。
-- `tests/test_screener_engine.py`、`tests/test_screener_api.py`、`tests/test_portfolio_backtest_engine.py`、`tests/test_portfolio_strategies.py`、`tests/test_portfolio_strategies_api.py`：更新旧接口兼容、新 factors 请求、preview 接口和组合策略快照测试。
+- `tests/test_market_data_sync.py`、`tests/test_screener_engine.py`、`tests/test_screener_api.py`、`tests/test_portfolio_backtest_engine.py`、`tests/test_portfolio_strategies.py`、`tests/test_portfolio_strategies_api.py`：更新 daily basic 同步、旧接口兼容、新 factors 请求、preview 接口和组合策略快照测试。
 - `tests/test_static_frontend.py`：补充条件选股前端的因子预览、动态渲染和 factors 请求静态契约。
 - `docs/development-log.md`：补充今天电脑A的设计修订和实现记录。
 
@@ -99,6 +106,21 @@ rg -n "all_a_daily|按股票逐只同步|若 Tushare 返回万元，则写入或
 
 rg -n "^## |^### " docs\superpowers\specs\2026-07-06-a-share-data-foundation-design.md
 确认章节编号连续。
+
+.\.venv\Scripts\python.exe -m pytest tests\test_market_data_store_daily_basic.py -p no:cacheprovider
+先失败：7 failed，原因是 `MarketDataStore` / `DuckDBMarketData` 缺少 daily basic 方法；实现后 7 passed。
+
+.\.venv\Scripts\python.exe -m pytest tests\test_market_data_sync.py -p no:cacheprovider
+先失败：ImportError，原因是 `_normalize_daily_basic` 尚未实现；实现后 12 passed。
+
+.\.venv\Scripts\python.exe -m pytest tests\test_market_data_store_daily_basic.py tests\test_market_data_sync.py -p no:cacheprovider
+19 passed
+
+.\.venv\Scripts\python.exe -m pytest -p no:cacheprovider
+180 passed, 1 warning
+
+.\.venv\Scripts\python.exe -m ruff check --no-cache
+All checks passed!
 ```
 
 ## 2026-07-03 电脑A开发汇总
