@@ -21,6 +21,7 @@ D:\Desktop\quant-backtest-web
 - 补充下一阶段“A 股数据底座与市值因子接入”设计，明确 daily basic、全 A 覆盖率、显式全市场同步、市值因子和数据管理页的后续建设路径。
 - 根据数据底座设计审查意见，进一步收紧 daily basic 全市场同步、upsert 写入、单位归一化、覆盖率分层、Tushare 错误分类、Web 同步边界和因子读取服务拆分。
 - 按修订后的 A 股数据底座设计进入第一批实现：完成 daily basic 本地存储、upsert 写入、DuckDB 查询、Tushare provider 方法、单位归一化、单票同步和按交易日批量同步。
+- 继续补齐数据底座第二批能力：新增 daily basic CLI 同步入口、轻量覆盖率服务，并扩展 CLI/API 的 `/data/status` 输出。
 
 今日新增或重点修改：
 - `docs/superpowers/specs/2026-07-03-factor-screener-design.md`：补充 `FactorDefinition` / `FactorRegistry`、`UniverseResult`、`local_data_only`、`alias` 多输出命名规则、字段单位约定、`return_pct` / `avg_amount` / `avg_volume` 精确口径、`trade_date` 严格交易日策略、`/factors/preview` 返回限制、screener 与 portfolio backtest 的错误分类，以及调整后的实施顺序。
@@ -40,7 +41,13 @@ D:\Desktop\quant-backtest-web
 - `app/data/storage/duckdb_market_data.py`：新增 `daily_basic()` 查询，支持字段选择、日期过滤和按 `trade_date` 排序。
 - `app/data/providers/tushare_provider.py`：新增 `DEFAULT_DAILY_BASIC_FIELDS`、`fetch_stock_daily_basic()` 和 `fetch_daily_basic_by_trade_date()`。
 - `app/data/sync/market_data.py`：新增 `sync_stock_daily_basic()`、`sync_daily_basic_by_trade_date()` 和 `_normalize_daily_basic()`；市值字段从万元转元，股本字段从万股转股。
+- `app/cli.py`：新增 `data sync-stock-daily-basic`、`data sync-daily-basic-date`，并让 `data status` 输出 daily/daily_basic 文件数与覆盖率字段。
+- `app/data/coverage.py`：新增 `DataCoverageService` 和 `StockCoverage`，默认轻量统计文件数量，传入日期参数时才检查范围或精确交易日覆盖。
+- `app/api/routes/data.py`：扩展 `GET /data/status`，支持 `start_date/end_date/trade_date` 查询参数，返回 daily/daily_basic 覆盖率字段。
 - `tests/test_market_data_store_daily_basic.py`：新增 daily basic 存储、upsert、batch 写入和 DuckDB 查询测试。
+- `tests/test_data_cli.py`：新增 daily basic CLI 同步和 data status 覆盖率输出测试。
+- `tests/test_data_coverage.py`：新增覆盖率服务测试，覆盖轻量文件计数、区间覆盖和精确交易日覆盖。
+- `tests/test_health.py`：更新 `/data/status` API 契约，加入 daily/daily_basic 覆盖率字段。
 - `tests/test_factor_registry.py`、`tests/test_universe_service.py`、`tests/test_factor_engine.py`：新增因子注册表、股票池解析和因子计算测试。
 - `tests/test_market_data_sync.py`、`tests/test_screener_engine.py`、`tests/test_screener_api.py`、`tests/test_portfolio_backtest_engine.py`、`tests/test_portfolio_strategies.py`、`tests/test_portfolio_strategies_api.py`：更新 daily basic 同步、旧接口兼容、新 factors 请求、preview 接口和组合策略快照测试。
 - `tests/test_static_frontend.py`：补充条件选股前端的因子预览、动态渲染和 factors 请求静态契约。
@@ -118,6 +125,21 @@ rg -n "^## |^### " docs\superpowers\specs\2026-07-06-a-share-data-foundation-des
 
 .\.venv\Scripts\python.exe -m pytest -p no:cacheprovider
 180 passed, 1 warning
+
+.\.venv\Scripts\python.exe -m ruff check --no-cache
+All checks passed!
+
+.\.venv\Scripts\python.exe -m pytest tests\test_data_cli.py -p no:cacheprovider
+先失败：两个新增 CLI 命令返回 exit code 2；实现后 3 passed。
+
+.\.venv\Scripts\python.exe -m pytest tests\test_data_coverage.py tests\test_health.py::test_data_status_reports_local_dataset_presence -p no:cacheprovider
+先失败：`app.data.coverage` 模块缺失；实现后 4 passed, 1 warning。
+
+.\.venv\Scripts\python.exe -m pytest tests\test_data_cli.py tests\test_data_coverage.py tests\test_health.py::test_data_status_reports_local_dataset_presence -p no:cacheprovider
+7 passed, 1 warning
+
+.\.venv\Scripts\python.exe -m pytest -p no:cacheprovider
+186 passed, 1 warning
 
 .\.venv\Scripts\python.exe -m ruff check --no-cache
 All checks passed!

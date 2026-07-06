@@ -8,14 +8,17 @@ import click
 from app.backtest.runs import BacktestRunStatus, BacktestRunStore
 from app.core.config import get_settings
 from app.data.availability import DataAvailabilityService
+from app.data.coverage import DataCoverageService
 from app.data.providers.tushare_provider import TushareProvider
 from app.data.storage.duckdb_market_data import DuckDBMarketData
 from app.data.storage.parquet_store import MarketDataStore
 from app.data.sync.market_data import (
     SyncResult,
+    sync_daily_basic_by_trade_date,
     sync_index_daily,
     sync_sector_daily,
     sync_stock_basic,
+    sync_stock_daily_basic,
     sync_stock_daily,
     sync_trade_calendar,
 )
@@ -69,11 +72,23 @@ def backtest_show_command(backtest_id: str) -> None:
 def data_status() -> None:
     settings = get_settings()
     store = MarketDataStore(settings.paths.data_dir)
+    coverage = DataCoverageService(store).stock_coverage()
     _echo_records(
         {
             "data_dir": settings.paths.data_dir.as_posix(),
-            "stock_basic": store.has_stock_basic(),
-            "trade_calendar_sse": store.has_trade_calendar("SSE"),
+            "stock_basic": coverage.stock_basic_exists,
+            "trade_calendar_sse": coverage.trade_calendar_exists,
+            "stock_basic_count": coverage.stock_basic_count,
+            "daily_file_count": coverage.daily_file_count,
+            "daily_basic_file_count": coverage.daily_basic_file_count,
+            "daily_range_ready_count": coverage.daily_range_ready_count,
+            "daily_basic_range_ready_count": coverage.daily_basic_range_ready_count,
+            "daily_exact_date_ready_count": coverage.daily_exact_date_ready_count,
+            "daily_basic_exact_date_ready_count": coverage.daily_basic_exact_date_ready_count,
+            "start_date": coverage.start_date,
+            "end_date": coverage.end_date,
+            "trade_date": coverage.trade_date,
+            "warnings": coverage.warnings,
         }
     )
 
@@ -124,6 +139,34 @@ def sync_stock_daily_command(
             end_date=end_date,
         )
     )
+
+
+@data.command("sync-stock-daily-basic")
+@click.argument("ts_code")
+@click.option("--start-date", default=None, help="Start date in YYYYMMDD format.")
+@click.option("--end-date", default=None, help="End date in YYYYMMDD format.")
+def sync_stock_daily_basic_command(
+    ts_code: str,
+    start_date: str | None,
+    end_date: str | None,
+) -> None:
+    provider, store = _provider_and_store()
+    _run_sync(
+        lambda: sync_stock_daily_basic(
+            provider,
+            store,
+            ts_code=ts_code,
+            start_date=start_date,
+            end_date=end_date,
+        )
+    )
+
+
+@data.command("sync-daily-basic-date")
+@click.argument("trade_date")
+def sync_daily_basic_by_trade_date_command(trade_date: str) -> None:
+    provider, store = _provider_and_store()
+    _run_sync(lambda: sync_daily_basic_by_trade_date(provider, store, trade_date=trade_date))
 
 
 @data.command("sync-index-daily")

@@ -4,6 +4,7 @@ from fastapi import APIRouter, Request
 
 from app.core.config import Settings
 from app.data.availability import DataAvailabilityService
+from app.data.coverage import DataCoverageService
 from app.data.providers.tushare_provider import TushareProvider
 from app.data.storage.duckdb_market_data import DuckDBMarketData
 from app.data.storage.parquet_store import MarketDataStore
@@ -16,14 +17,35 @@ router = APIRouter(prefix="/data", tags=["data"])
 
 
 @router.get("/status")
-def data_status(request: Request) -> dict[str, bool | str]:
+def data_status(
+    request: Request,
+    start_date: str | None = None,
+    end_date: str | None = None,
+    trade_date: str | None = None,
+) -> dict[str, bool | int | str | list[str] | None]:
     settings: Settings = request.app.state.settings
     store = MarketDataStore(settings.paths.data_dir)
+    coverage = DataCoverageService(store).stock_coverage(
+        start_date=start_date,
+        end_date=end_date,
+        trade_date=trade_date,
+    )
 
     return {
         "data_dir": settings.paths.data_dir.as_posix(),
-        "stock_basic": store.has_stock_basic(),
-        "trade_calendar_sse": store.has_trade_calendar("SSE"),
+        "stock_basic": coverage.stock_basic_exists,
+        "trade_calendar_sse": coverage.trade_calendar_exists,
+        "stock_basic_count": coverage.stock_basic_count,
+        "daily_file_count": coverage.daily_file_count,
+        "daily_basic_file_count": coverage.daily_basic_file_count,
+        "daily_range_ready_count": coverage.daily_range_ready_count,
+        "daily_basic_range_ready_count": coverage.daily_basic_range_ready_count,
+        "daily_exact_date_ready_count": coverage.daily_exact_date_ready_count,
+        "daily_basic_exact_date_ready_count": coverage.daily_basic_exact_date_ready_count,
+        "start_date": coverage.start_date,
+        "end_date": coverage.end_date,
+        "trade_date": coverage.trade_date,
+        "warnings": coverage.warnings,
     }
 
 

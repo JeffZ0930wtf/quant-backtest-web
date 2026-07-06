@@ -20,15 +20,31 @@ def test_health_check() -> None:
 def test_data_status_reports_local_dataset_presence(tmp_path) -> None:
     store = MarketDataStore(tmp_path)
     store.write_stock_basic(data=pd.DataFrame([{"ts_code": "000001.SZ"}]))
+    store.write_daily_bars(_bars("000001.SZ"), asset_type="stock", code="000001.SZ")
+    store.write_daily_basic(
+        pd.DataFrame([{"ts_code": "000001.SZ", "trade_date": "20260102", "total_mv": 100.0}]),
+        code="000001.SZ",
+    )
 
     test_app = create_app(Settings(paths=PathSettings(data_dir=tmp_path)))
-    response = TestClient(test_app).get("/data/status")
+    response = TestClient(test_app).get("/data/status", params={"trade_date": "20260102"})
 
     assert response.status_code == 200
     assert response.json() == {
         "data_dir": tmp_path.as_posix(),
         "stock_basic": True,
         "trade_calendar_sse": False,
+        "stock_basic_count": 1,
+        "daily_file_count": 1,
+        "daily_basic_file_count": 1,
+        "daily_range_ready_count": None,
+        "daily_basic_range_ready_count": None,
+        "daily_exact_date_ready_count": 1,
+        "daily_basic_exact_date_ready_count": 1,
+        "start_date": None,
+        "end_date": None,
+        "trade_date": "20260102",
+        "warnings": [],
     }
 
 
