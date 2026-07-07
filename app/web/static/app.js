@@ -964,6 +964,20 @@ function buildScreenerTemplate(value) {
       filters: [{ field: "ret2", operator: ">", value: 0.05 }],
     };
   }
+  if (value === "mv-return-amount") {
+    return {
+      factors: [
+        { id: "total_mv", kind: "static" },
+        { id: "return_pct", kind: "window", params: { window: 2 }, alias: "ret2" },
+        { id: "avg_amount", kind: "window", params: { window: 5 }, alias: "avg_amount5" },
+      ],
+      filters: [
+        { field: "total_mv", operator: ">", value: 0 },
+        { field: "ret2", operator: ">", value: 0 },
+        { field: "avg_amount5", operator: ">", value: 0 },
+      ],
+    };
+  }
   if (value === "ma2-gt-ma3") {
     return {
       factors: [{ id: "ma", kind: "indicator", params: { windows: [2, 3] } }],
@@ -1175,7 +1189,7 @@ function screenerDisplayFields(rows, preferredFields) {
       }
     });
   });
-  const priority = ["close", "amount", "volume", "ret2", "avg_amount2", "ma2", "ma3"];
+  const priority = ["close", "amount", "volume", "total_mv", "ret2", "avg_amount2", "avg_amount5", "ma2", "ma3"];
   return [...fields].sort((left, right) => {
     const leftIndex = priority.indexOf(left);
     const rightIndex = priority.indexOf(right);
@@ -1191,8 +1205,10 @@ function screenerFieldLabel(field) {
     close: "收盘价",
     amount: "成交额",
     volume: "成交量",
+    total_mv: "总市值",
     ret2: "近 2 日涨幅",
     avg_amount2: "近 2 日均额",
+    avg_amount5: "近 5 日均额",
     ma2: "MA2",
     ma3: "MA3",
   };

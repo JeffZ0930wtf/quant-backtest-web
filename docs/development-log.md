@@ -14,6 +14,7 @@ D:\Desktop\quant-backtest-web
 - 继续按照数据底座开发计划推进前端数据管理页。
 - 在已有 daily basic 存储、同步和覆盖率能力基础上，给网站增加可操作的数据状态查看与单日全 A daily basic 同步入口。
 - 保持回测、选股和 K 线工作区不变，本次只补齐数据管理工作区的最小闭环。
+- 继续完成 A 股数据底座实施顺序第 13-15 步：条件选股页新增“市值 + 涨幅 + 成交额”模板，评估 `/data/sync/full-market` Web API 小范围开放边界，并完成日志、测试、提交。
 
 今日新增或重点修改：
 - `app/api/routes/data.py`：新增 `POST /data/sync/daily-basic-date`，接收 `trade_date`，调用 Tushare provider 和本地 `MarketDataStore` 执行按交易日全市场 daily basic 同步，并返回同步数据集、写入行数和存储路径。
@@ -22,6 +23,10 @@ D:\Desktop\quant-backtest-web
 - `app/web/static/styles.css`：新增数据管理页工具栏布局。
 - `tests/test_data_api.py`：新增数据同步 API 测试，验证 `POST /data/sync/daily-basic-date` 会写入本地 daily basic 截面数据。
 - `tests/test_static_frontend.py`：新增数据管理页 HTML 控件和 JS 流程的静态契约测试。
+- `app/web/static/index.html`：条件选股页新增“市值 + 涨幅 + 成交额”模板，并补充 `total_mv`、`avg_amount5` 排序字段选项。
+- `app/web/static/app.js`：新增 `mv-return-amount` 条件选股模板，组合使用 `total_mv`、近 2 日涨幅 `ret2` 和近 5 日均额 `avg_amount5`；补充结果列优先级和中文字段名。
+- `docs/superpowers/specs/2026-07-06-a-share-data-foundation-design.md`：补充 2026-07-07 对 `/data/sync/full-market` 的阶段评估结论：当前暂不开放长区间全市场 Web 同步，继续保留 CLI 长任务和网页单日 daily basic 同步边界。
+- `tests/test_static_frontend.py`：扩展条件选股静态契约测试，覆盖“市值 + 涨幅 + 成交额”模板、因子请求、过滤规则和字段标签。
 
 今日验证：
 ```text
@@ -42,6 +47,9 @@ All checks passed!
 
 .\.venv\Scripts\python.exe -m pytest -p no:cacheprovider
 197 passed, 1 warning
+
+.\.venv\Scripts\python.exe -m pytest tests\test_static_frontend.py::test_index_contains_screener_regions tests\test_static_frontend.py::test_app_js_contains_screener_flow -p no:cacheprovider
+先失败：前端尚未包含 `mv-return-amount` 模板；实现后 2 passed, 1 warning。
 ```
 
 ## 2026-07-06 电脑A开发汇总

@@ -84,6 +84,10 @@ def test_index_contains_screener_regions() -> None:
         'id="screener-preview-button"',
         'id="screener-table"',
         'id="screener-warnings"',
+        'value="mv-return-amount"',
+        "市值 + 涨幅 + 成交额",
+        'value="total_mv"',
+        'value="avg_amount5"',
     ]:
         assert expected in html
 
@@ -255,6 +259,15 @@ def test_app_js_contains_screener_flow() -> None:
         "screenerPreviewRunning",
         "factors: template.factors",
         "return-breakout",
+        "mv-return-amount",
+        '{ id: "total_mv", kind: "static" }',
+        '{ id: "return_pct", kind: "window", params: { window: 2 }, alias: "ret2" }',
+        '{ id: "avg_amount", kind: "window", params: { window: 5 }, alias: "avg_amount5" }',
+        '{ field: "total_mv", operator: ">", value: 0 }',
+        '{ field: "ret2", operator: ">", value: 0 }',
+        '{ field: "avg_amount5", operator: ">", value: 0 }',
+        "total_mv: \"总市值\"",
+        "avg_amount5: \"近 5 日均额\"",
     ]:
         assert expected in js
 
