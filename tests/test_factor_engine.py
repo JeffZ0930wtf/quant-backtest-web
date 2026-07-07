@@ -57,6 +57,41 @@ def test_factor_engine_converts_nan_to_none() -> None:
     assert result.rows[0].fields["close"] is None
 
 
+def test_factor_engine_reads_daily_basic_factors() -> None:
+    asset = AssetRef(asset_type=AssetType.STOCK, code="000001.SZ")
+
+    result = FactorEngine().calculate(
+        trade_date="20260703",
+        assets=[asset],
+        factor_requests=[
+            FactorRequest(id="total_mv", kind="static", alias="mv"),
+            FactorRequest(id="circ_mv", kind="static"),
+        ],
+        market_data={asset.key: _bars([10, 11, 12], amounts=[1, 2, 3], vols=[100, 200, 300])},
+        daily_basic_data={asset.key: {"total_mv": 15000.0, "circ_mv": 10000.0}},
+    )
+
+    fields = result.rows[0].fields
+    assert fields["mv"] == 15000.0
+    assert fields["circ_mv"] == 10000.0
+    assert result.warnings == []
+
+
+def test_factor_engine_outputs_none_when_daily_basic_factor_is_missing() -> None:
+    asset = AssetRef(asset_type=AssetType.STOCK, code="000001.SZ")
+
+    result = FactorEngine().calculate(
+        trade_date="20260703",
+        assets=[asset],
+        factor_requests=[FactorRequest(id="total_mv", kind="static")],
+        market_data={asset.key: _bars([10, 11, 12], amounts=[1, 2, 3], vols=[100, 200, 300])},
+        daily_basic_data={},
+    )
+
+    assert result.rows[0].fields["total_mv"] is None
+    assert result.warnings == ["No daily basic data on 20260703 for asset: stock:000001.SZ"]
+
+
 def _bars(closes: list[float], *, amounts: list[float], vols: list[float]) -> pd.DataFrame:
     return pd.DataFrame(
         [

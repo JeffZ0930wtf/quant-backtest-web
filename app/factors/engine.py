@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any
 
 import pandas as pd
@@ -19,6 +20,7 @@ class FactorEngine:
         assets: list[AssetRef],
         factor_requests: list[FactorRequest],
         market_data: dict[str, pd.DataFrame],
+        daily_basic_data: dict[str, Mapping[str, FieldValue]] | None = None,
     ) -> FactorResult:
         rows: list[FactorRow] = []
         warnings: list[str] = []
@@ -36,7 +38,16 @@ class FactorEngine:
 
             fields = self._base_fields(history, trade_date)
             for request in factor_requests:
-                fields.update(self._factor_fields(history, trade_date, request, warnings))
+                fields.update(
+                    self._factor_fields(
+                        asset,
+                        history,
+                        trade_date,
+                        request,
+                        daily_basic_data or {},
+                        warnings,
+                    )
+                )
             rows.append(FactorRow(asset=asset, fields=fields))
 
         return FactorResult(trade_date=trade_date, rows=rows, warnings=warnings)
@@ -64,12 +75,23 @@ class FactorEngine:
 
     def _factor_fields(
         self,
+        asset: AssetRef,
         history: pd.DataFrame,
         trade_date: str,
         request: FactorRequest,
+        daily_basic_data: dict[str, Mapping[str, FieldValue]],
         warnings: list[str],
     ) -> dict[str, FieldValue]:
         resolved = resolve_factor_request(request)
+        if resolved.definition.kind == "static":
+            return self._daily_basic_fields(
+                asset,
+                trade_date,
+                daily_basic_data,
+                resolved.output_fields,
+                resolved.definition.output_fields,
+                warnings,
+            )
         if resolved.definition.kind == "market":
             return {field: self._base_fields(history, trade_date).get(field) for field in resolved.output_fields}
         if resolved.definition.kind == "window":
@@ -77,6 +99,24 @@ class FactorEngine:
         if resolved.definition.kind == "indicator":
             return self._indicator_fields(history, trade_date, request, resolved.output_fields, warnings)
         return {}
+
+    @staticmethod
+    def _daily_basic_fields(
+        asset: AssetRef,
+        trade_date: str,
+        daily_basic_data: dict[str, Mapping[str, FieldValue]],
+        output_fields: list[str],
+        source_fields: list[str],
+        warnings: list[str],
+    ) -> dict[str, FieldValue]:
+        snapshot = daily_basic_data.get(asset.key)
+        if snapshot is None:
+            warnings.append(f"No daily basic data on {trade_date} for asset: {asset.key}")
+            return {output_field: None for output_field in output_fields}
+        return {
+            output_field: _json_value(snapshot.get(source_field))
+            for output_field, source_field in zip(output_fields, source_fields, strict=False)
+        }
 
     @staticmethod
     def _window_fields(

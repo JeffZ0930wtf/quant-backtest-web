@@ -160,12 +160,22 @@ class BacktestRunStore:
 
     def list(self, limit: int = 100, offset: int = 0) -> list[BacktestRunSummary]:
         records = [
-            BacktestRunRecord.from_dict(json.loads(path.read_text(encoding="utf-8")))
+            (
+                BacktestRunRecord.from_dict(json.loads(path.read_text(encoding="utf-8"))),
+                path.stat().st_mtime_ns,
+            )
             for path in self.backtests_dir.glob("*.json")
         ]
-        records.sort(key=lambda item: item.created_at, reverse=True)
+        records.sort(
+            key=lambda item: (
+                item[0].created_at,
+                item[0].finished_at or "",
+                item[1],
+            ),
+            reverse=True,
+        )
         selected = records[offset : offset + limit]
-        return [self._to_summary(record) for record in selected]
+        return [self._to_summary(record) for record, _ in selected]
 
     def _to_summary(self, record: BacktestRunRecord) -> BacktestRunSummary:
         metrics = record.result.get("metrics", {}) if record.result else {}

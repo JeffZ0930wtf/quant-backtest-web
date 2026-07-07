@@ -62,6 +62,32 @@ def test_screener_run_accepts_factor_request(tmp_path) -> None:
     assert payload["results"][0]["fields"]["ret2"] == 0.4
 
 
+def test_screener_run_reads_daily_basic_factor(tmp_path) -> None:
+    data_dir = tmp_path / "data"
+    _write_screener_bars(data_dir)
+    _write_daily_basic(data_dir)
+    client = _client(tmp_path)
+
+    response = client.post(
+        "/screener/run",
+        json={
+            "trade_date": "20260103",
+            "universe": {"type": "manual", "codes": ["000001", "600000"]},
+            "factors": [{"id": "total_mv", "kind": "static"}],
+            "filters": [{"field": "total_mv", "operator": "<", "value": 20000}],
+            "sort": [{"field": "total_mv", "direction": "asc"}],
+            "limit": 10,
+        },
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["candidate_count"] == 1
+    assert payload["results"][0]["asset"] == {"asset_type": "stock", "code": "000001.SZ"}
+    assert payload["results"][0]["fields"]["total_mv"] == 15000.0
+    assert payload["warnings"] == []
+
+
 def test_screener_run_rejects_unknown_indicator_with_400(tmp_path) -> None:
     _write_screener_bars(tmp_path / "data")
     client = _client(tmp_path)
@@ -137,6 +163,48 @@ def test_factors_preview_returns_limited_rows(tmp_path) -> None:
     assert payload["warnings"] == []
 
 
+def test_factors_preview_reads_daily_basic_factor(tmp_path) -> None:
+    data_dir = tmp_path / "data"
+    _write_screener_bars(data_dir)
+    _write_daily_basic(data_dir)
+    client = _client(tmp_path)
+
+    response = client.post(
+        "/factors/preview",
+        json={
+            "trade_date": "20260103",
+            "universe": {"type": "manual", "codes": ["000001", "600000"]},
+            "factors": [{"id": "total_mv", "kind": "static"}],
+        },
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["fields"] == ["amount", "close", "high", "low", "open", "total_mv", "trade_date", "volume"]
+    assert payload["rows"][0]["fields"]["total_mv"] == 15000.0
+    assert payload["rows"][1]["fields"]["total_mv"] == 25000.0
+    assert payload["warnings"] == []
+
+
+def test_factors_preview_reports_missing_daily_basic_once(tmp_path) -> None:
+    _write_screener_bars(tmp_path / "data")
+    client = _client(tmp_path)
+
+    response = client.post(
+        "/factors/preview",
+        json={
+            "trade_date": "20260103",
+            "universe": {"type": "manual", "codes": ["000001"]},
+            "factors": [{"id": "total_mv", "kind": "static"}],
+        },
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["rows"][0]["fields"]["total_mv"] is None
+    assert payload["warnings"] == ["No daily basic data on 20260103 for asset: stock:000001.SZ"]
+
+
 def _client(tmp_path) -> TestClient:
     return TestClient(
         create_app(
@@ -172,6 +240,18 @@ def _write_screener_bars(data_dir) -> None:
             ]
         ),
         asset_type="stock",
+        code="600000.SH",
+    )
+
+
+def _write_daily_basic(data_dir) -> None:
+    store = MarketDataStore(data_dir)
+    store.write_daily_basic(
+        pd.DataFrame([{"ts_code": "000001.SZ", "trade_date": "20260103", "total_mv": 15000.0}]),
+        code="000001.SZ",
+    )
+    store.write_daily_basic(
+        pd.DataFrame([{"ts_code": "600000.SH", "trade_date": "20260103", "total_mv": 25000.0}]),
         code="600000.SH",
     )
 

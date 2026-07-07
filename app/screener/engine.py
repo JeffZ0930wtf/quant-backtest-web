@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import cast
 
 import pandas as pd
@@ -14,7 +15,12 @@ from app.screener.rules import apply_sort, evaluate_filters
 
 
 class ScreenerEngine:
-    def run(self, request: ScreenerRequest, market_data: dict[str, pd.DataFrame]) -> ScreenerResponse:
+    def run(
+        self,
+        request: ScreenerRequest,
+        market_data: dict[str, pd.DataFrame],
+        daily_basic_data: dict[str, Mapping[str, FieldValue]] | None = None,
+    ) -> ScreenerResponse:
         if request.universe.type != "manual":
             msg = "Universe type all_a is not supported in phase B"
             raise ValueError(msg)
@@ -27,6 +33,7 @@ class ScreenerEngine:
             assets=assets,
             factor_requests=factor_requests,
             market_data=market_data,
+            daily_basic_data=daily_basic_data,
         )
 
         for factor_row in factor_result.rows:

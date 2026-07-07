@@ -122,17 +122,17 @@ _DEFINITIONS: dict[str, FactorDefinition] = {
         id="total_mv",
         kind="static",
         name="总市值",
-        description="总市值，需要 daily basic 数据源。",
+        description="总市值，来自 daily basic，单位元。",
         output_fields=["total_mv"],
-        status="unavailable",
+        status="stable",
     ),
     "circ_mv": FactorDefinition(
         id="circ_mv",
         kind="static",
         name="流通市值",
-        description="流通市值，需要 daily basic 数据源。",
+        description="流通市值，来自 daily basic，单位元。",
         output_fields=["circ_mv"],
-        status="unavailable",
+        status="stable",
     ),
 }
 

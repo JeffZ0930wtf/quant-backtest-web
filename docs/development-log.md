@@ -22,6 +22,7 @@ D:\Desktop\quant-backtest-web
 - 根据数据底座设计审查意见，进一步收紧 daily basic 全市场同步、upsert 写入、单位归一化、覆盖率分层、Tushare 错误分类、Web 同步边界和因子读取服务拆分。
 - 按修订后的 A 股数据底座设计进入第一批实现：完成 daily basic 本地存储、upsert 写入、DuckDB 查询、Tushare provider 方法、单位归一化、单票同步和按交易日批量同步。
 - 继续补齐数据底座第二批能力：新增 daily basic CLI 同步入口、轻量覆盖率服务，并扩展 CLI/API 的 `/data/status` 输出。
+- 继续完成数据底座第三批能力：将 `total_mv` / `circ_mv` 市值因子改为可用，新增 `DailyBasicService`，并让 `/factors/preview` 与 `/screener/run` 在请求市值因子时读取 daily basic 截面数据。
 
 今日新增或重点修改：
 - `docs/superpowers/specs/2026-07-03-factor-screener-design.md`：补充 `FactorDefinition` / `FactorRegistry`、`UniverseResult`、`local_data_only`、`alias` 多输出命名规则、字段单位约定、`return_pct` / `avg_amount` / `avg_volume` 精确口径、`trade_date` 严格交易日策略、`/factors/preview` 返回限制、screener 与 portfolio backtest 的错误分类，以及调整后的实施顺序。
@@ -44,9 +45,18 @@ D:\Desktop\quant-backtest-web
 - `app/cli.py`：新增 `data sync-stock-daily-basic`、`data sync-daily-basic-date`，并让 `data status` 输出 daily/daily_basic 文件数与覆盖率字段。
 - `app/data/coverage.py`：新增 `DataCoverageService` 和 `StockCoverage`，默认轻量统计文件数量，传入日期参数时才检查范围或精确交易日覆盖。
 - `app/api/routes/data.py`：扩展 `GET /data/status`，支持 `start_date/end_date/trade_date` 查询参数，返回 daily/daily_basic 覆盖率字段。
+- `app/data/daily_basic.py`：新增 `DailyBasicService` 和 `DailyBasicSnapshot`，按资产列表和精确 `trade_date` 读取 daily basic 截面，缺失时返回 warning。
+- `app/factors/registry.py`：将 `total_mv` / `circ_mv` 从 `unavailable` 调整为 `stable`，单位明确为元。
+- `app/factors/engine.py`：`FactorEngine.calculate()` 新增 `daily_basic_data` 输入，支持 static daily basic 因子输出；缺失时输出 `None` 并 warning。
+- `app/screener/engine.py`：新增 `daily_basic_data` 参数并透传给 `FactorEngine`。
+- `app/api/routes/screener.py`：`/factors/preview` 和 `/screener/run` 在请求 daily basic 类因子时通过 `DailyBasicService` 读取本地 daily basic；缺失 warning 只返回一次。
+- `app/backtest/runs.py`：修复快速连续创建回测记录时 `list()` 排序不稳定的问题，增加 `finished_at` 和文件修改时间作为同秒排序兜底。
 - `tests/test_market_data_store_daily_basic.py`：新增 daily basic 存储、upsert、batch 写入和 DuckDB 查询测试。
 - `tests/test_data_cli.py`：新增 daily basic CLI 同步和 data status 覆盖率输出测试。
 - `tests/test_data_coverage.py`：新增覆盖率服务测试，覆盖轻量文件计数、区间覆盖和精确交易日覆盖。
+- `tests/test_daily_basic_service.py`：新增 daily basic 截面读取和缺失 warning 测试。
+- `tests/test_factor_registry.py`、`tests/test_factor_engine.py`：新增市值因子 stable、daily basic 因子读取和缺失输出测试。
+- `tests/test_screener_engine.py`、`tests/test_screener_api.py`：新增条件选股引擎/API 使用 `total_mv` 过滤、排序和预览的测试。
 - `tests/test_health.py`：更新 `/data/status` API 契约，加入 daily/daily_basic 覆盖率字段。
 - `tests/test_factor_registry.py`、`tests/test_universe_service.py`、`tests/test_factor_engine.py`：新增因子注册表、股票池解析和因子计算测试。
 - `tests/test_market_data_sync.py`、`tests/test_screener_engine.py`、`tests/test_screener_api.py`、`tests/test_portfolio_backtest_engine.py`、`tests/test_portfolio_strategies.py`、`tests/test_portfolio_strategies_api.py`：更新 daily basic 同步、旧接口兼容、新 factors 请求、preview 接口和组合策略快照测试。
@@ -140,6 +150,24 @@ All checks passed!
 
 .\.venv\Scripts\python.exe -m pytest -p no:cacheprovider
 186 passed, 1 warning
+
+.\.venv\Scripts\python.exe -m ruff check --no-cache
+All checks passed!
+
+.\.venv\Scripts\python.exe -m pytest tests\test_factor_registry.py tests\test_factor_engine.py -p no:cacheprovider
+先失败：`total_mv` 仍为 unavailable，`FactorEngine.calculate()` 不接受 `daily_basic_data`；实现后 8 passed。
+
+.\.venv\Scripts\python.exe -m pytest tests\test_daily_basic_service.py tests\test_screener_engine.py tests\test_screener_api.py -p no:cacheprovider
+先失败：`app.data.daily_basic` 模块缺失；实现后 15 passed, 1 warning。
+
+.\.venv\Scripts\python.exe -m pytest tests\test_screener_api.py::test_factors_preview_reports_missing_daily_basic_once -p no:cacheprovider
+先失败：缺失 daily basic warning 重复；修复后通过。
+
+.\.venv\Scripts\python.exe -m pytest tests\test_backtest_runs.py::test_list_returns_recent_records_with_limit_and_offset tests\test_backtest_run_cli.py::test_backtest_list_cli_accepts_limit_and_offset -p no:cacheprovider
+2 passed
+
+.\.venv\Scripts\python.exe -m pytest -p no:cacheprovider
+194 passed, 1 warning
 
 .\.venv\Scripts\python.exe -m ruff check --no-cache
 All checks passed!

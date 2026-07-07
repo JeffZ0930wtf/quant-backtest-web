@@ -66,6 +66,31 @@ def test_screener_engine_filters_with_factor_request() -> None:
     assert result.results[0].fields["ret2"] == 0.4
 
 
+def test_screener_engine_filters_with_daily_basic_factor() -> None:
+    request = ScreenerRequest(
+        trade_date="20260103",
+        universe=ScreenerUniverse(type="manual", codes=["000001", "600000"]),
+        factors=[FactorRequest(id="total_mv", kind="static")],
+        filters=[ScreenerFilter(field="total_mv", operator="<", value=20000.0)],
+        sort=[ScreenerSort(field="total_mv", direction="asc")],
+        limit=10,
+    )
+
+    result = ScreenerEngine().run(
+        request,
+        _market_data(),
+        daily_basic_data={
+            "stock:000001.SZ": {"total_mv": 15000.0},
+            "stock:600000.SH": {"total_mv": 25000.0},
+        },
+    )
+
+    assert result.candidate_count == 1
+    assert result.results[0].asset.code == "000001.SZ"
+    assert result.results[0].fields["total_mv"] == 15000.0
+    assert result.warnings == []
+
+
 def test_screener_engine_warns_and_skips_missing_market_data() -> None:
     request = ScreenerRequest(
         trade_date="20260103",
