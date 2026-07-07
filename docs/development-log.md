@@ -1,5 +1,49 @@
 # 开发日志
 
+## 2026-07-07 电脑A开发汇总
+
+当前电脑：电脑A
+主机名：`LAPTOP-58T6KUHO`
+当前开发目录：
+
+```text
+D:\Desktop\quant-backtest-web
+```
+
+今日主线：
+- 继续按照数据底座开发计划推进前端数据管理页。
+- 在已有 daily basic 存储、同步和覆盖率能力基础上，给网站增加可操作的数据状态查看与单日全 A daily basic 同步入口。
+- 保持回测、选股和 K 线工作区不变，本次只补齐数据管理工作区的最小闭环。
+
+今日新增或重点修改：
+- `app/api/routes/data.py`：新增 `POST /data/sync/daily-basic-date`，接收 `trade_date`，调用 Tushare provider 和本地 `MarketDataStore` 执行按交易日全市场 daily basic 同步，并返回同步数据集、写入行数和存储路径。
+- `app/web/static/index.html`：数据管理工作区从静态占位改为真实控件，新增指定交易日输入、刷新数据状态按钮、单日全 A daily basic 同步按钮、覆盖率状态卡片和同步结果输出区。
+- `app/web/static/app.js`：新增数据管理页状态、`/data/status` 拉取、`/data/sync/daily-basic-date` 同步、交易日格式校验、按钮禁用/运行中文案、状态卡片渲染和同步结果渲染。
+- `app/web/static/styles.css`：新增数据管理页工具栏布局。
+- `tests/test_data_api.py`：新增数据同步 API 测试，验证 `POST /data/sync/daily-basic-date` 会写入本地 daily basic 截面数据。
+- `tests/test_static_frontend.py`：新增数据管理页 HTML 控件和 JS 流程的静态契约测试。
+
+今日验证：
+```text
+.\.venv\Scripts\python.exe -m pytest tests\test_data_api.py -p no:cacheprovider
+先失败：POST /data/sync/daily-basic-date 返回 404；实现路由后 1 passed。
+
+.\.venv\Scripts\python.exe -m pytest tests\test_static_frontend.py::test_index_contains_data_workspace_controls tests\test_static_frontend.py::test_app_js_contains_data_workspace_flow -p no:cacheprovider
+先失败：前端缺少数据管理页控件和 JS 流程；实现后 2 passed, 1 warning。
+
+.\.venv\Scripts\python.exe -m pytest tests\test_data_api.py tests\test_static_frontend.py -p no:cacheprovider
+25 passed, 1 warning
+
+C:\Users\赵一洲\.cache\codex-runtimes\codex-primary-runtime\dependencies\node\bin\node.exe --check app\web\static\app.js
+exit code 0
+
+.\.venv\Scripts\python.exe -m ruff check --no-cache
+All checks passed!
+
+.\.venv\Scripts\python.exe -m pytest -p no:cacheprovider
+197 passed, 1 warning
+```
+
 ## 2026-07-06 电脑A开发汇总
 
 当前电脑：电脑A

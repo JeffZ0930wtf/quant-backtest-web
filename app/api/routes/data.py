@@ -1,6 +1,8 @@
 ﻿from __future__ import annotations
 
 from fastapi import APIRouter, Request
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel
 
 from app.core.config import Settings
 from app.data.availability import DataAvailabilityService
@@ -8,12 +10,17 @@ from app.data.coverage import DataCoverageService
 from app.data.providers.tushare_provider import TushareProvider
 from app.data.storage.duckdb_market_data import DuckDBMarketData
 from app.data.storage.parquet_store import MarketDataStore
+from app.data.sync.market_data import sync_daily_basic_by_trade_date
 from app.data.sync.scope_sync import ScopeSyncService
 from app.market.history import MarketHistoryService
 from app.market.scope import AssetType, MarketScope
 
 
 router = APIRouter(prefix="/data", tags=["data"])
+
+
+class SyncDailyBasicDateRequest(BaseModel):
+    trade_date: str
 
 
 @router.get("/status")
@@ -97,3 +104,19 @@ def ensure_scope(request: Request, scope: MarketScope) -> dict[str, dict[str, ob
 
     result = service.ensure(scope)
     return {asset_key: item.model_dump(mode="json") for asset_key, item in result.items()}
+
+
+@router.post("/sync/daily-basic-date")
+def sync_daily_basic_date(request: Request, body: SyncDailyBasicDateRequest) -> object:
+    try:
+        settings: Settings = request.app.state.settings
+        store = MarketDataStore(settings.paths.data_dir)
+        provider = TushareProvider(settings.tushare.token)
+        result = sync_daily_basic_by_trade_date(provider, store, trade_date=body.trade_date)
+        return {
+            "dataset": result.dataset,
+            "rows": result.rows,
+            "path": result.path.as_posix(),
+        }
+    except Exception as exc:
+        return JSONResponse(status_code=400, content={"detail": str(exc)})

@@ -161,6 +161,21 @@ def test_index_contains_sidebar_workspace_shell() -> None:
         assert expected in html
 
 
+def test_index_contains_data_workspace_controls() -> None:
+    html = TestClient(create_app()).get("/app").text
+
+    for expected in [
+        'id="data-status-grid"',
+        'id="data-trade-date"',
+        'id="refresh-data-status"',
+        'id="sync-daily-basic-date"',
+        'id="data-sync-result"',
+        "同步某日全 A daily basic",
+        "指定交易日",
+    ]:
+        assert expected in html
+
+
 def test_app_js_contains_api_contract_and_frontend_guards() -> None:
     js = TestClient(create_app()).get("/static/app.js").text
 
@@ -319,6 +334,25 @@ def test_app_js_contains_chart_workbench_flow() -> None:
         "candles",
         "overlays",
         "panes",
+    ]:
+        assert expected in js
+
+
+def test_app_js_contains_data_workspace_flow() -> None:
+    js = TestClient(create_app()).get("/static/app.js").text
+
+    for expected in [
+        "/data/status",
+        "/data/sync/daily-basic-date",
+        "function loadDataStatus(",
+        "function syncDailyBasicDate(",
+        "function renderDataStatus(",
+        "function renderDataSyncResult(",
+        "dataStatusLoading",
+        "dataSyncing",
+        "daily_basic_file_count",
+        "daily_basic_exact_date_ready_count",
+        "trade_date",
     ]:
         assert expected in js
 

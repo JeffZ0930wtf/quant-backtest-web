@@ -143,6 +143,19 @@ h2 {
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
+.data-toolbar {
+  align-items: end;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  justify-content: space-between;
+  margin-bottom: 16px;
+}
+
+.data-toolbar label {
+  min-width: 180px;
+}
+
 .status-card {
   background: #fbfcf7;
   border: 1px solid var(--line);

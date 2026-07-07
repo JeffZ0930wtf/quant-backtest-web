@@ -407,26 +407,53 @@
             <section class="panel">
               <div class="panel-heading">
                 <h2>数据管理</h2>
-                <span class="panel-note">read-only status</span>
+                <span class="panel-note">local data status</span>
               </div>
-              <div class="market-overview-grid">
+              <div class="data-toolbar">
+                <label>
+                  指定交易日
+                  <input id="data-trade-date" name="data-trade-date" value="20260102" inputmode="numeric">
+                </label>
+                <div class="button-row">
+                  <button id="refresh-data-status" class="secondary-button" type="button">刷新数据状态</button>
+                  <button id="sync-daily-basic-date" class="primary-button" type="button">同步某日全 A daily basic</button>
+                </div>
+              </div>
+              <div id="data-status-grid" class="market-overview-grid">
                 <div class="status-card">
                   <span>数据目录</span>
-                  <strong>data</strong>
-                </div>
-                <div class="status-card">
-                  <span>日线数据</span>
-                  <strong>待接入检查</strong>
+                  <strong data-status-field="data_dir">--</strong>
                 </div>
                 <div class="status-card">
                   <span>股票基础信息</span>
-                  <strong>待接入检查</strong>
+                  <strong data-status-field="stock_basic_count">--</strong>
                 </div>
                 <div class="status-card">
-                  <span>最近交易日</span>
-                  <strong>暂不可用</strong>
+                  <span>日线文件</span>
+                  <strong data-status-field="daily_file_count">--</strong>
+                </div>
+                <div class="status-card">
+                  <span>daily basic 文件</span>
+                  <strong data-status-field="daily_basic_file_count">--</strong>
+                </div>
+                <div class="status-card">
+                  <span>日线范围覆盖</span>
+                  <strong data-status-field="daily_range_ready_count">--</strong>
+                </div>
+                <div class="status-card">
+                  <span>daily basic 范围覆盖</span>
+                  <strong data-status-field="daily_basic_range_ready_count">--</strong>
+                </div>
+                <div class="status-card">
+                  <span>指定日线可用</span>
+                  <strong data-status-field="daily_exact_date_ready_count">--</strong>
+                </div>
+                <div class="status-card">
+                  <span>指定日 daily basic 可用</span>
+                  <strong data-status-field="daily_basic_exact_date_ready_count">--</strong>
                 </div>
               </div>
+              <div id="data-sync-result" class="diagnostics">尚未加载数据状态。</div>
             </section>
           </section>
 

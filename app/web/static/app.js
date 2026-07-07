@@ -22,6 +22,17 @@ const PRICE_CHART_HEIGHT = 360;
 const PANE_CHART_WIDTH = 900;
 const PANE_CHART_HEIGHT = 160;
 const INDICATOR_COLORS = ["#C7A64B", "#365C8D", "#7B4E8A", "#A66A2D", "#287C78", "#8C3C47"];
+const DATA_STATUS_FIELDS = [
+  "data_dir",
+  "stock_basic_count",
+  "daily_file_count",
+  "daily_basic_file_count",
+  "daily_range_ready_count",
+  "daily_basic_range_ready_count",
+  "daily_exact_date_ready_count",
+  "daily_basic_exact_date_ready_count",
+  "trade_date",
+];
 
 const STATE = {
   history: [],
@@ -37,6 +48,9 @@ const STATE = {
   portfolioStrategies: [],
   chartLoading: false,
   chartSyncing: false,
+  dataStatusLoading: false,
+  dataSyncing: false,
+  dataStatus: null,
   chartIndicators: [],
   chartData: null,
   lastChartHash: null,
@@ -108,6 +122,11 @@ function bindDom() {
   dom.screenerWarnings = document.getElementById("screener-warnings");
   dom.screenerHead = document.querySelector("#screener-table thead");
   dom.screenerBody = document.querySelector("#screener-table tbody");
+  dom.dataTradeDate = document.getElementById("data-trade-date");
+  dom.refreshDataStatus = document.getElementById("refresh-data-status");
+  dom.syncDailyBasicDate = document.getElementById("sync-daily-basic-date");
+  dom.dataStatusGrid = document.getElementById("data-status-grid");
+  dom.dataSyncResult = document.getElementById("data-sync-result");
   dom.refreshHistory = document.getElementById("refresh-history");
   dom.toggleHistory = document.getElementById("toggle-history");
   dom.historyPanel = document.getElementById("history-panel");
@@ -207,6 +226,12 @@ function bindEvents() {
 
   dom.screenerPreviewButton.addEventListener("click", previewScreenerFactors);
 
+  dom.refreshDataStatus.addEventListener("click", () => {
+    loadDataStatus();
+  });
+
+  dom.syncDailyBasicDate.addEventListener("click", syncDailyBasicDate);
+
   dom.refreshHistory.addEventListener("click", () => {
     STATE.selectedBacktestId = null;
     STATE.selectedRecord = null;
@@ -273,6 +298,10 @@ function renderActiveWorkspace() {
     }
     resizeChartWorkspace();
   }
+  if (route === "data" && !STATE.dataStatus) {
+    dom.dataTradeDate.value = dom.dataTradeDate.value || todayInShanghaiText();
+    loadDataStatus();
+  }
 }
 
 function applyChartHashQuery() {
@@ -337,6 +366,73 @@ async function loadHistory(options = {}) {
   } finally {
     STATE.loading = false;
     renderLoading();
+  }
+}
+
+async function loadDataStatus() {
+  if (STATE.dataStatusLoading) {
+    return;
+  }
+
+  let tradeDate;
+  try {
+    tradeDate = buildDataTradeDate();
+  } catch (error) {
+    renderError(error.message);
+    return;
+  }
+
+  STATE.dataStatusLoading = true;
+  renderDataLoadingState();
+  clearMessage();
+
+  try {
+    const query = tradeDate ? `?trade_date=${encodeURIComponent(tradeDate)}` : "";
+    const status = await requestJson(`/data/status${query}`, {
+      timeoutMs: STATE.requestTimeoutMs,
+    });
+    STATE.dataStatus = status;
+    renderDataStatus(status);
+    renderDataSyncResult(`数据状态已刷新${tradeDate ? `：${tradeDate}` : ""}`);
+  } catch (error) {
+    renderError(error.message || "无法加载数据状态。");
+  } finally {
+    STATE.dataStatusLoading = false;
+    renderDataLoadingState();
+  }
+}
+
+async function syncDailyBasicDate() {
+  if (STATE.dataSyncing) {
+    return;
+  }
+
+  let tradeDate;
+  try {
+    tradeDate = buildDataTradeDate();
+  } catch (error) {
+    renderError(error.message);
+    return;
+  }
+
+  STATE.dataSyncing = true;
+  renderDataLoadingState();
+  clearMessage();
+
+  try {
+    const response = await requestJson("/data/sync/daily-basic-date", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ trade_date: tradeDate }),
+      timeoutMs: Math.max(STATE.requestTimeoutMs, 120000),
+    });
+    renderDataSyncResult(response);
+    await loadDataStatus();
+  } catch (error) {
+    renderError(error.message || "同步 daily basic 失败。");
+  } finally {
+    STATE.dataSyncing = false;
+    renderDataLoadingState();
   }
 }
 
@@ -655,6 +751,14 @@ function buildChartRequest() {
     overlays: selectedOverlayIds().map((id) => ({ id, params: defaultIndicatorParams(id) })),
     panes: STATE.paneSelections.map((id) => ({ id, params: defaultIndicatorParams(id) })),
   };
+}
+
+function buildDataTradeDate() {
+  const tradeDate = dom.dataTradeDate.value.trim();
+  if (tradeDate && !DATE_PATTERN.test(tradeDate)) {
+    throw new Error("数据管理交易日格式应为 YYYYMMDD，例如 20260102");
+  }
+  return tradeDate || todayInShanghaiText();
 }
 
 async function ensureChartHistory(payload) {
@@ -1867,6 +1971,52 @@ function renderChartLoadingState() {
   } else if (STATE.chartLoading) {
     dom.chartMeta.textContent = "行情加载中...";
   }
+}
+
+function renderDataLoadingState() {
+  const busy = STATE.dataStatusLoading || STATE.dataSyncing;
+  dom.refreshDataStatus.disabled = busy;
+  dom.syncDailyBasicDate.disabled = busy;
+  dom.refreshDataStatus.classList.toggle("is-running", STATE.dataStatusLoading);
+  dom.syncDailyBasicDate.classList.toggle("is-running", STATE.dataSyncing);
+  dom.refreshDataStatus.textContent = STATE.dataStatusLoading ? "刷新中..." : "刷新数据状态";
+  dom.syncDailyBasicDate.textContent = STATE.dataSyncing
+    ? "同步中..."
+    : "同步某日全 A daily basic";
+}
+
+function renderDataStatus(status) {
+  DATA_STATUS_FIELDS.forEach((key) => {
+    const element = dom.dataStatusGrid.querySelector(`[data-status-field="${key}"]`);
+    if (!element) {
+      return;
+    }
+    element.textContent = formatDataStatusValue(status[key], key);
+  });
+}
+
+function renderDataSyncResult(result) {
+  if (typeof result === "string") {
+    dom.dataSyncResult.textContent = result;
+    return;
+  }
+  dom.dataSyncResult.textContent = JSON.stringify(result, null, 2);
+}
+
+function formatDataStatusValue(value, key) {
+  if (value === null || value === undefined) {
+    return "--";
+  }
+  if (typeof value === "boolean") {
+    return value ? "已存在" : "缺失";
+  }
+  if (key === "data_dir") {
+    return String(value);
+  }
+  if (typeof value === "number") {
+    return String(value);
+  }
+  return String(value);
 }
 
 function formatPercent(value) {
