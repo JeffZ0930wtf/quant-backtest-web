@@ -19,6 +19,7 @@ D:\Desktop\quant-backtest-web
 - 根据实现前细节建议补齐：Normalize 后增加 Schema Validation，manifest 增加 `manifest_version` / `schema_version` 和 batch commit，Store 增加 bulk upsert 设计，SyncRunStore 增加 `duration_seconds`，全 A 默认口径和 dry-run 存储估算写入文档。
 - 按 Slice 1 plan 开始实现全 A 数据底座第一批后端能力：`stock_basic` schema 扩展、Normalize Layer、Schema Validation、TradingCalendarService 和 bulk parquet upsert。
 - 按 Slice 2 plan 继续实现全 A 数据底座第二批后端能力：`DataManifestService`、provider 按交易日拉取全市场 daily 截面接口、`SyncRunStore`。
+- 按 Slice 3 plan 实现全市场批量同步 CLI：新增 `FullMarketSyncService`、全市场日线按交易日同步、daily basic 区间同步、dry-run 估算、同步记录落盘和 manifest batch 更新。
 
 今日新增或重点修改：
 - `docs/superpowers/specs/2026-07-13-all-a-universe-batch-sync-design.md`：新增全 A 股票池与批量行情同步设计，覆盖数据契约、交易日历服务、批量同步服务、同步记录、覆盖率增强、`UniverseService` 增强、CLI/API/前端边界、错误处理、测试策略和实施顺序。
@@ -41,6 +42,12 @@ D:\Desktop\quant-backtest-web
 - `app/data/sync/runs.py`：新增 `SyncRunStatus`、`SyncRunRecord` 和 `SyncRunStore`，支持同步任务 request/progress/checkpoint/duration 字段、原子 JSON 写入和最近记录倒序列表。
 - `tests/test_data_manifest.py`、`tests/test_sync_run_store.py`：新增 manifest 与同步记录存储测试。
 - `tests/test_market_data_sync.py`：补充 provider 按交易日拉取 daily 截面测试。
+- `docs/superpowers/plans/2026-07-13-full-market-sync-slice-3.md`：新增 Slice 3 实施计划，并完成全市场批量同步 CLI 的代码、测试和验证。
+- `docs/superpowers/plans/2026-07-13-data-coverage-status-slice-4.md`、`docs/superpowers/plans/2026-07-13-universe-explainability-slice-5.md`、`docs/superpowers/plans/2026-07-13-data-management-frontend-slice-6.md`：补齐后续 Slice 4-6 实施计划。
+- `app/data/sync/full_market.py`：新增全市场同步服务，支持 `sync_daily()`、`sync_daily_basic()`、`dry_run_daily()`、`dry_run_daily_basic()`，按交易日循环拉取截面、归一化校验、bulk upsert、manifest batch commit 和同步记录保存。
+- `app/cli.py`：新增 `data sync-full-market-daily` 和 `data sync-daily-basic-range`，支持 `--dry-run`、`--coverage-mode`、`--skip-existing`、`--continue-on-error`、`--sleep-seconds`。
+- `tests/test_full_market_sync.py`：新增全市场日线同步、daily basic 区间同步和 dry-run 单元测试。
+- `tests/test_data_cli.py`：新增全市场日线 dry-run CLI 和 daily basic range 执行 CLI 测试。
 - `docs/development-log.md`：记录本次设计文档工作。
 
 今日验证：
@@ -101,6 +108,24 @@ All checks passed!
 
 .\.venv\Scripts\python.exe -m ruff check --no-cache
 All checks passed!
+
+.\.venv\Scripts\python.exe -m pytest tests\test_full_market_sync.py::test_full_market_daily_sync_fetches_by_trade_date_and_updates_manifest_and_run_store -p no:cacheprovider
+先失败：`app.data.sync.full_market` 模块缺失；实现后 `tests\test_full_market_sync.py` 2 passed。
+
+.\.venv\Scripts\python.exe -m pytest tests\test_full_market_sync.py::test_full_market_daily_dry_run_does_not_call_provider_or_write_files -p no:cacheprovider
+先失败：`FullMarketSyncService.dry_run_daily` 方法缺失；实现后 `tests\test_full_market_sync.py` 3 passed。
+
+.\.venv\Scripts\python.exe -m pytest tests\test_data_cli.py::test_cli_sync_full_market_daily_dry_run_outputs_json_without_provider_calls tests\test_data_cli.py::test_cli_sync_daily_basic_range_executes_and_writes_sync_record -p no:cacheprovider
+先失败：Click 返回 exit code 2，命令尚未注册；实现后 `tests\test_data_cli.py` 5 passed。
+
+.\.venv\Scripts\python.exe -m pytest tests\test_full_market_sync.py tests\test_data_cli.py -p no:cacheprovider
+8 passed
+
+.\.venv\Scripts\python.exe -m ruff check --no-cache
+先失败：`app\data\sync\full_market.py` 有未使用的 `pandas` 导入；移除后 All checks passed!
+
+.\.venv\Scripts\python.exe -m pytest -p no:cacheprovider
+228 passed, 1 warning。
 ```
 
 ## 2026-07-07 电脑A开发汇总
@@ -1745,3 +1770,4 @@ run_strategy(strategy, scope)
 ```
 
 而不是为个股、大盘、板块、组合分别写不同入口。
+

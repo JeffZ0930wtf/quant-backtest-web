@@ -8,6 +8,7 @@ from click.testing import CliRunner
 import app.cli as cli_module
 from app.cli import cli
 from app.core.config import get_settings
+from app.data.sync.runs import SyncRunStore
 from app.data.storage.duckdb_market_data import DuckDBMarketData
 from app.data.storage.parquet_store import MarketDataStore
 
@@ -53,6 +54,30 @@ class FakeDailyBasicProvider:
                     "circ_mv": 2.0,
                     "total_share": 3.0,
                 },
+            ]
+        )
+
+
+class FakeFullMarketCliProvider:
+    def __init__(self) -> None:
+        self.daily_calls: list[str] = []
+        self.daily_basic_calls: list[str] = []
+
+    def fetch_daily_by_trade_date(self, *, trade_date: str) -> pd.DataFrame:
+        self.daily_calls.append(trade_date)
+        return pd.DataFrame(
+            [
+                _raw_daily("000001.SZ", trade_date, 10.5),
+                _raw_daily("600000.SH", trade_date, 8.5),
+            ]
+        )
+
+    def fetch_daily_basic_by_trade_date(self, *, trade_date: str) -> pd.DataFrame:
+        self.daily_basic_calls.append(trade_date)
+        return pd.DataFrame(
+            [
+                _raw_daily_basic("000001.SZ", trade_date, 1.5),
+                _raw_daily_basic("600000.SH", trade_date, 2.5),
             ]
         )
 
@@ -128,6 +153,42 @@ def test_cli_sync_daily_basic_date_writes_all_assets_for_trade_date(tmp_path, mo
     assert store.has_daily_basic("600000.SH")
 
 
+def test_cli_sync_full_market_daily_dry_run_outputs_json_without_provider_calls(tmp_path, monkeypatch) -> None:
+    store = MarketDataStore(tmp_path)
+    _write_calendar(store, ["20260102", "20260105"])
+    provider = FakeFullMarketCliProvider()
+    monkeypatch.setattr(cli_module, "_provider_and_store", lambda: (provider, store))
+
+    result = CliRunner().invoke(
+        cli,
+        ["data", "sync-full-market-daily", "--start-date", "20260102", "--end-date", "20260105", "--dry-run"],
+    )
+
+    assert result.exit_code == 0
+    payload = json.loads(result.output)
+    assert payload["mode"] == "dry_run"
+    assert payload["estimate"]["request_count"] == 2
+    assert provider.daily_calls == []
+
+
+def test_cli_sync_daily_basic_range_executes_and_writes_sync_record(tmp_path, monkeypatch) -> None:
+    store = MarketDataStore(tmp_path)
+    _write_calendar(store, ["20260102", "20260105"])
+    provider = FakeFullMarketCliProvider()
+    monkeypatch.setattr(cli_module, "_provider_and_store", lambda: (provider, store))
+
+    result = CliRunner().invoke(
+        cli,
+        ["data", "sync-daily-basic-range", "--start-date", "20260102", "--end-date", "20260105", "--sleep-seconds", "0"],
+    )
+
+    assert result.exit_code == 0
+    payload = json.loads(result.output)
+    assert payload["dataset"] == "stock.daily_basic"
+    assert payload["row_count"] == 4
+    assert SyncRunStore(tmp_path).list()[0].dataset == "stock.daily_basic"
+
+
 def _bars(code: str) -> pd.DataFrame:
     return pd.DataFrame(
         [
@@ -135,3 +196,42 @@ def _bars(code: str) -> pd.DataFrame:
             {"ts_code": code, "trade_date": "20260105", "close": 10.2},
         ]
     )
+
+
+def _write_calendar(store: MarketDataStore, dates: list[str]) -> None:
+    store.write_trade_calendar(
+        pd.DataFrame(
+            [
+                {
+                    "exchange": "SSE",
+                    "cal_date": trade_date,
+                    "is_open": 1,
+                    "pretrade_date": None,
+                }
+                for trade_date in dates
+            ]
+        )
+    )
+
+
+def _raw_daily(code: str, trade_date: str, close: float) -> dict[str, object]:
+    return {
+        "ts_code": code,
+        "trade_date": trade_date,
+        "open": close,
+        "high": close,
+        "low": close,
+        "close": close,
+        "vol": 1.0,
+        "amount": 10.0,
+    }
+
+
+def _raw_daily_basic(code: str, trade_date: str, total_mv: float) -> dict[str, object]:
+    return {
+        "ts_code": code,
+        "trade_date": trade_date,
+        "total_mv": total_mv,
+        "circ_mv": total_mv,
+        "total_share": 2.0,
+    }

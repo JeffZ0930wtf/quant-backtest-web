@@ -12,6 +12,11 @@ from app.data.coverage import DataCoverageService
 from app.data.providers.tushare_provider import TushareProvider
 from app.data.storage.duckdb_market_data import DuckDBMarketData
 from app.data.storage.parquet_store import MarketDataStore
+from app.data.sync.full_market import (
+    FullMarketDailyBasicSyncRequest,
+    FullMarketDailySyncRequest,
+    FullMarketSyncService,
+)
 from app.data.sync.market_data import (
     SyncResult,
     sync_daily_basic_by_trade_date,
@@ -167,6 +172,76 @@ def sync_stock_daily_basic_command(
 def sync_daily_basic_by_trade_date_command(trade_date: str) -> None:
     provider, store = _provider_and_store()
     _run_sync(lambda: sync_daily_basic_by_trade_date(provider, store, trade_date=trade_date))
+
+
+@data.command("sync-full-market-daily")
+@click.option("--start-date", required=True, help="Start date in YYYYMMDD format.")
+@click.option("--end-date", required=True, help="End date in YYYYMMDD format.")
+@click.option("--dry-run", is_flag=True)
+@click.option("--skip-existing/--no-skip-existing", default=True, show_default=True)
+@click.option(
+    "--coverage-mode",
+    type=click.Choice(["range", "strict-count", "strict-exact"]),
+    default="range",
+    show_default=True,
+)
+@click.option("--continue-on-error/--fail-fast", default=True, show_default=True)
+@click.option("--sleep-seconds", default=0.2, show_default=True, type=float)
+def sync_full_market_daily_command(
+    start_date: str,
+    end_date: str,
+    dry_run: bool,
+    skip_existing: bool,
+    coverage_mode: str,
+    continue_on_error: bool,
+    sleep_seconds: float,
+) -> None:
+    provider, store = _provider_and_store()
+    service = FullMarketSyncService(provider=provider, store=store)
+    request = FullMarketDailySyncRequest(
+        start_date=start_date,
+        end_date=end_date,
+        skip_existing=skip_existing,
+        coverage_mode=coverage_mode.replace("-", "_"),
+        continue_on_error=continue_on_error,
+        sleep_seconds=sleep_seconds,
+    )
+    _echo_records(service.dry_run_daily(request) if dry_run else service.sync_daily(request).to_dict())
+
+
+@data.command("sync-daily-basic-range")
+@click.option("--start-date", required=True, help="Start date in YYYYMMDD format.")
+@click.option("--end-date", required=True, help="End date in YYYYMMDD format.")
+@click.option("--dry-run", is_flag=True)
+@click.option("--skip-existing/--no-skip-existing", default=True, show_default=True)
+@click.option(
+    "--coverage-mode",
+    type=click.Choice(["range", "strict-count", "strict-exact"]),
+    default="range",
+    show_default=True,
+)
+@click.option("--continue-on-error/--fail-fast", default=True, show_default=True)
+@click.option("--sleep-seconds", default=0.2, show_default=True, type=float)
+def sync_daily_basic_range_command(
+    start_date: str,
+    end_date: str,
+    dry_run: bool,
+    skip_existing: bool,
+    coverage_mode: str,
+    continue_on_error: bool,
+    sleep_seconds: float,
+) -> None:
+    provider, store = _provider_and_store()
+    service = FullMarketSyncService(provider=provider, store=store)
+    request = FullMarketDailyBasicSyncRequest(
+        start_date=start_date,
+        end_date=end_date,
+        skip_existing=skip_existing,
+        coverage_mode=coverage_mode.replace("-", "_"),
+        continue_on_error=continue_on_error,
+        sleep_seconds=sleep_seconds,
+    )
+    _echo_records(service.dry_run_daily_basic(request) if dry_run else service.sync_daily_basic(request).to_dict())
 
 
 @data.command("sync-index-daily")
