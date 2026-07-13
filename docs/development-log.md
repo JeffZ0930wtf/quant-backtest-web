@@ -1,5 +1,48 @@
 # 开发日志
 
+## 2026-07-13 电脑A开发汇总
+
+当前电脑：电脑A
+主机名：`LAPTOP-58T6KUHO`
+当前开发目录：
+
+```text
+D:\Desktop\quant-backtest-web
+```
+
+今日主线：
+- 在 A 股数据底座第一阶段收尾后，继续规划下一阶段“全 A 股票池与批量行情同步”。
+- 明确下一阶段不直接进入真实策略开发，而是先补齐 `stock_basic` 字段契约、交易日历服务、全 A 日线 CLI 同步、区间 daily basic CLI 同步、覆盖率增强和数据管理页状态展示。
+- 继续保持网页端不开放长区间全市场同步按钮，长任务优先走 CLI。
+- 根据设计审查意见修订数据工程边界：全 A 日线同步改为按交易日拉取全市场 daily 截面；新增 `DataManifest`、`coverage_mode`、同步记录 progress/checkpoint、Universe skip reasons 和数据健康度。
+- 根据第二轮审查继续冻结关键语义：明确 parquet 是唯一事实来源、manifest 是派生索引；新增 Normalize Layer；明确 strict coverage 的单资产与股票池阈值语义；CLI 批量同步增加 dry-run。
+- 根据实现前细节建议补齐：Normalize 后增加 Schema Validation，manifest 增加 `manifest_version` / `schema_version` 和 batch commit，Store 增加 bulk upsert 设计，SyncRunStore 增加 `duration_seconds`，全 A 默认口径和 dry-run 存储估算写入文档。
+
+今日新增或重点修改：
+- `docs/superpowers/specs/2026-07-13-all-a-universe-batch-sync-design.md`：新增全 A 股票池与批量行情同步设计，覆盖数据契约、交易日历服务、批量同步服务、同步记录、覆盖率增强、`UniverseService` 增强、CLI/API/前端边界、错误处理、测试策略和实施顺序。
+- `docs/superpowers/specs/2026-07-13-all-a-universe-batch-sync-design.md`：按审查意见修订，明确 `fetch_daily_by_trade_date()`、交易日截面同步、`DataManifestService`、`SyncRunStore.request/progress/checkpoint`、`coverage_mode=range|strict`、`skip_reasons`、`strict_filters`、`empty_expected/empty_unexpected` 和新的实施顺序。
+- `docs/superpowers/specs/2026-07-13-all-a-universe-batch-sync-design.md`：继续补充 manifest 一致性原则、`rebuild()`、Normalize Layer、`checkpoint.dimension/last_success`、`min_ready_ratio`、互斥 skip reason 审计等式、`DataQualityService` 预留和 CLI `--dry-run`。
+- `docs/superpowers/specs/2026-07-13-all-a-universe-batch-sync-design.md`：补充 Schema Validation、manifest 版本拆分、manifest 批量提交、Store bulk upsert、daily/basic close 一致性限制、默认全 A 定义、`strict_count` / `strict_exact` 分层和 dry-run 存储体积估算。
+- `docs/development-log.md`：记录本次设计文档工作。
+
+今日验证：
+```text
+rg -n "TBD|TODO|待定|placeholder|\?\?\?|以后再说|暂定" docs\superpowers\specs\2026-07-13-all-a-universe-batch-sync-design.md
+无匹配。
+
+rg -n "^## |^### " docs\superpowers\specs\2026-07-13-all-a-universe-batch-sync-design.md
+确认章节编号连续，覆盖背景、目标、非目标、核心原则、数据契约、服务设计、CLI、API/前端、错误处理、测试策略、实施顺序和已知限制。
+
+rg -n "按股票|逐只|empty_response|缺 `stock_basic`|coverage_mode|DataManifest|fetch_daily_by_trade_date|skip_reasons|strict_filters|checkpoint|progress" docs\superpowers\specs\2026-07-13-all-a-universe-batch-sync-design.md
+确认旧的按股票正向循环同步表述已移除，仅保留“不是按股票循环”的反向说明；`缺 stock_basic` 只用于请求股票池过滤的场景；新增关键设计点均已落文档。
+
+rg -n "source of truth|事实来源|Normalize Layer|dry-run|min_ready_ratio|DataQualityService|checkpoint.dimension|raw_count = filtered_count" docs\superpowers\specs\2026-07-13-all-a-universe-batch-sync-design.md
+确认 manifest 事实来源边界、归一化层、dry-run、严格覆盖阈值、数据质量预留、通用 checkpoint 和 skip reason 审计等式均已落文档。
+
+rg -n "Schema Validation|manifest_version|schema_version|bulk upsert|duration_seconds|estimated_storage_mb|strict_count|strict_exact" docs\superpowers\specs\2026-07-13-all-a-universe-batch-sync-design.md
+确认写入前 schema 校验、manifest 版本、批量写入、同步耗时、存储估算和三档覆盖检查均已落文档。
+```
+
 ## 2026-07-07 电脑A开发汇总
 
 当前电脑：电脑A
