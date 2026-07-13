@@ -174,8 +174,21 @@ def test_scope_sync_supports_multiple_asset_types(tmp_path) -> None:
 def _bars(code: str, start_date: str, end_date: str) -> pd.DataFrame:
     return pd.DataFrame(
         [
-            {"ts_code": code, "trade_date": start_date, "close": 10.5},
-            {"ts_code": code, "trade_date": end_date, "close": 10.2},
+            _bar(code, start_date, 10.5),
+            _bar(code, end_date, 10.2),
         ]
     )
+
+
+def _bar(code: str, trade_date: str, close: float) -> dict[str, object]:
+    return {
+        "ts_code": code,
+        "trade_date": trade_date,
+        "open": close,
+        "high": close,
+        "low": close,
+        "close": close,
+        "volume": 10000.0,
+        "amount": 100000.0,
+    }
 

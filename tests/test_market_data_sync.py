@@ -205,6 +205,33 @@ def test_sync_stock_basic_writes_parquet_and_queries_with_duckdb(tmp_path) -> No
     ]
 
 
+def test_tushare_stock_basic_default_fields_include_universe_filters() -> None:
+    fields = TushareProvider(token="token").fetch_stock_basic.__kwdefaults__["fields"]
+
+    for expected in ["exchange", "list_status", "delist_date", "is_hs"]:
+        assert expected in fields.split(",")
+
+
+def test_write_stock_basic_deduplicates_by_ts_code_keep_last(tmp_path) -> None:
+    store = MarketDataStore(tmp_path)
+    store.write_stock_basic(
+        pd.DataFrame(
+            [
+                {"ts_code": "000001.SZ", "name": "旧名称"},
+                {"ts_code": "000001.SZ", "name": "新名称"},
+                {"ts_code": "600000.SH", "name": "浦发银行"},
+            ]
+        )
+    )
+
+    data = DuckDBMarketData(store).stock_basic(fields=["ts_code", "name"])
+
+    assert data.to_dict("records") == [
+        {"ts_code": "000001.SZ", "name": "新名称"},
+        {"ts_code": "600000.SH", "name": "浦发银行"},
+    ]
+
+
 def test_sync_trade_calendar_writes_partitioned_exchange_data(tmp_path) -> None:
     store = MarketDataStore(tmp_path)
     result = sync_trade_calendar(

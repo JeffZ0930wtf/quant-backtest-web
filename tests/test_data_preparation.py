@@ -35,13 +35,21 @@ class FakeProvider:
                     "ts_code": ts_code,
                     "trade_date": start_date or "20260101",
                     "open": 10.0,
+                    "high": 10.5,
+                    "low": 9.8,
                     "close": 10.5,
+                    "volume": 10000.0,
+                    "amount": 100000.0,
                 },
                 {
                     "ts_code": ts_code,
                     "trade_date": end_date or "20260131",
                     "open": 11.0,
+                    "high": 11.5,
+                    "low": 10.8,
                     "close": 11.5,
+                    "volume": 12000.0,
+                    "amount": 138000.0,
                 },
             ]
         )
@@ -107,8 +115,8 @@ def test_prepare_syncs_calendar_before_checking_non_trading_end_date(tmp_path) -
     store.write_daily_bars(
         pd.DataFrame(
             [
-                {"ts_code": "600000.SH", "trade_date": "20260101", "open": 10.0, "close": 10.5},
-                {"ts_code": "600000.SH", "trade_date": "20260130", "open": 11.0, "close": 11.5},
+                _bar("600000.SH", "20260101", 10.5),
+                _bar("600000.SH", "20260130", 11.5),
             ]
         ),
         asset_type="stock",
@@ -163,7 +171,20 @@ def _scope(code: str) -> MarketScope:
 def _bars(code: str) -> pd.DataFrame:
     return pd.DataFrame(
         [
-            {"ts_code": code, "trade_date": "20260101", "open": 10.0, "close": 10.5},
-            {"ts_code": code, "trade_date": "20260131", "open": 11.0, "close": 11.5},
+            _bar(code, "20260101", 10.5),
+            _bar(code, "20260131", 11.5),
         ]
     )
+
+
+def _bar(code: str, trade_date: str, close: float) -> dict[str, object]:
+    return {
+        "ts_code": code,
+        "trade_date": trade_date,
+        "open": close,
+        "high": close,
+        "low": close,
+        "close": close,
+        "volume": 10000.0,
+        "amount": 100000.0,
+    }

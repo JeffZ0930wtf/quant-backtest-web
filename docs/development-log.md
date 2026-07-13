@@ -17,12 +17,22 @@ D:\Desktop\quant-backtest-web
 - 根据设计审查意见修订数据工程边界：全 A 日线同步改为按交易日拉取全市场 daily 截面；新增 `DataManifest`、`coverage_mode`、同步记录 progress/checkpoint、Universe skip reasons 和数据健康度。
 - 根据第二轮审查继续冻结关键语义：明确 parquet 是唯一事实来源、manifest 是派生索引；新增 Normalize Layer；明确 strict coverage 的单资产与股票池阈值语义；CLI 批量同步增加 dry-run。
 - 根据实现前细节建议补齐：Normalize 后增加 Schema Validation，manifest 增加 `manifest_version` / `schema_version` 和 batch commit，Store 增加 bulk upsert 设计，SyncRunStore 增加 `duration_seconds`，全 A 默认口径和 dry-run 存储估算写入文档。
+- 按 Slice 1 plan 开始实现全 A 数据底座第一批后端能力：`stock_basic` schema 扩展、Normalize Layer、Schema Validation、TradingCalendarService 和 bulk parquet upsert。
 
 今日新增或重点修改：
 - `docs/superpowers/specs/2026-07-13-all-a-universe-batch-sync-design.md`：新增全 A 股票池与批量行情同步设计，覆盖数据契约、交易日历服务、批量同步服务、同步记录、覆盖率增强、`UniverseService` 增强、CLI/API/前端边界、错误处理、测试策略和实施顺序。
 - `docs/superpowers/specs/2026-07-13-all-a-universe-batch-sync-design.md`：按审查意见修订，明确 `fetch_daily_by_trade_date()`、交易日截面同步、`DataManifestService`、`SyncRunStore.request/progress/checkpoint`、`coverage_mode=range|strict`、`skip_reasons`、`strict_filters`、`empty_expected/empty_unexpected` 和新的实施顺序。
 - `docs/superpowers/specs/2026-07-13-all-a-universe-batch-sync-design.md`：继续补充 manifest 一致性原则、`rebuild()`、Normalize Layer、`checkpoint.dimension/last_success`、`min_ready_ratio`、互斥 skip reason 审计等式、`DataQualityService` 预留和 CLI `--dry-run`。
 - `docs/superpowers/specs/2026-07-13-all-a-universe-batch-sync-design.md`：补充 Schema Validation、manifest 版本拆分、manifest 批量提交、Store bulk upsert、daily/basic close 一致性限制、默认全 A 定义、`strict_count` / `strict_exact` 分层和 dry-run 存储体积估算。
+- `docs/superpowers/plans/2026-07-13-all-a-data-foundation-slice-1.md`：新增 Slice 1 实施计划，并完成 Task 1-5。
+- `app/data/normalize.py`：新增 daily、daily basic、stock basic 归一化函数。
+- `app/data/schema.py`：新增写入前 schema validation，阻止关键字段缺失和明显非法值写入 parquet。
+- `app/data/calendar.py`：新增 `TradingCalendarService`，支持交易日判断、区间交易日、回退、最近交易日和交易日计数，并带实例级 lazy cache。
+- `app/data/providers/tushare_provider.py`：扩展 `DEFAULT_STOCK_BASIC_FIELDS`，补齐 `exchange`、`list_status`、`delist_date`、`is_hs`。
+- `app/data/storage/parquet_store.py`：`stock_basic` 写入按 `ts_code` 去重；daily bars 增加 upsert 语义；新增 `bulk_upsert_daily_bars()` 和 `bulk_upsert_daily_basic()`。
+- `app/data/sync/market_data.py`：同步写入路径改为 normalize -> validate -> store。
+- `tests/test_data_normalize.py`、`tests/test_data_schema.py`、`tests/test_trading_calendar_service.py`、`tests/test_market_data_store_bulk_upsert.py`：新增 Slice 1 单元测试。
+- `tests/test_market_data_sync.py`：补充 stock_basic 默认字段和去重测试。
 - `docs/development-log.md`：记录本次设计文档工作。
 
 今日验证：
@@ -41,6 +51,30 @@ rg -n "source of truth|事实来源|Normalize Layer|dry-run|min_ready_ratio|Data
 
 rg -n "Schema Validation|manifest_version|schema_version|bulk upsert|duration_seconds|estimated_storage_mb|strict_count|strict_exact" docs\superpowers\specs\2026-07-13-all-a-universe-batch-sync-design.md
 确认写入前 schema 校验、manifest 版本、批量写入、同步耗时、存储估算和三档覆盖检查均已落文档。
+
+.\.venv\Scripts\python.exe -m pytest tests\test_market_data_sync.py::test_tushare_stock_basic_default_fields_include_universe_filters tests\test_market_data_sync.py::test_write_stock_basic_deduplicates_by_ts_code_keep_last -p no:cacheprovider
+先失败：默认字段缺少全 A 过滤字段，stock_basic 未去重；实现后 2 passed。
+
+.\.venv\Scripts\python.exe -m pytest tests\test_data_normalize.py -p no:cacheprovider
+先失败：`app.data.normalize` 模块缺失；实现后 3 passed。
+
+.\.venv\Scripts\python.exe -m pytest tests\test_data_schema.py -p no:cacheprovider
+先失败：`app.data.schema` 模块缺失；实现后 6 passed。
+
+.\.venv\Scripts\python.exe -m pytest tests\test_trading_calendar_service.py -p no:cacheprovider
+先失败：`app.data.calendar` 模块缺失；实现后 3 passed。
+
+.\.venv\Scripts\python.exe -m pytest tests\test_market_data_store_bulk_upsert.py -p no:cacheprovider
+先失败：bulk upsert 方法缺失；实现后 3 passed。
+
+.\.venv\Scripts\python.exe -m pytest tests\test_data_normalize.py tests\test_data_schema.py tests\test_trading_calendar_service.py tests\test_market_data_store_bulk_upsert.py tests\test_market_data_sync.py tests\test_market_data_store_daily_basic.py tests\test_data_coverage.py tests\test_universe_service.py -p no:cacheprovider
+42 passed
+
+.\.venv\Scripts\python.exe -m pytest -p no:cacheprovider
+先失败：5 failed, 209 passed，原因是旧 FakeProvider 只返回 `ts_code/trade_date/close`，不满足新的 canonical daily schema；空数据也被 schema validation 误归为 sync_failed。补齐测试假数据字段并让空数据保持 rows=0 后，214 passed, 1 warning。
+
+.\.venv\Scripts\python.exe -m ruff check --no-cache
+All checks passed!
 ```
 
 ## 2026-07-07 电脑A开发汇总

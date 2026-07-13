@@ -37,7 +37,7 @@ class MarketDataStore:
         return self.base_dir / "stock" / "daily_basic" / f"code={code}" / "data.parquet"
 
     def write_stock_basic(self, data: pd.DataFrame) -> Path:
-        return self._write(data, self.stock_basic_path)
+        return self._write(_sort_stock_basic(data), self.stock_basic_path)
 
     def write_trade_calendar(self, data: pd.DataFrame, *, exchange: str = "SSE") -> Path:
         return self._write(data, self.trade_calendar_path(exchange))
@@ -48,8 +48,15 @@ class MarketDataStore:
         *,
         asset_type: AssetType | str,
         code: str,
+        overwrite: bool = False,
     ) -> Path:
-        return self._write(data, self.daily_bars_path(asset_type, code))
+        path = self.daily_bars_path(asset_type, code)
+        if overwrite or not path.exists():
+            return self._write(_sort_trade_date_data(data, "daily bars"), path)
+
+        existing = pd.read_parquet(path)
+        merged = pd.concat([existing, data], ignore_index=True)
+        return self._write(_sort_trade_date_data(merged, "daily bars"), path)
 
     def write_daily_basic(
         self,
@@ -83,6 +90,36 @@ class MarketDataStore:
 
         return BatchWriteResult(rows=len(data), files=len(paths), paths=paths)
 
+    def bulk_upsert_daily_bars(
+        self,
+        data: pd.DataFrame,
+        *,
+        overwrite: bool = False,
+    ) -> BatchWriteResult:
+        if "ts_code" not in data.columns:
+            msg = "daily bars batch data must include ts_code"
+            raise ValueError(msg)
+
+        paths: list[Path] = []
+        for code, group in data.groupby("ts_code", sort=True):
+            path = self.write_daily_bars(
+                group.reset_index(drop=True),
+                asset_type=AssetType.STOCK,
+                code=str(code),
+                overwrite=overwrite,
+            )
+            paths.append(path)
+
+        return BatchWriteResult(rows=len(data), files=len(paths), paths=paths)
+
+    def bulk_upsert_daily_basic(
+        self,
+        data: pd.DataFrame,
+        *,
+        overwrite: bool = False,
+    ) -> BatchWriteResult:
+        return self.upsert_daily_basic_batch(data, overwrite=overwrite)
+
     def has_stock_basic(self) -> bool:
         return self.stock_basic_path.exists()
 
@@ -102,8 +139,23 @@ class MarketDataStore:
 
 
 def _sort_daily_basic(data: pd.DataFrame) -> pd.DataFrame:
+    return _sort_trade_date_data(data, "daily basic")
+
+
+def _sort_stock_basic(data: pd.DataFrame) -> pd.DataFrame:
+    if "ts_code" not in data.columns:
+        msg = "stock basic data must include ts_code"
+        raise ValueError(msg)
+    return (
+        data.drop_duplicates(subset=["ts_code"], keep="last")
+        .sort_values("ts_code")
+        .reset_index(drop=True)
+    )
+
+
+def _sort_trade_date_data(data: pd.DataFrame, dataset: str) -> pd.DataFrame:
     if "trade_date" not in data.columns:
-        msg = "daily basic data must include trade_date"
+        msg = f"{dataset} data must include trade_date"
         raise ValueError(msg)
     return (
         data.drop_duplicates(subset=["trade_date"], keep="last")

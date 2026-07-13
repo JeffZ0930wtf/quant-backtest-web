@@ -14,7 +14,11 @@ DEFAULT_STOCK_BASIC_FIELDS = ",".join(
         "area",
         "industry",
         "market",
+        "exchange",
+        "list_status",
         "list_date",
+        "delist_date",
+        "is_hs",
     ]
 )
 

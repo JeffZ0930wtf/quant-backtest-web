@@ -160,8 +160,8 @@ class FakeProvider:
     ) -> pd.DataFrame:
         return pd.DataFrame(
             [
-                {"ts_code": ts_code, "trade_date": "20260101", "open": 10.0, "close": 10.0},
-                {"ts_code": ts_code, "trade_date": "20260131", "open": 12.0, "close": 12.0},
+                _bar(ts_code, "20260101", 10.0),
+                _bar(ts_code, "20260131", 12.0),
             ]
         )
 
@@ -181,3 +181,16 @@ class FailingProvider(FakeProvider):
         end_date: str | None = None,
     ) -> pd.DataFrame:
         raise ValueError("Tushare token is not configured")
+
+
+def _bar(code: str, trade_date: str, close: float) -> dict[str, object]:
+    return {
+        "ts_code": code,
+        "trade_date": trade_date,
+        "open": close,
+        "high": close,
+        "low": close,
+        "close": close,
+        "volume": 10000.0,
+        "amount": 100000.0,
+    }
