@@ -151,6 +151,10 @@ class FakeTushareClient:
     def __init__(self) -> None:
         self.calls: list[dict[str, str | None]] = []
 
+    def daily(self, **kwargs) -> pd.DataFrame:
+        self.calls.append(kwargs)
+        return pd.DataFrame([{"ts_code": "000001.SZ", "trade_date": kwargs.get("trade_date", "20260102")}])
+
     def daily_basic(self, **kwargs) -> pd.DataFrame:
         self.calls.append(kwargs)
         return pd.DataFrame([{"ts_code": kwargs.get("ts_code", "000001.SZ"), "trade_date": kwargs.get("trade_date", "20260102")}])
@@ -349,6 +353,23 @@ def test_tushare_provider_fetches_daily_basic_by_trade_date() -> None:
         {
             "trade_date": "20260102",
             "fields": "ts_code,trade_date,total_mv",
+        }
+    ]
+
+
+def test_tushare_provider_fetches_daily_by_trade_date() -> None:
+    client = FakeTushareClient()
+    provider = TushareProvider(token="token", client=client)
+
+    provider.fetch_daily_by_trade_date(
+        trade_date="20260102",
+        fields="ts_code,trade_date,close",
+    )
+
+    assert client.calls == [
+        {
+            "trade_date": "20260102",
+            "fields": "ts_code,trade_date,close",
         }
     ]
 

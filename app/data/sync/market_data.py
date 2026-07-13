@@ -40,6 +40,13 @@ class MarketDataProvider(Protocol):
     ) -> pd.DataFrame:
         ...
 
+    def fetch_daily_by_trade_date(
+        self,
+        *,
+        trade_date: str,
+    ) -> pd.DataFrame:
+        ...
+
     def fetch_index_daily(
         self,
         *,

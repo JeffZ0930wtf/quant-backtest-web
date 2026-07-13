@@ -140,6 +140,17 @@ class TushareProvider:
             fields=fields,
         )
 
+    def fetch_daily_by_trade_date(
+        self,
+        *,
+        trade_date: str,
+        fields: str = DEFAULT_DAILY_FIELDS,
+    ) -> pd.DataFrame:
+        return self._client().daily(
+            trade_date=trade_date,
+            fields=fields,
+        )
+
     def fetch_stock_daily_basic(
         self,
         *,
