@@ -1,4 +1,4 @@
-﻿# Full Market Sync Slice 3 Implementation Plan
+# Full Market Sync Slice 3 Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 

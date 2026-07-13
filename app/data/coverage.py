@@ -20,6 +20,10 @@ class StockCoverage(BaseModel):
     daily_basic_range_ready_count: int | None = None
     daily_exact_date_ready_count: int | None = None
     daily_basic_exact_date_ready_count: int | None = None
+    daily_ready_ratio: float | None = None
+    daily_basic_ready_ratio: float | None = None
+    daily_health: str = "missing"
+    daily_basic_health: str = "missing"
     start_date: str | None = None
     end_date: str | None = None
     trade_date: str | None = None
@@ -39,16 +43,29 @@ class DataCoverageService:
     ) -> StockCoverage:
         daily_files = self._dataset_files("daily")
         daily_basic_files = self._dataset_files("daily_basic")
+        stock_basic_count = self._stock_basic_count()
+        daily_range_ready_count = self._range_ready_count(daily_files, start_date, end_date)
+        daily_basic_range_ready_count = self._range_ready_count(daily_basic_files, start_date, end_date)
+        daily_exact_date_ready_count = self._exact_date_ready_count(daily_files, trade_date)
+        daily_basic_exact_date_ready_count = self._exact_date_ready_count(daily_basic_files, trade_date)
+        daily_ready_count = daily_exact_date_ready_count if trade_date else len(daily_files)
+        daily_basic_ready_count = daily_basic_exact_date_ready_count if trade_date else len(daily_basic_files)
+        daily_ready_ratio, daily_health = self._health(daily_ready_count, stock_basic_count)
+        daily_basic_ready_ratio, daily_basic_health = self._health(daily_basic_ready_count, stock_basic_count)
         return StockCoverage(
             stock_basic_exists=self.store.has_stock_basic(),
             trade_calendar_exists=self.store.has_trade_calendar("SSE"),
-            stock_basic_count=self._stock_basic_count(),
+            stock_basic_count=stock_basic_count,
             daily_file_count=len(daily_files),
             daily_basic_file_count=len(daily_basic_files),
-            daily_range_ready_count=self._range_ready_count(daily_files, start_date, end_date),
-            daily_basic_range_ready_count=self._range_ready_count(daily_basic_files, start_date, end_date),
-            daily_exact_date_ready_count=self._exact_date_ready_count(daily_files, trade_date),
-            daily_basic_exact_date_ready_count=self._exact_date_ready_count(daily_basic_files, trade_date),
+            daily_range_ready_count=daily_range_ready_count,
+            daily_basic_range_ready_count=daily_basic_range_ready_count,
+            daily_exact_date_ready_count=daily_exact_date_ready_count,
+            daily_basic_exact_date_ready_count=daily_basic_exact_date_ready_count,
+            daily_ready_ratio=daily_ready_ratio,
+            daily_basic_ready_ratio=daily_basic_ready_ratio,
+            daily_health=daily_health,
+            daily_basic_health=daily_basic_health,
             start_date=start_date,
             end_date=end_date,
             trade_date=trade_date,
@@ -59,6 +76,19 @@ class DataCoverageService:
         if not self.store.has_stock_basic():
             return 0
         return len(DuckDBMarketData(self.store).stock_basic(fields=["ts_code"]))
+
+    def _health(self, ready_count: int | None, total_count: int) -> tuple[float | None, str]:
+        if total_count <= 0:
+            return None, "missing"
+        ready = ready_count or 0
+        ratio = ready / total_count
+        if ready == 0:
+            return ratio, "missing"
+        if ratio >= 0.95:
+            return ratio, "good"
+        if ratio >= 0.80:
+            return ratio, "warning"
+        return ratio, "bad"
 
     def _dataset_files(self, dataset: str) -> list[Path]:
         root = self.store.base_dir / "stock" / dataset

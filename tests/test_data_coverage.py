@@ -25,6 +25,10 @@ def test_stock_coverage_reports_lightweight_file_counts(tmp_path) -> None:
         "daily_basic_range_ready_count": None,
         "daily_exact_date_ready_count": None,
         "daily_basic_exact_date_ready_count": None,
+        "daily_ready_ratio": 0.5,
+        "daily_basic_ready_ratio": 0.5,
+        "daily_health": "bad",
+        "daily_basic_health": "bad",
         "start_date": None,
         "end_date": None,
         "trade_date": None,
@@ -59,6 +63,21 @@ def test_stock_coverage_checks_exact_trade_date(tmp_path) -> None:
     assert coverage.daily_exact_date_ready_count == 1
     assert coverage.daily_basic_exact_date_ready_count == 1
     assert coverage.trade_date == "20260102"
+
+
+def test_stock_coverage_reports_ready_ratio_and_health(tmp_path) -> None:
+    store = MarketDataStore(tmp_path)
+    store.write_stock_basic(pd.DataFrame([{"ts_code": "000001.SZ"}, {"ts_code": "600000.SH"}]))
+    store.write_daily_bars(_bars("000001.SZ", "20260102", "20260105"), asset_type="stock", code="000001.SZ")
+
+    coverage = DataCoverageService(store).stock_coverage(trade_date="20260102")
+
+    assert coverage.daily_file_count == 1
+    assert coverage.daily_exact_date_ready_count == 1
+    assert coverage.daily_ready_ratio == 0.5
+    assert coverage.daily_health == "bad"
+    assert coverage.daily_basic_ready_ratio == 0.0
+    assert coverage.daily_basic_health == "missing"
 
 
 def _bars(code: str, start_date: str, end_date: str) -> pd.DataFrame:

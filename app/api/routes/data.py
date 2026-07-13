@@ -11,6 +11,7 @@ from app.data.providers.tushare_provider import TushareProvider
 from app.data.storage.duckdb_market_data import DuckDBMarketData
 from app.data.storage.parquet_store import MarketDataStore
 from app.data.sync.market_data import sync_daily_basic_by_trade_date
+from app.data.sync.runs import SyncRunStore
 from app.data.sync.scope_sync import ScopeSyncService
 from app.market.history import MarketHistoryService
 from app.market.scope import AssetType, MarketScope
@@ -29,7 +30,7 @@ def data_status(
     start_date: str | None = None,
     end_date: str | None = None,
     trade_date: str | None = None,
-) -> dict[str, bool | int | str | list[str] | None]:
+) -> dict[str, object]:
     settings: Settings = request.app.state.settings
     store = MarketDataStore(settings.paths.data_dir)
     coverage = DataCoverageService(store).stock_coverage(
@@ -49,11 +50,21 @@ def data_status(
         "daily_basic_range_ready_count": coverage.daily_basic_range_ready_count,
         "daily_exact_date_ready_count": coverage.daily_exact_date_ready_count,
         "daily_basic_exact_date_ready_count": coverage.daily_basic_exact_date_ready_count,
+        "daily_ready_ratio": coverage.daily_ready_ratio,
+        "daily_basic_ready_ratio": coverage.daily_basic_ready_ratio,
+        "daily_health": coverage.daily_health,
+        "daily_basic_health": coverage.daily_basic_health,
         "start_date": coverage.start_date,
         "end_date": coverage.end_date,
         "trade_date": coverage.trade_date,
         "warnings": coverage.warnings,
     }
+
+
+@router.get("/sync-runs")
+def sync_runs(request: Request, limit: int = 20) -> list[dict[str, object]]:
+    settings: Settings = request.app.state.settings
+    return [record.to_dict() for record in SyncRunStore(settings.paths.data_dir).list(limit=limit)]
 
 
 @router.get("/history/{asset_type}/{code}")

@@ -104,6 +104,22 @@ def test_cli_data_status_outputs_daily_basic_coverage(tmp_path, monkeypatch) -> 
     assert payload["daily_basic_range_ready_count"] is None
 
 
+def test_cli_data_status_outputs_health_fields(tmp_path, monkeypatch) -> None:
+    store = MarketDataStore(tmp_path)
+    store.write_stock_basic(pd.DataFrame([{"ts_code": "000001.SZ"}]))
+    monkeypatch.setenv("QUANT_DATA_DIR", tmp_path.as_posix())
+    get_settings.cache_clear()
+
+    result = CliRunner().invoke(cli, ["data", "status"])
+
+    assert result.exit_code == 0
+    payload = json.loads(result.output)
+    assert "daily_ready_ratio" in payload
+    assert "daily_basic_ready_ratio" in payload
+    assert "daily_health" in payload
+    assert "daily_basic_health" in payload
+
+
 def test_cli_sync_stock_daily_basic_writes_normalized_data(tmp_path, monkeypatch) -> None:
     store = MarketDataStore(tmp_path)
     monkeypatch.setattr(cli_module, "_provider_and_store", lambda: (FakeDailyBasicProvider(), store))

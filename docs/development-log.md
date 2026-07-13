@@ -20,6 +20,7 @@ D:\Desktop\quant-backtest-web
 - 按 Slice 1 plan 开始实现全 A 数据底座第一批后端能力：`stock_basic` schema 扩展、Normalize Layer、Schema Validation、TradingCalendarService 和 bulk parquet upsert。
 - 按 Slice 2 plan 继续实现全 A 数据底座第二批后端能力：`DataManifestService`、provider 按交易日拉取全市场 daily 截面接口、`SyncRunStore`。
 - 按 Slice 3 plan 实现全市场批量同步 CLI：新增 `FullMarketSyncService`、全市场日线按交易日同步、daily basic 区间同步、dry-run 估算、同步记录落盘和 manifest batch 更新。
+- 按 Slice 4 plan 增强数据覆盖率状态：新增 ready ratio、health 字段、只读 `/data/sync-runs`，并扩展 `/data/status` 与 CLI `data status` 输出。
 
 今日新增或重点修改：
 - `docs/superpowers/specs/2026-07-13-all-a-universe-batch-sync-design.md`：新增全 A 股票池与批量行情同步设计，覆盖数据契约、交易日历服务、批量同步服务、同步记录、覆盖率增强、`UniverseService` 增强、CLI/API/前端边界、错误处理、测试策略和实施顺序。
@@ -48,6 +49,11 @@ D:\Desktop\quant-backtest-web
 - `app/cli.py`：新增 `data sync-full-market-daily` 和 `data sync-daily-basic-range`，支持 `--dry-run`、`--coverage-mode`、`--skip-existing`、`--continue-on-error`、`--sleep-seconds`。
 - `tests/test_full_market_sync.py`：新增全市场日线同步、daily basic 区间同步和 dry-run 单元测试。
 - `tests/test_data_cli.py`：新增全市场日线 dry-run CLI 和 daily basic range 执行 CLI 测试。
+- `docs/superpowers/plans/2026-07-13-data-coverage-status-slice-4.md`：完成 Slice 4 实施计划。
+- `app/data/coverage.py`：`StockCoverage` 新增 `daily_ready_ratio`、`daily_basic_ready_ratio`、`daily_health`、`daily_basic_health`。
+- `app/api/routes/data.py`：新增只读 `GET /data/sync-runs`，并扩展 `/data/status` 输出健康度字段；修正返回注解避免 ready ratio 被 FastAPI 序列化为布尔值。
+- `app/cli.py`：`data status` 输出新增 ready ratio 和 health 字段。
+- `tests/test_data_coverage.py`、`tests/test_data_api.py`、`tests/test_data_cli.py`、`tests/test_health.py`：补充 Slice 4 覆盖率、API、CLI 和旧契约回归测试。
 - `docs/development-log.md`：记录本次设计文档工作。
 
 今日验证：
@@ -126,6 +132,27 @@ All checks passed!
 
 .\.venv\Scripts\python.exe -m pytest -p no:cacheprovider
 228 passed, 1 warning。
+
+.\.venv\Scripts\python.exe -m pytest tests\test_data_coverage.py::test_stock_coverage_reports_ready_ratio_and_health -p no:cacheprovider
+先失败：`StockCoverage` 没有 `daily_ready_ratio` 字段；实现后 `tests\test_data_coverage.py` 4 passed。
+
+.\.venv\Scripts\python.exe -m pytest tests\test_data_api.py::test_data_sync_runs_returns_recent_records -p no:cacheprovider
+先失败：`/data/sync-runs` 返回 404；实现后 `tests\test_data_api.py` 2 passed。
+
+.\.venv\Scripts\python.exe -m pytest tests\test_data_api.py::test_data_status_includes_health_fields tests\test_data_cli.py::test_cli_data_status_outputs_health_fields -p no:cacheprovider
+先失败：API 和 CLI status 缺少 ready ratio / health 字段；实现后目标集合通过。
+
+.\.venv\Scripts\python.exe -m pytest tests\test_data_coverage.py tests\test_data_api.py tests\test_data_cli.py -p no:cacheprovider
+13 passed, 1 warning。
+
+.\.venv\Scripts\python.exe -m pytest tests\test_health.py::test_data_status_reports_local_dataset_presence -p no:cacheprovider
+先发现 `/data/status` 返回注解导致 `1.0` 被序列化为 `true`；修正为 `dict[str, object]` 后 1 passed, 1 warning。
+
+.\.venv\Scripts\python.exe -m pytest -p no:cacheprovider
+232 passed, 1 warning。
+
+.\.venv\Scripts\python.exe -m ruff check --no-cache
+All checks passed!
 ```
 
 ## 2026-07-07 电脑A开发汇总
