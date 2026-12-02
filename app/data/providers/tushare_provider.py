@@ -1,9 +1,59 @@
 from __future__ import annotations
 
+import json
+import urllib.error
+import urllib.request
 from dataclasses import dataclass, field
 from typing import Any
 
 import pandas as pd
+
+NOT_CONFIGURED_MSG = (
+    "Tushare token 未配置：请在页面「设置 → 数据源」填写，或设置环境变量 TUSHARE_TOKEN。"
+)
+
+TUSHARE_ENDPOINT = "http://api.tushare.pro"
+
+
+class HttpTushareClient:
+    """tushare 官方 SDK 的极简替代：直接 POST api.tushare.pro。
+
+    本机没有装 ``tushare`` 包（也不允许临时装包），这里只实现 provider 用到的
+    「任意 api_name + 关键字参数 → DataFrame」这一条路径。
+    """
+
+    def __init__(self, token: str, endpoint: str = TUSHARE_ENDPOINT) -> None:
+        self.token = token
+        self.endpoint = endpoint
+
+    def query(self, api_name: str, **params: object) -> pd.DataFrame:
+        clean = {key: value for key, value in params.items() if value is not None}
+        fields = clean.pop("fields", None)
+        payload: dict[str, object] = {"api_name": api_name, "token": self.token, "params": clean}
+        if fields:
+            payload["fields"] = fields if isinstance(fields, str) else ",".join(fields)
+        body = json.dumps(payload).encode("utf-8")
+        request = urllib.request.Request(
+            self.endpoint, data=body, headers={"Content-Type": "application/json"}
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=30) as response:  # noqa: S310 - 固定地址
+                reply = json.loads(response.read().decode("utf-8"))
+        except (urllib.error.URLError, TimeoutError) as exc:
+            raise ValueError(f"tushare {api_name} 网络失败：{exc}") from exc
+        if reply.get("code") != 0:
+            raise ValueError(f"tushare {api_name} 失败：{reply.get('msg')}")
+        block = reply.get("data") or {}
+        return pd.DataFrame(block.get("items") or [], columns=block.get("fields") or [])
+
+    def __getattr__(self, name: str) -> Any:
+        if name.startswith("_"):
+            raise AttributeError(name)
+
+        def call(**kwargs: object) -> pd.DataFrame:
+            return self.query(name, **kwargs)
+
+        return call
 
 
 DEFAULT_STOCK_BASIC_FIELDS = ",".join(
@@ -86,14 +136,20 @@ class TushareProvider:
         if self.client is not None:
             return self.client
 
-        if not self.token or self.token == "replace-with-your-token":
-            msg = "Tushare token is not configured."
-            raise ValueError(msg)
+        token = (self.token or "").strip()
+        if token == "replace-with-your-token":
+            # 配置文件里的占位符按「没配」处理，避免拿假 token 去请求
+            raise ValueError(NOT_CONFIGURED_MSG)
+        if not token:
+            # 兜底：环境变量 / config/secrets.json / ../amv_bt/.ts_token
+            from app.core.secrets import resolve_tushare_token
+
+            token, _ = resolve_tushare_token()
+        if not token:
+            raise ValueError(NOT_CONFIGURED_MSG)
 
         if self._client_cache is None:
-            import tushare as ts
-
-            self._client_cache = ts.pro_api(self.token)
+            self._client_cache = HttpTushareClient(token)
 
         return self._client_cache
 

@@ -6,13 +6,14 @@ from pydantic import BaseModel
 
 from app.backtest.runs import BacktestRunStatus, BacktestRunStore
 from app.core.config import Settings
+from app.data.availability import DataAvailabilityService
 from app.data.preparation import DataPreparationService, PreparedAsset
 from app.data.providers.tushare_provider import TushareProvider
 from app.data.storage.duckdb_market_data import DuckDBMarketData
 from app.data.storage.parquet_store import MarketDataStore
 from app.market.history import MarketHistoryService
 from app.market.scope import MarketScope
-from app.strategy.registry import get_strategy
+from app.strategy.registry import get_strategy, get_strategy_parameters, list_strategies
 from app.strategy.runner import run_strategy
 
 
@@ -22,6 +23,26 @@ router = APIRouter(prefix="/strategy", tags=["strategy"])
 class StrategyRunRequest(BaseModel):
     strategy_name: str
     scope: MarketScope
+    params: dict[str, object] | None = None
+
+
+@router.get("")
+def strategy_list() -> dict[str, object]:
+    return {"strategies": list_strategies()}
+
+
+@router.get("/list")
+def strategy_list_alias() -> list[dict[str, object]]:
+    """给前端用的别名（返回裸数组，元素含 name/parameters）。"""
+    return list_strategies()
+
+
+@router.get("/{strategy_name}/parameters")
+def strategy_parameters(strategy_name: str) -> dict[str, object]:
+    try:
+        return {"strategy_name": strategy_name, "parameters": get_strategy_parameters(strategy_name)}
+    except ValueError as exc:
+        return JSONResponse(status_code=404, content={"detail": str(exc)})
 
 
 @router.post("/run")
@@ -32,11 +53,8 @@ def strategy_run(request: Request, body: StrategyRunRequest) -> dict[str, object
     store = MarketDataStore(settings.paths.data_dir)
     history_service = MarketHistoryService(DuckDBMarketData(store))
     try:
-        strategy = get_strategy(body.strategy_name)
-        preparation = DataPreparationService(
-            provider=create_data_provider(settings),
-            store=store,
-        ).prepare(body.scope)
+        strategy = get_strategy(body.strategy_name, body.params)
+        preparation = _prepare_or_use_local(store, settings, body.scope)
         _raise_for_unprepared_assets(preparation)
         result = run_strategy(strategy, body.scope, history_service)
     except ValueError as exc:
@@ -71,6 +89,30 @@ def strategy_run(request: Request, body: StrategyRunRequest) -> dict[str, object
 
 def create_data_provider(settings: Settings) -> TushareProvider:
     return TushareProvider(settings.tushare.token)
+
+
+def _prepare_or_use_local(store: MarketDataStore, settings: Settings, scope: MarketScope) -> dict[str, PreparedAsset]:
+    """本地已有全部标的的日线时直接用，不再联网补齐。
+
+    原因：数据源（tushare）目前只实现了股票/指数侧接口，ETF 在线补数会抛
+    ``Unsupported asset type``；对已经落盘的数据没必要因为它整条回测失败。
+    """
+    if not all(store.has_daily_bars(asset.asset_type, asset.code) for asset in scope.assets):
+        return DataPreparationService(provider=create_data_provider(settings), store=store).prepare(scope)
+
+    availability = DataAvailabilityService(DuckDBMarketData(store))
+    results: dict[str, PreparedAsset] = {}
+    for asset in scope.assets:
+        snapshot = availability.check_asset(asset, scope)
+        results[asset.key] = PreparedAsset(
+            asset=asset,
+            before=snapshot,
+            after=snapshot,
+            synced=False,
+            status="ready",
+            message="local data covers requested range",
+        )
+    return results
 
 
 def _raise_for_unprepared_assets(preparation: dict[str, PreparedAsset]) -> None:

@@ -2,6 +2,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+import numpy as np
+
+from app.backtest.costs import DEFAULT_COST
+from app.backtest.metrics import MetricsInput, compute_metrics, drawdown_series
 from app.backtest.models import BacktestContext, Signal
 from app.strategy.base import (
     BaseStrategy,
@@ -13,42 +17,73 @@ from app.strategy.base import (
     TradeRecord,
 )
 
+DEFAULT_INITIAL_CASH = 1_000_000.0
+
 
 @dataclass(frozen=True)
 class BuyAndHoldStrategy(BaseStrategy):
+    """买入并持有：第一天开盘满仓买入（含成本与整手），一直持有到期末。"""
+
     name: str = "buy-and-hold"
+    initial_cash: float = DEFAULT_INITIAL_CASH
 
     def run(self, context: StrategyContext) -> StrategyResult:
         asset = context.scope.assets[0]
-        data = context.market_data[asset.key]
-        first_close = float(data.iloc[0]["close"])
-        quantity = 1 / first_close
+        data = context.market_data[asset.key].sort_values("trade_date").reset_index(drop=True)
+        cost = DEFAULT_COST
+
+        first_open = float(data.iloc[0]["open"]) if "open" in data.columns else float(data.iloc[0]["close"])
+        fill = cost.buy_fill_price(first_open)
+        quantity = cost.affordable_quantity(self.initial_cash, fill)
+        amount = quantity * fill
+        fee = cost.buy_fee(amount)
+        cash = self.initial_cash - amount - fee
+
+        values: list[float] = []
+        for row in data.itertuples(index=False):
+            values.append(cash + quantity * float(row.close))
+        dds = drawdown_series(values)
         equity_curve = [
             EquityPoint(
                 trade_date=str(row.trade_date),
-                value=float(row.close) * quantity,
-                return_rate=(float(row.close) * quantity) - 1,
+                value=value,
+                return_rate=value / self.initial_cash - 1.0,
+                drawdown=dd,
             )
-            for row in data.itertuples(index=False)
+            for row, value, dd in zip(data.itertuples(index=False), values, dds)
         ]
+
+        last = float(data.iloc[-1]["close"])
+        pnl = (quantity * last * (1 - cost.slippage_bps / 10_000.0)) - (amount + fee)
+        raw = compute_metrics(
+            MetricsInput(
+                # 首日开盘就买入，权益曲线第一点已含成本，补上初始资金作为基准
+                values=[self.initial_cash, *values],
+                round_trip_returns=[pnl / (amount + fee)] if quantity > 0 else [],
+                exposure=1.0 if quantity > 0 else 0.0,
+                turnover=(amount / float(np.mean(values)) * 252 / max(len(values), 1)) if values else 0.0,
+            )
+        )
         return StrategyResult(
             strategy_name=self.name,
             scope=context.scope,
-            payload={
-                "asset_count": len(context.scope.assets),
-            },
+            payload={"asset_count": len(context.scope.assets), "note": "buy on first open, hold to end"},
             equity_curve=equity_curve,
             trades=[
                 TradeRecord(
                     trade_date=str(data.iloc[0]["trade_date"]),
                     asset=asset,
                     side="buy",
-                    price=first_close,
+                    price=fill,
                     quantity=quantity,
-                    amount=1.0,
+                    amount=amount,
+                    fee=fee,
+                    reason="signal",
+                    cash_after=cash,
+                    position_after=quantity,
                 )
             ],
-            metrics=_metrics(equity_curve),
+            metrics=PerformanceMetrics(**raw),
         )
 
 
@@ -62,39 +97,20 @@ class Ma5CrossStrategy(SignalStrategy):
         return self.ma_window + 1
 
     def generate_signal(self, context: BacktestContext) -> Signal:
-        data = context.history.sort_values("trade_date").copy()
-        data["ma"] = data["close"].rolling(self.ma_window).mean()
-        previous = data.iloc[-2]
-        current = data.iloc[-1]
-        previous_close = float(previous["close"])
-        current_close = float(current["close"])
-        previous_ma = float(previous["ma"])
-        current_ma = float(current["ma"])
+        data = context.history.sort_values("trade_date")
+        closes = data["close"].to_numpy(dtype=float)
+        if len(closes) < self.ma_window + 1:
+            return Signal.HOLD
+        ma = float(np.mean(closes[-self.ma_window :]))
+        prev_ma = float(np.mean(closes[-self.ma_window - 1 : -1]))
+        prev_close = float(closes[-2])
+        current_close = float(closes[-1])
 
-        if previous_close <= previous_ma and current_close > current_ma:
+        if prev_close <= prev_ma and current_close > ma:
             return Signal.BUY
-        if previous_close >= previous_ma and current_close < current_ma:
+        if prev_close >= prev_ma and current_close < ma:
             return Signal.SELL
         return Signal.HOLD
 
     def result_payload(self) -> dict[str, int]:
         return {"ma_window": self.ma_window}
-
-
-def _metrics(equity_curve: list[EquityPoint]) -> PerformanceMetrics:
-    if not equity_curve:
-        return PerformanceMetrics()
-
-    peak = equity_curve[0].value
-    max_drawdown = 0.0
-    for item in equity_curve:
-        peak = max(peak, item.value)
-        if peak:
-            max_drawdown = max(max_drawdown, 1 - (item.value / peak))
-
-    return PerformanceMetrics(
-        start_value=equity_curve[0].value,
-        end_value=equity_curve[-1].value,
-        total_return=(equity_curve[-1].value / equity_curve[0].value) - 1,
-        max_drawdown=max_drawdown,
-    )

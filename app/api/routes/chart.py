@@ -9,8 +9,13 @@ from fastapi.responses import JSONResponse
 from app.core.config import Settings
 from app.data.storage.duckdb_market_data import DuckDBMarketData
 from app.data.storage.parquet_store import MarketDataStore
-from app.indicators.calculators import calculate_indicator
-from app.indicators.models import ChartDataRequest, ChartDataResponse, IndicatorDefinition, IndicatorResult
+from app.indicators.calculators import calculate_custom_indicators, calculate_indicator
+from app.indicators.models import (
+    ChartDataRequest,
+    ChartDataResponse,
+    IndicatorDefinition,
+    IndicatorResult,
+)
 from app.indicators.registry import get_indicator_definition, list_indicator_definitions
 from app.market.history import MarketHistoryService
 from app.market.scope import MarketScope
@@ -49,8 +54,16 @@ def chart_data(request: Request, body: ChartDataRequest) -> object:
                 status_code=413,
                 content={"detail": f"Chart data exceeds {MAX_CHART_BARS} bars. Please narrow the date range."},
             )
+        # 指标在**完整区间**上算，之后才截取最后 bars 根——
+        # 否则 MA60 这类指标在窗口开头会缺一截。
         overlays = _calculate_results(data, body.overlays, "overlay")
         panes = _calculate_results(data, body.panes, "pane")
+        custom_overlay, custom_pane, custom_warnings = _calculate_custom(body.custom, data)
+        overlays.extend(custom_overlay)
+        panes.extend(custom_pane)
+        total_bars = len(data)
+        if body.bars and total_bars > body.bars:
+            data, overlays, panes = _tail_slice(data, overlays, panes, body.bars)
     except LookupError as exc:
         return JSONResponse(status_code=404, content={"detail": str(exc)})
     except ValueError as exc:
@@ -58,11 +71,11 @@ def chart_data(request: Request, body: ChartDataRequest) -> object:
         return JSONResponse(status_code=status_code, content={"detail": str(exc)})
 
     all_results = [*overlays, *panes]
-    warnings = [warning for result in all_results for warning in result.warnings]
+    warnings = [warning for result in all_results for warning in result.warnings] + custom_warnings
     response = ChartDataResponse(
         asset=body.asset,
-        start_date=actual_start_date,
-        end_date=actual_end_date,
+        start_date=str(data["trade_date"].iloc[0]) if len(data) else actual_start_date,
+        end_date=str(data["trade_date"].iloc[-1]) if len(data) else actual_end_date,
         frequency=body.frequency,
         adjust=body.adjust,
         candles=_candles(data),
@@ -70,9 +83,13 @@ def chart_data(request: Request, body: ChartDataRequest) -> object:
         panes=panes,
         meta={
             "data_count": len(data),
+            "total_bars": total_bars,
+            "bars_returned": len(data),
+            "bars_requested": body.bars or 0,
             "indicator_count": len(all_results),
-            "first_trade_date": actual_start_date,
-            "latest_trade_date": actual_end_date,
+            "custom_count": len(custom_overlay) + len(custom_pane),
+            "first_trade_date": str(data["trade_date"].iloc[0]) if len(data) else actual_start_date,
+            "latest_trade_date": str(data["trade_date"].iloc[-1]) if len(data) else actual_end_date,
             "visible_bars_hint": min(max(len(data), 60), 140),
             "generated_at": datetime.now(timezone.utc).isoformat(),
             "source": "local",
@@ -80,6 +97,53 @@ def chart_data(request: Request, body: ChartDataRequest) -> object:
         warnings=warnings,
     )
     return response
+
+
+def _calculate_custom(
+    requests: list,
+    data: pd.DataFrame,
+) -> tuple[list[IndicatorResult], list[IndicatorResult], list[str]]:
+    overlay_requests = [item for item in requests if item.location == "overlay"]
+    pane_requests = [item for item in requests if item.location == "pane"]
+    overlay, warnings_a = calculate_custom_indicators(overlay_requests, data)
+    pane, warnings_b = calculate_custom_indicators(pane_requests, data)
+    return overlay, pane, [*warnings_a, *warnings_b]
+
+
+def _tail_slice(
+    data: pd.DataFrame,
+    overlays: list[IndicatorResult],
+    panes: list[IndicatorResult],
+    bars: int,
+) -> tuple[pd.DataFrame, list[IndicatorResult], list[IndicatorResult]]:
+    if bars <= 0 or len(data) <= bars:
+        return data, overlays, panes
+    tail = data.iloc[-bars:]
+    first_date = str(tail["trade_date"].iloc[0])
+    return (
+        tail.reset_index(drop=True),
+        _slice_results(overlays, first_date),
+        _slice_results(panes, first_date),
+    )
+
+
+def _slice_results(results: list[IndicatorResult], first_date: str) -> list[IndicatorResult]:
+    sliced: list[IndicatorResult] = []
+    for result in results:
+        series = [
+            item.model_copy(
+                update={
+                    "points": [
+                        point
+                        for point in item.points
+                        if str(point.get("trade_date") or "") >= first_date
+                    ]
+                }
+            )
+            for item in result.series
+        ]
+        sliced.append(result.model_copy(update={"series": series}))
+    return sliced
 
 
 def _validate_indicator_requests(requests: list, location: str) -> None:

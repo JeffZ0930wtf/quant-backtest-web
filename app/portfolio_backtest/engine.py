@@ -3,6 +3,7 @@ from __future__ import annotations
 import pandas as pd
 
 from app.assets.normalization import normalize_stock_code
+from app.backtest.metrics import MetricsInput, compute_metrics
 from app.portfolio_backtest.account import PortfolioAccount
 from app.portfolio_backtest.models import (
     DailySelection,
@@ -167,22 +168,12 @@ class PortfolioBacktestEngine:
 
 def _metrics(equity_curve: list[EquityPoint]) -> PerformanceMetrics:
     if not equity_curve:
-        return PerformanceMetrics(start_value=0.0, end_value=0.0, total_return=0.0, max_drawdown=0.0)
+        return PerformanceMetrics()
     values = [item.value for item in equity_curve]
-    start_value = values[0]
-    end_value = values[-1]
-    peak = values[0]
-    max_drawdown = 0.0
-    for value in values:
-        peak = max(peak, value)
-        drawdown = value / peak - 1 if peak else 0.0
-        max_drawdown = min(max_drawdown, drawdown)
-    return PerformanceMetrics(
-        start_value=start_value,
-        end_value=end_value,
-        total_return=round(end_value / start_value - 1, 10) if start_value else 0.0,
-        max_drawdown=round(max_drawdown, 10),
+    raw = compute_metrics(
+        MetricsInput(values=values, round_trip_returns=[], exposure=0.0, turnover=0.0)
     )
+    return PerformanceMetrics(**raw)
 
 
 def _dedupe_new(existing: list[str], incoming: list[str]) -> list[str]:

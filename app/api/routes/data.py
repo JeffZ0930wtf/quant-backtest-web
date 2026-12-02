@@ -1,12 +1,14 @@
-﻿from __future__ import annotations
+from __future__ import annotations
 
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
+from app.assets.catalog import load_catalog
 from app.core.config import Settings
 from app.data.availability import DataAvailabilityService
 from app.data.coverage import DataCoverageService
+from app.data.coverage_index import CoverageIndex
 from app.data.providers.tushare_provider import TushareProvider
 from app.data.storage.duckdb_market_data import DuckDBMarketData
 from app.data.storage.parquet_store import MarketDataStore
@@ -65,6 +67,59 @@ def data_status(
 def sync_runs(request: Request, limit: int = 20) -> list[dict[str, object]]:
     settings: Settings = request.app.state.settings
     return [record.to_dict() for record in SyncRunStore(settings.paths.data_dir).list(limit=limit)]
+
+
+@router.get("/coverage")
+def data_coverage(
+    request: Request,
+    asset_type: str = "stock",
+    q: str = "",
+    limit: int = 200,
+    offset: int = 0,
+    order: str = "code",
+    descending: bool = False,
+    refresh: bool = False,
+) -> dict[str, object]:
+    """已入库标的的起止区间清单（按 parquet 元数据扫描，带磁盘缓存）。"""
+
+    settings: Settings = request.app.state.settings
+    data_dir = settings.paths.data_dir
+    kind = (asset_type or "stock").strip().lower()
+    if kind not in ("stock", "etf", "index"):
+        return JSONResponse(
+            status_code=400,
+            content={"detail": f"不支持的资产类型 {asset_type}（可用：stock / etf / index）"},
+        )
+
+    index = CoverageIndex(data_dir)
+    payload = index.load(refresh=refresh)
+    page = index.query(
+        payload,
+        asset_type=kind,
+        keyword=q,
+        limit=max(1, min(int(limit or 200), 2000)),
+        offset=max(0, int(offset or 0)),
+        order=order,
+        descending=descending,
+    )
+
+    names: dict[str, str] = {}
+    if any(not row.get("name") for row in page["rows"]):
+        try:
+            for code, meta in load_catalog(data_dir).items():
+                names[code] = meta.name
+        except Exception:  # 名称表缺失不影响区间展示
+            names = {}
+        for row in page["rows"]:
+            if not row.get("name"):
+                row["name"] = names.get(row["code"], "")
+
+    return {
+        "asset_type": kind,
+        "generated_at": payload.get("generated_at"),
+        "summary": index.summary(payload, kind),
+        **page,
+    }
 
 
 @router.get("/history/{asset_type}/{code}")

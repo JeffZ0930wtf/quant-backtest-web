@@ -6,6 +6,7 @@ import pandas as pd
 import pytest
 
 from app.backtest.models import BacktestContext, Signal
+from app.backtest.costs import DEFAULT_COST
 from app.data.storage.duckdb_market_data import DuckDBMarketData
 from app.data.storage.parquet_store import MarketDataStore
 from app.market.history import MarketHistoryService
@@ -131,8 +132,13 @@ def test_run_strategy_dispatches_signal_strategy_to_backtest_engine(tmp_path) ->
     assert result.strategy_name == "always_buy"
     assert len(result.trades) == 1
     assert result.trades[0].trade_date == "20260102"
-    assert result.trades[0].price == 10.0
-    assert result.equity_curve[-1].value == pytest.approx(1.2)
+    # 次日开盘成交：t 日信号、t+1 开盘价 10.0 买入（含 2bp 滑点），整手 100 股
+    fill = DEFAULT_COST.buy_fill_price(10.0)
+    quantity = DEFAULT_COST.affordable_quantity(1_000_000.0, fill)
+    cash = 1_000_000.0 - quantity * fill - DEFAULT_COST.buy_fee(quantity * fill)
+    assert result.trades[0].price == pytest.approx(fill)
+    assert result.trades[0].quantity == pytest.approx(quantity)
+    assert result.equity_curve[-1].value == pytest.approx(cash + quantity * 12.0)
 
 
 def test_get_strategy_returns_strategy_metadata() -> None:

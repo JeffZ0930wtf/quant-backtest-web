@@ -92,37 +92,47 @@ def test_strategy_run_api_runs_buy_and_hold(tmp_path) -> None:
 
 
 def _assert_buy_and_hold_backtest_result(payload: dict) -> None:
+    from app.backtest.costs import DEFAULT_COST
+
+    initial = 1_000_000.0
+    fill = DEFAULT_COST.buy_fill_price(10.5)
+    quantity = DEFAULT_COST.affordable_quantity(initial, fill)
+    fee = DEFAULT_COST.buy_fee(quantity * fill)
+    cash = initial - quantity * fill - fee
+    end_value = cash + quantity * 10.2
+
     assert payload["payload"]["asset_count"] == 1
     if "data_preparation" in payload["payload"]:
         assert payload["payload"]["data_preparation"]["stock:000001.SZ"]["status"] == "ready"
-    assert payload["equity_curve"] == [
-        {
-            "trade_date": "20260102",
-            "value": 1.0,
-            "return_rate": 0.0,
-        },
-        {
-            "trade_date": "20260105",
-            "value": pytest.approx(10.2 / 10.5),
-            "return_rate": pytest.approx((10.2 / 10.5) - 1),
-        },
-    ]
-    assert payload["trades"] == [
-        {
-            "trade_date": "20260102",
-            "asset": {"asset_type": "stock", "code": "000001.SZ"},
-            "side": "buy",
-            "price": 10.5,
-            "quantity": pytest.approx(1 / 10.5),
-            "amount": 1.0,
-        }
-    ]
-    assert payload["metrics"] == {
-        "start_value": 1.0,
-        "end_value": pytest.approx(10.2 / 10.5),
-        "total_return": pytest.approx((10.2 / 10.5) - 1),
-        "max_drawdown": pytest.approx(1 - (10.2 / 10.5)),
-    }
+
+    curve = payload["equity_curve"]
+    assert [point["trade_date"] for point in curve] == ["20260102", "20260105"]
+    # 买入当天就吃成本，所以第一个点已经低于初始资金
+    assert curve[0]["value"] == pytest.approx(cash + quantity * 10.5)
+    assert curve[0]["return_rate"] == pytest.approx((cash + quantity * 10.5) / initial - 1)
+    assert curve[0]["drawdown"] == pytest.approx(0.0)
+    assert curve[1]["value"] == pytest.approx(end_value)
+    assert curve[1]["return_rate"] == pytest.approx(end_value / initial - 1)
+
+    trades = payload["trades"]
+    assert len(trades) == 1
+    buy = trades[0]
+    assert buy["trade_date"] == "20260102"
+    assert buy["asset"] == {"asset_type": "stock", "code": "000001.SZ"}
+    assert buy["side"] == "buy"
+    assert buy["price"] == pytest.approx(fill)
+    assert buy["quantity"] == pytest.approx(quantity)
+    assert buy["amount"] == pytest.approx(quantity * fill)
+    assert buy["fee"] == pytest.approx(fee)
+    assert buy["reason"] == "signal"
+
+    metrics = payload["metrics"]
+    assert metrics["initial_value"] == pytest.approx(initial)
+    assert metrics["final_value"] == pytest.approx(end_value)
+    assert metrics["total_return"] == pytest.approx(end_value / initial - 1)
+    assert metrics["max_drawdown"] < 0  # 负数口径
+    for key in ("cagr", "volatility", "sharpe", "sortino", "calmar", "exposure", "turnover", "win_rate"):
+        assert key in metrics
 
 
 def test_strategy_run_api_rejects_unknown_strategy(tmp_path) -> None:

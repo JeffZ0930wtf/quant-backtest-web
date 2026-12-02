@@ -73,9 +73,18 @@ class DataCoverageService:
         )
 
     def _stock_basic_count(self) -> int:
-        if not self.store.has_stock_basic():
-            return 0
-        return len(DuckDBMarketData(self.store).stock_basic(fields=["ts_code"]))
+        """基准股票数：本地 stock_basic 只有少量样板行时，用 universe 全量表兜底。"""
+        count = 0
+        if self.store.has_stock_basic():
+            count = len(DuckDBMarketData(self.store).stock_basic(fields=["ts_code"]))
+        universe_file = self.store.base_dir / "universe" / "stock_basic.parquet"
+        if count < 100 and universe_file.exists():
+            try:
+                count = max(count, len(pd.read_parquet(universe_file, columns=["ts_code"])))
+            except Exception:  # 读不出来就用原值
+                pass
+        return count
+
 
     def _health(self, ready_count: int | None, total_count: int) -> tuple[float | None, str]:
         if total_count <= 0:

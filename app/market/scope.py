@@ -1,5 +1,6 @@
-﻿from __future__ import annotations
+from __future__ import annotations
 
+import re
 from enum import Enum
 from typing import Annotated
 
@@ -8,11 +9,70 @@ from pydantic import BaseModel, Field, model_validator
 
 DateText = Annotated[str, Field(pattern=r"^\d{8}$")]
 
+_CODE_PATTERN = re.compile(r"^(?P<code>\d{6})(?P<suffix>\.(?:SZ|SH))?$")
+
+_STOCK_SUFFIX_BY_PREFIX = {
+    "0": ".SZ",
+    "2": ".SZ",
+    "3": ".SZ",
+    "6": ".SH",
+    "9": ".SH",
+}
+
+_ETF_SUFFIX_BY_PREFIX = {
+    "15": ".SZ",
+    "16": ".SZ",
+    "51": ".SH",
+    "56": ".SH",
+    "58": ".SH",
+}
+
 
 class AssetType(str, Enum):
     STOCK = "stock"
+    ETF = "etf"
     INDEX = "index"
     SECTOR = "sector"
+
+
+def normalize_security_code(asset_type: AssetType | str, input_text: str) -> str:
+    """Return the canonical nine-character code (with exchange suffix) for STOCK/ETF."""
+    active_type = asset_type if isinstance(asset_type, AssetType) else AssetType(asset_type)
+    if active_type not in {AssetType.STOCK, AssetType.ETF}:
+        msg = f"Code normalization is only supported for stock/etf, got: {active_type.value}"
+        raise ValueError(msg)
+
+    value = input_text.strip().upper()
+    prefix = f"{active_type.value.upper()}:"
+    if value.startswith(prefix):
+        value = value.split(":", 1)[1].strip()
+
+    match = _CODE_PATTERN.fullmatch(value)
+    if match is None:
+        raise ValueError(_code_format_message(active_type))
+
+    code = match.group("code")
+    suffix = match.group("suffix")
+    if suffix is not None:
+        return f"{code}{suffix.upper()}"
+
+    return f"{code}{_infer_exchange_suffix(active_type, code)}"
+
+
+def _infer_exchange_suffix(asset_type: AssetType, code: str) -> str:
+    if asset_type is AssetType.ETF:
+        suffix = _ETF_SUFFIX_BY_PREFIX.get(code[:2])
+    else:
+        suffix = _STOCK_SUFFIX_BY_PREFIX.get(code[:1])
+    if suffix is None:
+        raise ValueError(_code_format_message(asset_type))
+    return suffix
+
+
+def _code_format_message(asset_type: AssetType) -> str:
+    if asset_type is AssetType.ETF:
+        return "ETF 代码格式应为 512100 或 512100.SH。"
+    return "股票代码格式应为 002074 或 002074.SZ。"
 
 
 class Frequency(str, Enum):
@@ -33,25 +93,10 @@ class AssetRef(BaseModel):
     code: str = Field(min_length=1)
 
     @model_validator(mode="after")
-    def normalize_stock_code(self) -> "AssetRef":
-        if self.asset_type != AssetType.STOCK:
-            return self
-
-        code = self.code.strip().upper()
-        if len(code) == 6 and code.isdigit():
-            if code.startswith(("0", "2", "3")):
-                self.code = f"{code}.SZ"
-                return self
-            if code.startswith(("6", "9")):
-                self.code = f"{code}.SH"
-                return self
-
-        if len(code) == 9 and code[:6].isdigit() and code[6:] in {".SZ", ".SH"}:
-            self.code = code
-            return self
-
-        msg = "股票代码格式应为 002074 或 002074.SZ。"
-        raise ValueError(msg)
+    def normalize_code(self) -> "AssetRef":
+        if self.asset_type in {AssetType.STOCK, AssetType.ETF}:
+            self.code = normalize_security_code(self.asset_type, self.code)
+        return self
 
     @property
     def key(self) -> str:

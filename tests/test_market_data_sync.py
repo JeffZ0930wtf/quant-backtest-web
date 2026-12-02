@@ -314,7 +314,7 @@ def test_sync_daily_history_for_supported_asset_types(
 def test_tushare_provider_requires_configured_token() -> None:
     provider = TushareProvider(token="replace-with-your-token")
 
-    with pytest.raises(ValueError, match="Tushare token is not configured"):
+    with pytest.raises(ValueError, match="Tushare token 未配置"):
         provider.fetch_stock_basic()
 
 

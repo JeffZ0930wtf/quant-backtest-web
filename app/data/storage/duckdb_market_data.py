@@ -1,5 +1,6 @@
-﻿from __future__ import annotations
+from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -8,11 +9,45 @@ import pandas as pd
 import pyarrow.parquet as pq
 
 from app.data.storage.parquet_store import MarketDataStore
-from app.market.scope import AssetType
+from app.market.scope import AdjustMode, AssetType
 
 
 def _quote_identifier(name: str) -> str:
     return '"' + name.replace('"', '""') + '"'
+
+
+def _apply_adjustment(
+    data: pd.DataFrame,
+    adjust_mode: AdjustMode,
+    *,
+    requested_fields: list[str] | None = None,
+) -> pd.DataFrame:
+    if "close" not in data.columns:
+        return data
+
+    result = data.copy()
+    raw_close = result["close"].astype(float)
+    if "adj_factor" in result.columns:
+        factor = result["adj_factor"].astype(float).ffill().bfill()
+    else:
+        factor = pd.Series(1.0, index=result.index)
+    factor = factor.fillna(1.0)
+
+    anchor = 1.0
+    if adjust_mode is AdjustMode.QFQ and not factor.empty:
+        last_factor = float(factor.iloc[-1])
+        anchor = last_factor if math.isfinite(last_factor) and last_factor != 0 else 1.0
+
+    for column in ("open", "high", "low", "close"):
+        if column in result.columns:
+            result[column] = result[column].astype(float) * factor / anchor
+    result["raw_close"] = raw_close
+
+    if requested_fields is not None:
+        keep = set(requested_fields) | {"raw_close", "close"}
+        result = result[[column for column in result.columns if column in keep]]
+
+    return result
 
 
 @dataclass(frozen=True)
@@ -51,19 +86,44 @@ class DuckDBMarketData:
         start_date: str | None = None,
         end_date: str | None = None,
         fields: list[str] | None = None,
+        adjust: AdjustMode | str = AdjustMode.NONE,
     ) -> pd.DataFrame:
+        adjust_mode = AdjustMode(adjust)
         filters: list[tuple[str, str, str]] = []
         if start_date:
             filters.append(("trade_date", ">=", start_date))
         if end_date:
             filters.append(("trade_date", "<=", end_date))
 
-        return self._select_from_parquet(
-            self.store.daily_bars_path(asset_type, code),
-            fields=fields,
+        path = self.store.daily_bars_path(asset_type, code)
+        if adjust_mode is AdjustMode.NONE or not path.exists():
+            return self._select_from_parquet(
+                path,
+                fields=fields,
+                filters=filters,
+                order_by="trade_date",
+            )
+
+        schema = pq.read_schema(path)
+        available_fields = set(schema.names)
+        requested_fields = list(fields) if fields else list(schema.names)
+        unknown_fields = [field for field in requested_fields if field not in available_fields]
+        if unknown_fields:
+            msg = f"Unknown parquet fields: {', '.join(unknown_fields)}"
+            raise ValueError(msg)
+
+        selected_fields = list(requested_fields)
+        for extra_field in ("close", "adj_factor"):
+            if extra_field in available_fields and extra_field not in selected_fields:
+                selected_fields.append(extra_field)
+
+        data = self._select_from_parquet(
+            path,
+            fields=selected_fields,
             filters=filters,
             order_by="trade_date",
         )
+        return _apply_adjustment(data, adjust_mode, requested_fields=fields)
 
     def daily_basic(
         self,

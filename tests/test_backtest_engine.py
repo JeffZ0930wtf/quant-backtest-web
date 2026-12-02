@@ -6,6 +6,7 @@ from typing import Any
 import pandas as pd
 import pytest
 
+from app.backtest.costs import DEFAULT_COST
 from app.backtest.engine import BacktestEngine
 from app.backtest.models import BacktestContext, Signal
 from app.market.scope import AssetRef, MarketScope
@@ -25,12 +26,9 @@ class RepeatingSignalStrategy:
 
 def test_engine_executes_at_open_values_at_close_and_records_diagnostics() -> None:
     strategy = RepeatingSignalStrategy(Signal.BUY)
-    result = BacktestEngine().run(
-        strategy,
-        _scope(),
-        {"stock:000001.SZ": _bars()},
-    )
+    result = BacktestEngine().run(strategy, _scope(), {"stock:000001.SZ": _bars()})
 
+    # 时序契约：t 日只能看到 t 之前的数据，用 t 日开盘价成交。
     assert [context.execution_date for context in strategy.seen_contexts] == [
         "20260102",
         "20260105",
@@ -39,36 +37,60 @@ def test_engine_executes_at_open_values_at_close_and_records_diagnostics() -> No
         ["20260101"],
         ["20260101", "20260102"],
     ]
+
+    # 整手 + 成本：100 万股本金、10.0 开盘、2bp 滑点 + 2.5bp 佣金（最低 5 元）。
+    fill = DEFAULT_COST.buy_fill_price(10.0)
+    quantity = DEFAULT_COST.affordable_quantity(1_000_000.0, fill)
+    fee = DEFAULT_COST.buy_fee(quantity * fill)
+    cash_left = 1_000_000.0 - quantity * fill - fee
+
+    assert quantity == pytest.approx(99_900.0)
+    assert quantity % DEFAULT_COST.lot_size == 0
     assert len(result.trades) == 1
-    assert result.trades[0].trade_date == "20260102"
-    assert result.trades[0].side == "buy"
-    assert result.trades[0].price == 10.0
-    assert result.trades[0].quantity == pytest.approx(0.1)
-    assert result.equity_curve == [
-        _approx_point("20260101", 1.0, 0.0),
-        _approx_point("20260102", 1.2, 0.2),
-        _approx_point("20260105", 0.8, -0.2),
-    ]
-    assert result.metrics.start_value == 1.0
-    assert result.metrics.end_value == pytest.approx(0.8)
-    assert result.metrics.total_return == pytest.approx(-0.2)
-    assert result.metrics.max_drawdown == pytest.approx(1 - (0.8 / 1.2))
-    assert result.payload["ignored_signals"] == [
-        {
-            "trade_date": "20260105",
-            "asset": {"asset_type": "stock", "code": "000001.SZ"},
-            "signal": "buy",
-            "reason": "no_cash",
-        }
-    ]
-    assert result.payload["warnings"] == [
-        {
-            "code": "insufficient_history",
-            "message": "History length is below required_history_bars; signal treated as hold.",
-            "start_date": "20260101",
-            "end_date": "20260101",
-        }
-    ]
+    buy = result.trades[0]
+    assert buy.trade_date == "20260102"
+    assert buy.side == "buy"
+    assert buy.price == pytest.approx(fill)
+    assert buy.fee == pytest.approx(fee)
+    assert buy.reason == "signal"
+
+    assert [p.value for p in result.equity_curve] == pytest.approx(
+        [
+            1_000_000.0,
+            cash_left + quantity * 12.0,
+            cash_left + quantity * 8.0,
+        ]
+    )
+    assert result.metrics.initial_value == pytest.approx(1_000_000.0)
+    assert result.metrics.max_drawdown < 0  # 负数口径
+    assert result.equity_curve[-1].drawdown == pytest.approx(result.metrics.max_drawdown)
+
+    # 第二个 BUY 在已持仓时被忽略
+    assert result.payload["ignored_signals"][0]["reason"] == "already_in_position"
+    assert result.payload["warnings"][0]["code"] == "insufficient_history"
+    assert result.payload["cost"]["lot_size"] == 100
+
+
+def test_engine_skips_days_without_volume() -> None:
+    bars = _bars()
+    bars.loc[1, "volume"] = 0  # 20260102 停牌
+    result = BacktestEngine().run(
+        RepeatingSignalStrategy(Signal.BUY), _scope(), {"stock:000001.SZ": bars}
+    )
+    # 停牌日不成交，顺延到下一个可交易日
+    assert [t.trade_date for t in result.trades] == ["20260105"]
+    assert result.equity_curve[1].value == pytest.approx(1_000_000.0)
+
+
+def test_engine_records_round_trip_pnl_and_turnover() -> None:
+    strategy = _BuyThenSell()
+    result = BacktestEngine().run(strategy, _scope(), {"stock:000001.SZ": _bars()})
+    sells = [t for t in result.trades if t.side == "sell"]
+    assert len(sells) == 1
+    assert sells[0].pnl is not None and sells[0].pnl < 0  # 12 买、8 卖
+    assert result.metrics.trade_count == 1
+    assert result.metrics.win_rate == pytest.approx(0.0)
+    assert result.metrics.turnover > 0
 
 
 def test_engine_rejects_invalid_signal() -> None:
@@ -79,11 +101,7 @@ def test_engine_rejects_invalid_signal() -> None:
 
 
 def test_engine_requires_open_and_close_columns() -> None:
-    data = pd.DataFrame(
-        [
-            {"trade_date": "20260101", "close": 10.0},
-        ]
-    )
+    data = pd.DataFrame([{"trade_date": "20260101", "close": 10.0}])
 
     with pytest.raises(ValueError, match="requires open and close"):
         BacktestEngine().run(
@@ -91,6 +109,17 @@ def test_engine_requires_open_and_close_columns() -> None:
             _scope(),
             {"stock:000001.SZ": data},
         )
+
+
+@dataclass
+class _BuyThenSell:
+    name: str = "buy-then-sell"
+    required_history_bars: int = 0
+    calls: int = 0
+
+    def generate_signal(self, context: BacktestContext):
+        self.calls += 1
+        return Signal.BUY if self.calls == 1 else Signal.SELL
 
 
 def _scope() -> MarketScope:
@@ -104,18 +133,8 @@ def _scope() -> MarketScope:
 def _bars() -> pd.DataFrame:
     return pd.DataFrame(
         [
-            {"trade_date": "20260101", "open": 10.0, "close": 10.0},
-            {"trade_date": "20260102", "open": 10.0, "close": 12.0},
-            {"trade_date": "20260105", "open": 11.0, "close": 8.0},
+            {"trade_date": "20260101", "open": 10.0, "high": 10.2, "low": 9.8, "close": 10.0, "volume": 1000},
+            {"trade_date": "20260102", "open": 10.0, "high": 12.0, "low": 9.9, "close": 12.0, "volume": 1000},
+            {"trade_date": "20260105", "open": 11.0, "high": 11.2, "low": 8.0, "close": 8.0, "volume": 1000},
         ]
-    )
-
-
-def _approx_point(trade_date: str, value: float, return_rate: float):
-    from app.strategy.base import EquityPoint
-
-    return EquityPoint(
-        trade_date=trade_date,
-        value=pytest.approx(value),
-        return_rate=pytest.approx(return_rate),
     )

@@ -7,6 +7,8 @@ from pathlib import Path
 from dotenv import load_dotenv
 from pydantic import BaseModel, Field
 
+from app.core.secrets import resolve_tushare_token
+
 try:
     import tomllib
 except ModuleNotFoundError:  # Python 3.10 compatibility
@@ -30,6 +32,7 @@ class PathSettings(BaseModel):
 
 class TushareSettings(BaseModel):
     token: str = "replace-with-your-token"
+    token_source: str = "settings.toml"
 
 
 class DatabaseSettings(BaseModel):
@@ -76,8 +79,18 @@ def load_settings(config_path: str | os.PathLike[str] | None = None) -> Settings
         settings.app.env = env
     if data_dir := os.getenv("QUANT_DATA_DIR"):
         settings.paths.data_dir = Path(data_dir)
-    if token := os.getenv("TUSHARE_TOKEN"):
-        settings.tushare.token = token
+
+    # token 优先级：环境变量 > 设置页写入的 secrets.json > settings.toml > 遗留文件
+    token, source = resolve_tushare_token(settings.tushare.token)
+    settings.tushare.token = token
+    settings.tushare.token_source = source  # type: ignore[misc]
+
+    # 设置页可以就地开关定时任务，写进 secrets.json 以覆盖 toml
+    from app.core.secrets import read_secrets
+
+    saved_scheduler = read_secrets().get("scheduler_enabled")
+    if isinstance(saved_scheduler, bool):
+        settings.scheduler.enabled = saved_scheduler
 
     return settings
 

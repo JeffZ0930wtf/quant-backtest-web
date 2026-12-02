@@ -5,10 +5,56 @@ from typing import Any
 
 import pandas as pd
 
-from app.indicators.models import IndicatorDefinition, IndicatorResult, IndicatorSeries
+from app.indicators.expression import ExpressionError, compute as compute_expression
+from app.indicators.models import (
+    CustomIndicatorRequest,
+    IndicatorDefinition,
+    IndicatorResult,
+    IndicatorSeries,
+)
 
 
 AMOUNT_MISSING_WARNING = "amount field is missing; amount series returned empty"
+
+
+def calculate_custom_indicator(
+    request: CustomIndicatorRequest,
+    data: pd.DataFrame,
+) -> IndicatorResult:
+    """执行用户自定义表达式，失败抛 ExpressionError（由路由转成 warning）。"""
+    values = compute_expression(request.expression, data, request.params)
+    label = (request.label or request.key).strip() or request.key
+    scale = request.scale or ("price" if request.location == "overlay" else "independent")
+    return IndicatorResult(
+        id=f"custom:{request.key}",
+        name=label,
+        series=[
+            IndicatorSeries(
+                id=f"custom:{request.key}",
+                label=label,
+                type=request.type,
+                scale=scale,
+                points=_points(data, values),
+                color=request.color,
+            )
+        ],
+        warnings=[],
+    )
+
+
+def calculate_custom_indicators(
+    requests: list[CustomIndicatorRequest],
+    data: pd.DataFrame,
+) -> tuple[list[IndicatorResult], list[str]]:
+    results: list[IndicatorResult] = []
+    warnings: list[str] = []
+    for request in requests:
+        try:
+            results.append(calculate_custom_indicator(request, data))
+        except ExpressionError as exc:
+            warnings.append(f"自定义指标「{request.label or request.key}」计算失败：{exc}")
+    return results, warnings
+
 
 
 def calculate_indicator(

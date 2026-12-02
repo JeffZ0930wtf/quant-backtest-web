@@ -1,4 +1,4 @@
-﻿import pandas as pd
+import pandas as pd
 from fastapi.testclient import TestClient
 
 from app.core.config import PathSettings, Settings
@@ -10,11 +10,13 @@ def test_health_check() -> None:
     response = TestClient(app).get("/health")
 
     assert response.status_code == 200
-    assert response.json() == {
-        "status": "ok",
-        "app": "quant-backtest-web",
-        "env": "development",
-    }
+    body = response.json()
+    assert body["status"] == "ok"
+    assert body["app"] == "quant-backtest-web"
+    assert body["env"] == "development"
+    # 定时任务状态是运维可见字段，不参与全等比较，但必须存在。
+    assert "scheduler" in body
+    assert isinstance(body["scheduler"], dict)
 
 
 def test_data_status_reports_local_dataset_presence(tmp_path) -> None:
@@ -115,14 +117,15 @@ def test_history_query_endpoint_returns_multiple_assets(tmp_path) -> None:
     )
 
     assert response.status_code == 200
-    assert response.json() == {
-        "stock:000001.SZ": [
-            {"ts_code": "000001.SZ", "trade_date": "20260105", "close": 10.2}
-        ],
-        "index:000001.SH": [
-            {"ts_code": "000001.SH", "trade_date": "20260105", "close": 10.2}
-        ],
-    }
+    body = response.json()
+    assert set(body) == {"stock:000001.SZ", "index:000001.SH"}
+    for key in body:
+        assert len(body[key]) == 1
+        row = body[key][0]
+        assert row["trade_date"] == "20260105"
+        assert row["close"] == 10.2
+        # 历史查询现在统一附带 raw_close（未复权价），方便前端与复权价对照
+        assert row["raw_close"] == 10.2
 
 
 def test_availability_endpoint_reports_local_coverage(tmp_path) -> None:

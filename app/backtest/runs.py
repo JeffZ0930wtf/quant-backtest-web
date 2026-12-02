@@ -166,14 +166,11 @@ class BacktestRunStore:
             )
             for path in self.backtests_dir.glob("*.json")
         ]
-        records.sort(
-            key=lambda item: (
-                item[0].created_at,
-                item[0].finished_at or "",
-                item[1],
-            ),
-            reverse=True,
-        )
+        def _key(item: tuple[BacktestRunRecord, int]) -> tuple[datetime, datetime, int]:
+            record, mtime = item
+            return (_parse_ts(record.created_at), _parse_ts(record.finished_at), mtime)
+
+        records.sort(key=_key, reverse=True)
         selected = records[offset : offset + limit]
         return [self._to_summary(record) for record, _ in selected]
 
@@ -193,7 +190,9 @@ class BacktestRunStore:
         path = self._record_path(record.backtest_id)
         tmp_path = path.with_suffix(".tmp")
         tmp_path.write_text(
-            json.dumps(record.to_dict(), ensure_ascii=False, indent=2),
+            # ensure_ascii=True：文件保证是纯 ASCII，任何默认编码读取都不会坏
+            # （Windows 中文环境下 read_text() 默认 cp936 会把 UTF-8 里的反斜杠吃掉）。
+            json.dumps(record.to_dict(), ensure_ascii=True, indent=2),
             encoding="utf-8",
         )
         os.replace(tmp_path, path)
@@ -202,8 +201,24 @@ class BacktestRunStore:
         return self.backtests_dir / f"{backtest_id}.json"
 
 
+def _parse_ts(value: str | None) -> datetime:
+    """把 ISO 时间串解析成 datetime；解析不了就给最早时间，避免排序抛错。"""
+
+    if not value:
+        return datetime.min.replace(tzinfo=timezone.utc)
+    try:
+        parsed = datetime.fromisoformat(str(value))
+    except ValueError:
+        return datetime.min.replace(tzinfo=timezone.utc)
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed
+
+
 def _utc_now() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    # 固定到微秒，字符串宽度一致，字典序才等于时间序（否则 "…:33+00:00" 会排在
+    # "…:33.1+00:00" 之后）。
+    return datetime.now(timezone.utc).isoformat(timespec="microseconds")
 
 
 def _error_to_dict(error: BaseException | dict[str, Any]) -> dict[str, Any]:

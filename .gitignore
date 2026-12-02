@@ -41,3 +41,5 @@ build/
 Thumbs.db
 
 .obsidian/
+config/secrets.json
+.ts_token
