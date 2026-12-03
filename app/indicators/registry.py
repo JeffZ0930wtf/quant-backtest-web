@@ -28,6 +28,22 @@ _DEFINITIONS: dict[str, IndicatorDefinition] = {
             IndicatorOutput(id="lower", label="LOWER", type="line", scale="price"),
         ],
     ),
+    "zhixing-bull": IndicatorDefinition(
+        id="zhixing-bull",
+        name="知行多空线",
+        allowed_locations=["overlay"],
+        default_location="overlay",
+        default_params={"m1": 5, "m2": 10, "m3": 20, "m4": 60},
+        outputs=[IndicatorOutput(id="zhixing-bull", label="多空线（黄线）", type="line", scale="price")],
+    ),
+    "zhixing-trend": IndicatorDefinition(
+        id="zhixing-trend",
+        name="知行短期趋势线",
+        allowed_locations=["overlay"],
+        default_location="overlay",
+        default_params={"period": 10},
+        outputs=[IndicatorOutput(id="zhixing-trend", label="趋势线（白线）", type="line", scale="price")],
+    ),
     "volume": IndicatorDefinition(
         id="volume",
         name="成交量",

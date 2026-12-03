@@ -170,6 +170,7 @@ class BarContext:
         fields: Optional[List[str]] = None,
         boards: Optional[List[str]] = None,
         exclude_boards: Optional[List[str]] = None,
+        preset: Optional[str] = None,
     ) -> List[Dict[str, Any]]:
         """按 `as_of`（默认今天）做截面选股，返回记录数组（CONTRACT §11）。"""
         screener = getattr(self._engine, "screener", None)
@@ -189,9 +190,16 @@ class BarContext:
             fields=fields,
             boards=boards,
             exclude_boards=exclude_boards,
+            preset=preset,
         )
         self._engine.screen_calls.append(
-            {"as_of": result.as_of, "expression": expression, "count": result.count, "universe": str(universe)}
+            {
+                "as_of": result.as_of,
+                "expression": expression,
+                "preset": result.preset,
+                "count": result.count,
+                "universe": str(universe),
+            }
         )
         for warning in result.warnings:
             self.warn(warning)

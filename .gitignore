@@ -41,5 +41,9 @@ build/
 Thumbs.db
 
 .obsidian/
+
+# local secrets / scratch
 config/secrets.json
-.ts_token
+_tmp/
+amv_bt/
+

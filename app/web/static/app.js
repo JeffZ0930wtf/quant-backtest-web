@@ -152,7 +152,8 @@
     assetNames: Object.create(null),
     assetCatalogLoaded: false,
     ac: { input: null, items: [], index: -1 },
-    marketBars: 250,
+    marketBars: null,
+    marketRangeMode: "all",
     marketCharts: [],
     marketLoadedOnce: false,
     marketRequestId: 0,
@@ -1043,7 +1044,52 @@
     syncChartGroup([first, second]);
   }
 
-  const PANE_TITLES = { volume: "成交量", amount: "成交额", macd: "MACD", kdj: "KDJ" };
+  const PANE_TITLES = { volume: "成交量", amount: "成交额", macd: "MACD", kdj: "KDJ", amv: "活跃市值 0AMV" };
+
+  function seriesLast(series) {
+    const points = Array.isArray(series && series.points) ? series.points : [];
+    if (!points.length) return null;
+    const value = points[points.length - 1].value;
+    return typeof value === "number" && Number.isFinite(value) ? value : null;
+  }
+
+  function fmtCompact(value) {
+    if (value === null || value === undefined || !Number.isFinite(value)) return "—";
+    const abs = Math.abs(value);
+    if (abs >= 1e8) return `${(value / 1e8).toFixed(2)} 亿`;
+    if (abs >= 1e4) return `${(value / 1e4).toFixed(2)} 万`;
+    return value.toFixed(2);
+  }
+
+  function fmtIndicator(value) {
+    if (value === null || value === undefined || !Number.isFinite(value)) return "—";
+    const abs = Math.abs(value);
+    if (abs >= 1e4) return fmtCompact(value);
+    if (abs >= 10) return value.toFixed(2);
+    return value.toFixed(3);
+  }
+
+  function flattenSeries(items) {
+    const out = [];
+    for (const item of items || []) {
+      if (!item) continue;
+      if (Array.isArray(item.series)) out.push(...item.series);
+      else if (Array.isArray(item.points)) out.push(item);
+    }
+    return out;
+  }
+
+  function seriesDetail(seriesList, options) {
+    const compact = Boolean(options && options.compact);
+    const parts = [];
+    for (const series of seriesList || []) {
+      const value = seriesLast(series);
+      if (value === null) continue;
+      const label = series.label || series.id || "值";
+      parts.push(`${label} ${compact ? fmtCompact(value) : fmtIndicator(value)}`);
+    }
+    return parts.join(" · ");
+  }
 
   function paneChartKey(slot) {
     return `marketPane:${slot}`;
@@ -1098,7 +1144,7 @@
     }
   }
 
-  function renderMarketCharts(candles, overlays, panes, meta) {
+  function renderMarketCharts(candles, overlays, panes, meta, amv) {
     const priceElement = $("market-price-chart");
     const lib = chartLib();
     if (!lib) {
@@ -1197,7 +1243,10 @@
           }
           chart.timeScale().fitContent();
           charts.push(chart);
-          if (slot.meta) slot.meta.textContent = `${candleData.length} 根`;
+          if (slot.meta) {
+            const lastVolume = data.length ? data[data.length - 1].value : null;
+            slot.meta.textContent = `成交量 ${fmtCompact(lastVolume)}`;
+          }
         }
       }
     }
@@ -1283,7 +1332,69 @@
       chart.timeScale().fitContent();
       charts.push(chart);
       if (slot.meta) {
-        slot.meta.textContent = `${drawable[0].points.length} 根 · ${seriesSpecs.length} 条线`;
+        const compactPane = slotId === "volume" || slotId === "amount";
+        const detail = seriesDetail(seriesSpecs, { compact: compactPane });
+        slot.meta.textContent = detail;
+        if (slotId === "volume") {
+          const volumeMeta = $("market-volume-meta");
+          if (volumeMeta && detail) volumeMeta.textContent = detail;
+        }
+      }
+    }
+
+    if (amv && Array.isArray(amv.points) && amv.points.length) {
+      const slot = ensurePaneSlot("amv", PANE_TITLES.amv);
+      if (slot) {
+        const valuePoints = [];
+        const maPoints = [];
+        for (const point of amv.points) {
+          const time = toTime(point.trade_date);
+          if (!time) continue;
+          const value = num(point.value);
+          if (value !== null) valuePoints.push({ time, value: Number((value / 1e12).toFixed(6)) });
+          const maValue = num(point.ma);
+          if (maValue !== null) maPoints.push({ time, value: Number((maValue / 1e12).toFixed(6)) });
+        }
+        if (valuePoints.length) {
+          slots.add("amv");
+          const chart = mountChart(paneChartKey("amv"), slot.body);
+          if (chart) {
+            const main = chart.addSeries(lib.LineSeries, {
+              color: "#f5c542",
+              lineWidth: 1.6,
+              priceLineVisible: false,
+              lastValueVisible: false,
+              priceFormat: { type: "price", precision: 2, minMove: 0.01 },
+            });
+            main.setData(valuePoints);
+            if (maPoints.length) {
+              const maSeries = chart.addSeries(lib.LineSeries, {
+                color: "#8a93a6",
+                lineWidth: 1.0,
+                priceLineVisible: false,
+                lastValueVisible: false,
+                priceFormat: { type: "price", precision: 2, minMove: 0.01 },
+              });
+              maSeries.setData(maPoints);
+            }
+            try {
+              chart.priceScale("right").applyOptions({ scaleMargins: { top: 0.18, bottom: 0.02 } });
+            } catch {
+              /* 兼容不同图表版本 */
+            }
+            chart.timeScale().fitContent();
+            charts.push(chart);
+            if (slot.meta) {
+              const tail = amv.points[amv.points.length - 1] || {};
+              const level = num(tail.value);
+              const change = num(tail.pct);
+              slot.meta.textContent =
+                `0AMV ${level === null ? "—" : (level / 1e12).toFixed(2) + " 万亿"}` +
+                ` · MA${amv.ma || 10}` +
+                (change === null ? "" : ` · 当日 ${change >= 0 ? "+" : ""}${change.toFixed(2)}%`);
+            }
+          }
+        }
       }
     }
 
@@ -1487,6 +1598,7 @@
   }
 
   function renderCustomChips() {
+    window.setTimeout(updateMarketCounts, 0);
     const box = $("custom-chips");
     if (!box) return;
     box.innerHTML = "";
@@ -1554,15 +1666,64 @@
   }
 
   function setMarketBars(bars) {
-    state.marketBars = bars === "all" ? null : Number(bars);
-    const row = $("market-range");
-    if (row) {
-      for (const button of row.querySelectorAll("button")) {
-        const value = button.dataset.bars;
-        const active = value === "all" ? state.marketBars === null : Number(value) === state.marketBars;
-        button.dataset.active = active ? "true" : "false";
-      }
+    const value = bars === null || bars === undefined || bars === "" ? "all" : String(bars);
+    state.marketRangeMode = value;
+    state.marketBars = value === "all" || value === "custom" ? null : Number(value);
+    const select = $("market-range");
+    if (select && select.value !== value) select.value = value;
+    const custom = $("market-custom-range");
+    if (custom) custom.hidden = value !== "custom";
+  }
+
+  function updateMarketCounts() {
+    const overlays = ["market-ma", "market-boll", "market-zx-bull", "market-zx-trend"].filter(
+      (id) => $(id) && $(id).checked,
+    ).length;
+    const panes =
+      1 +
+      ["market-pane-amount", "market-pane-macd", "market-pane-kdj"].filter((id) => $(id) && $(id).checked).length;
+    const customs = (state.customIndicators || []).length;
+    const set = (id, value) => {
+      const node = $(id);
+      if (node) node.textContent = String(value);
+    };
+    set("market-overlay-count", overlays);
+    set("market-pane-count", panes);
+    set("market-custom-count", customs);
+  }
+
+  function closeDropdowns(except) {
+    for (const panel of document.querySelectorAll(".dd-panel")) {
+      if (panel === except) continue;
+      panel.hidden = true;
+      const host = panel.parentElement;
+      const toggle = host ? host.querySelector(".dd-toggle[data-dd]") : null;
+      if (toggle) toggle.setAttribute("aria-expanded", "false");
     }
+  }
+
+  function bindDropdowns() {
+    if (document.body.dataset.ddBound) return;
+    document.body.dataset.ddBound = "1";
+    document.addEventListener("click", (event) => {
+      const close = event.target.closest("[data-dd-close]");
+      if (close) {
+        closeDropdowns(null);
+        return;
+      }
+      const toggle = event.target.closest(".dd-toggle");
+      if (toggle) {
+        const panel = document.getElementById(String(toggle.dataset.dd || ""));
+        if (!panel) return;
+        const willOpen = panel.hidden;
+        closeDropdowns(willOpen ? panel : null);
+        panel.hidden = !willOpen;
+        toggle.setAttribute("aria-expanded", willOpen ? "true" : "false");
+        event.preventDefault();
+        return;
+      }
+      if (!event.target.closest(".dd-panel")) closeDropdowns(null);
+    });
   }
 
   function marketPaneRequests() {
@@ -1576,6 +1737,15 @@
       if (element && element.checked) panes.push({ id, params: {} });
     }
     return panes;
+  }
+
+  function marketOverlayRequests() {
+    const overlays = [];
+    if ($("market-ma") && $("market-ma").checked) overlays.push({ id: "ma", params: {} });
+    if ($("market-boll") && $("market-boll").checked) overlays.push({ id: "boll", params: {} });
+    if ($("market-zx-bull") && $("market-zx-bull").checked) overlays.push({ id: "zhixing-bull", params: {} });
+    if ($("market-zx-trend") && $("market-zx-trend").checked) overlays.push({ id: "zhixing-trend", params: {} });
+    return overlays;
   }
 
   function fitMarketCharts() {
@@ -1612,20 +1782,28 @@
     }
     const range = $("market-range");
     if (range) {
-      range.addEventListener("click", (event) => {
-        const button = event.target.closest("button[data-bars]");
-        if (!button) return;
-        setMarketBars(button.dataset.bars);
+      range.addEventListener("change", () => {
+        setMarketBars(range.value);
         loadMarket();
       });
     }
     for (const id of ["market-pane-amount", "market-pane-macd", "market-pane-kdj"]) {
       const element = $(id);
-      if (element) element.addEventListener("change", () => loadMarket());
+      if (element) {
+        element.addEventListener("change", () => {
+          updateMarketCounts();
+          loadMarket();
+        });
+      }
     }
-    for (const id of ["market-adjust", "market-ma", "market-boll"]) {
+    for (const id of ["market-adjust", "market-ma", "market-boll", "market-zx-bull", "market-zx-trend"]) {
       const element = $(id);
-      if (element) element.addEventListener("change", () => loadMarket());
+      if (element) {
+        element.addEventListener("change", () => {
+          updateMarketCounts();
+          loadMarket();
+        });
+      }
     }
     const fit = $("market-fit");
     if (fit) fit.addEventListener("click", fitMarketCharts);
@@ -1653,6 +1831,8 @@
       for (const [element, id, label] of [
         [$("market-ma"), "ma", "MA"],
         [$("market-boll"), "boll", "BOLL"],
+        [$("market-zx-bull"), "zhixing-bull", "知行多空线"],
+        [$("market-zx-trend"), "zhixing-trend", "知行短期趋势线"],
       ]) {
         if (!element) continue;
         const available = ids.has(id);
@@ -1672,9 +1852,13 @@
   }
 
   function marketDateInputs() {
+    const mode = String((($("market-range") || {}).value ?? "all") || "all");
+    if (mode !== "custom") return { start: null, end: null };
     const startRaw = String(($("market-start") && $("market-start").value) || "").trim();
     const endRaw = String(($("market-end") && $("market-end").value) || "").trim();
-    if (!startRaw && !endRaw) return { start: null, end: null };
+    if (!startRaw || !endRaw) {
+      throw new Error("区间选了「自定义区间」时，开始和结束日期都要填（YYYYMMDD）");
+    }
     if (!startRaw || !endRaw) {
       throw new Error("自定义区间要么都填、要么都不填（留空就按上面的区间按钮显示）");
     }
@@ -1706,6 +1890,8 @@
     const overlays = [];
     if ($("market-ma").checked) overlays.push({ id: "ma", params: {} });
     if ($("market-boll").checked) overlays.push({ id: "boll", params: {} });
+    if ($("market-zx-bull") && $("market-zx-bull").checked) overlays.push({ id: "zhixing-bull", params: {} });
+    if ($("market-zx-trend") && $("market-zx-trend").checked) overlays.push({ id: "zhixing-trend", params: {} });
     const request = {
       asset,
       frequency: "daily",
@@ -1732,7 +1918,7 @@
     try {
       const data = await api("/chart/data", { method: "POST", body: request });
       if (requestId !== state.marketRequestId) return; // 已有更新的请求
-      renderMarket(data);
+      await renderMarketWithAmv(data);
     } catch (error) {
       if (requestId !== state.marketRequestId) return;
       const adjustRejected =
@@ -1749,7 +1935,7 @@
             ...(Array.isArray(data.warnings) ? data.warnings : []),
             `后端图表接口暂不支持 ${adjustLabel(request.adjust)}，已按${adjustLabel(data.adjust)}显示。`,
           ];
-          if (requestId === state.marketRequestId) renderMarket(data);
+          if (requestId === state.marketRequestId) await renderMarketWithAmv(data);
           return;
         } catch (retryError) {
           showError("market-error", retryError, "行情加载失败（复权参数不兼容）");
@@ -1816,6 +2002,23 @@
       .filter((row) => row.trade_date && [row.open, row.high, row.low, row.close].every((value) => value !== null));
   }
 
+  async function renderMarketWithAmv(data) {
+    if ($("market-pane-amv") && $("market-pane-amv").checked) {
+      const query = [];
+      if (data.start_date) query.push(`start=${encodeURIComponent(data.start_date)}`);
+      if (data.end_date) query.push(`end=${encodeURIComponent(data.end_date)}`);
+      try {
+        data.amv = await api(`/amv/series${query.length ? "?" + query.join("&") : ""}`);
+      } catch (error) {
+        data.amv = null;
+        console.warn("0AMV 序列加载失败", error);
+      }
+    } else {
+      data.amv = null;
+    }
+    renderMarket(data);
+  }
+
   function renderMarket(data) {
     const candles = Array.isArray(data.candles) ? data.candles : [];
     const first = candles[0];
@@ -1827,8 +2030,7 @@
     $("market-source").textContent = `本地 · ${source}`;
     $("market-source").dataset.tone = "info";
     $("market-chart-title").textContent = `${assetLabel} · 日线`;
-    $("market-price-meta").textContent = `${fmtDate(data.start_date)} ~ ${fmtDate(data.end_date)} · ${candles.length} 根 K 线`;
-    $("market-volume-meta").textContent = `${candles.length} 根`;
+    $("market-price-meta").textContent = `${fmtDate(data.start_date)} ~ ${fmtDate(data.end_date)} · ${fmtInt(data.candles ? data.candles.length : 0)} 根 K 线`;
 
     renderSummary("market-summary", [
       ["资产", assetLabel],
@@ -1844,8 +2046,7 @@
     renderWarnings("market-warnings", data.warnings);
     const meta = data.meta || {};
     const paneCount = Array.isArray(data.panes) ? data.panes.length : 0;
-    $("market-volume-meta").textContent = `${candles.length} 根 · ${paneCount} 个副图`;
-    renderMarketCharts(candles, data.overlays, data.panes, { panes: paneCount });
+    renderMarketCharts(candles, data.overlays, data.panes, { panes: paneCount }, data.amv);
     state.marketLoadedOnce = true;
   }
 
@@ -1909,8 +2110,7 @@
     $("market-source").textContent = "降级 · 原始行情";
     $("market-source").dataset.tone = "warn";
     $("market-chart-title").textContent = `${assetLabel} · 日线（无指标）`;
-    $("market-price-meta").textContent = `${fmtDate(start)} ~ ${fmtDate(end)} · ${candles.length} 根 K 线`;
-    $("market-volume-meta").textContent = `${candles.length} 根`;
+    $("market-price-meta").textContent = `${fmtDate(start)} ~ ${fmtDate(end)}`;
 
     renderSummary("market-summary", [
       ["资产", assetLabel],
@@ -1931,7 +2131,11 @@
         message: "复权选择在降级模式下不生效；如需复权 K 线请等待 /chart/data 开放 index/etf。",
       },
     ]);
-    $("market-volume-meta").textContent = `${candles.length} 根 · 1 个副图`;
+    const lastCandle = candles.length ? candles[candles.length - 1] : null;
+    $("market-volume-meta").textContent =
+      lastCandle && lastCandle.volume !== undefined && lastCandle.volume !== null
+        ? `成交量 ${fmtCompact(lastCandle.volume)}`
+        : "成交量";
     renderMarketCharts(candles, [], [], { panes: 1 });
     state.marketLoadedOnce = true;
   }
@@ -1974,6 +2178,10 @@ class MyStrategy(Strategy):
       runBacktest();
     });
     $("history-refresh").addEventListener("click", () => loadHistory({ force: true }));
+    const filter = $("history-filter");
+    if (filter) {
+      filter.addEventListener("input", () => loadHistory({ force: true, silent: true }));
+    }
     $("bt-strategy").addEventListener("change", () => {
       renderStrategyParams();
       updateStrategyDescription();
@@ -2116,6 +2324,20 @@ class MyStrategy(Strategy):
     );
   }
 
+  function scopeLabel(scope) {
+    if (!scope || typeof scope !== "object") return "—";
+    if (scope.grid) {
+      const variant =
+        scope.variant === "wide" ? "宽判定" : scope.variant === "narrow" ? "窄判定" : "关闭";
+      const pos = isNum(scope.max_positions) ? `${scope.max_positions}只` : "";
+      const seed = isNum(scope.seed) ? `seed${scope.seed}` : "";
+      return [scope.grid, variant, pos, seed].filter(Boolean).join(" · ");
+    }
+    const universe = Array.isArray(scope.universe) ? scope.universe.join(",") : scope.universe;
+    const span = [scope.start_date, scope.end_date].filter(Boolean).join("~");
+    return [universe, span].filter(Boolean).join(" · ") || "—";
+  }
+
   function strategyLabel(name) {
     const key = String(name || "");
     const strategy =
@@ -2236,6 +2458,102 @@ class MyStrategy(Strategy):
     });
   }
 
+  function taNum(value, digits) {
+    const num = Number(value);
+    if (!Number.isFinite(num)) return "—";
+    return num.toLocaleString("zh-CN", {
+      minimumFractionDigits: digits,
+      maximumFractionDigits: digits,
+    });
+  }
+
+  function taPct(value) {
+    const num = Number(value);
+    if (!Number.isFinite(num)) return "—";
+    return `${num >= 0 ? "+" : ""}${num.toFixed(2)}%`;
+  }
+
+  function tapeDays(trip) {
+    if (trip.days !== null && trip.days !== undefined) return String(trip.days);
+    const start = String(trip.entry_date || "").replace(/\D/g, "").slice(0, 8);
+    const end = String(trip.exit_date || "").replace(/\D/g, "").slice(0, 8);
+    if (start.length !== 8 || end.length !== 8) return "—";
+    const a = Date.UTC(+start.slice(0, 4), +start.slice(4, 6) - 1, +start.slice(6, 8));
+    const b = Date.UTC(+end.slice(0, 4), +end.slice(4, 6) - 1, +end.slice(6, 8));
+    if (!Number.isFinite(a) || !Number.isFinite(b) || b < a) return "—";
+    return String(Math.round((b - a) / 86400000));
+  }
+
+  function taBlotter(trip, tone) {
+    if (!trip) return '<p class="muted">没有可展示的成交。</p>';
+    const days = tapeDays(trip);
+    const row = (label, date, price, quantity, amount) => {
+      const mid = `${price} × ${fmtInt(quantity)}`;
+      return (
+        `<div class="blotter-row" title="${label} ${date ? fmtDate(date) : "—"} · ${mid} 股 · ${amount} 元">` +
+        `<span class="blotter-k">${label}</span>` +
+        `<span class="blotter-date">${date ? fmtDate(date) : "—"}</span>` +
+        `<span class="blotter-mid">${mid}</span>` +
+        `<span class="blotter-amt">${amount} 元</span>` +
+        `</div>`
+      );
+    };
+    return (
+      `<div class="blotter ${tone}">` +
+      `<div class="blotter-head"><strong>${fmtAsset(trip.code)}</strong>` +
+      `<span class="blotter-ret ${tone}">${taPct(trip.return_pct)}</span></div>` +
+      row("买入", trip.entry_date, tapeNum(trip.entry_price), trip.quantity, taNum(trip.cost, 2)) +
+      row("卖出", trip.exit_date, tapeNum(trip.exit_price), trip.quantity, taNum(trip.proceeds, 2)) +
+      `<p class="blotter-foot">持有 ${days} 天 · 盈亏 ${taNum(trip.pnl, 2)} 元 · 出场 ${trip.exit_reason || "—"}</p>` +
+      `</div>`
+    );
+  }
+
+  function tapeNum(value, digits = 4) {
+    const num = Number(value);
+    if (!Number.isFinite(num)) return "—";
+    return num.toFixed(digits);
+  }
+
+  function renderTradeAnalysis(analysis) {
+    const panel = $("bt-analysis");
+    if (!panel) return;
+    if (!analysis || !analysis.stats) {
+      panel.hidden = true;
+      return;
+    }
+    panel.hidden = false;
+
+    const stats = analysis.stats || {};
+    const hist = Array.isArray(analysis.histogram) ? analysis.histogram : [];
+    const maxCount = hist.reduce((acc, item) => Math.max(acc, Number(item.count) || 0), 0) || 1;
+    $("bt-histogram").innerHTML = hist
+      .map((item) => {
+        const count = Number(item.count) || 0;
+        const width = Math.max(2, (count / maxCount) * 100);
+        const negative = Number(item.to) <= 0;
+        return (
+          `<div class="hist-row"><span class="hist-label">${item.label}</span>` +
+          `<span class="hist-track"><span class="hist-bar ${negative ? "down" : "up"}" style="width:${width.toFixed(2)}%"></span></span>` +
+          `<span class="hist-count">${fmtInt(count)}</span></div>`
+        );
+      })
+      .join("");
+
+    $("bt-hist-count").textContent = `${fmtInt(stats.trades || 0)} 笔`;
+    $("bt-hist-count").dataset.tone = "info";
+    const pct = (value) => taPct(value);
+    $("bt-hist-summary").textContent =
+      `胜率 ${((Number(stats.win_rate) || 0) * 100).toFixed(1)}% · ` +
+      `均值 ${pct(stats.avg_return)} · 中位 ${pct(stats.median_return)} · ` +
+      `P5 ${pct(stats.p05)} / P95 ${pct(stats.p95)} · ` +
+      `平均赢 ${pct(stats.avg_win)} / 平均亏 ${pct(stats.avg_loss)} · ` +
+      `盈亏比 ${stats.profit_factor === null || stats.profit_factor === undefined ? "—" : Number(stats.profit_factor).toFixed(2)}`;
+
+    $("bt-best-trade").innerHTML = taBlotter(analysis.best_trade, "tone-up");
+    $("bt-worst-trade").innerHTML = taBlotter(analysis.worst_trade, "tone-down");
+  }
+
   function renderBacktestResult(data) {
     if (!data || typeof data !== "object") {
       showError("bt-error", new Error("回测接口返回了空响应"), "回测结果不可用");
@@ -2280,7 +2598,23 @@ class MyStrategy(Strategy):
     });
 
     renderPayload("bt-payload-json", data.payload);
+    renderTradeAnalysis(data.trade_analysis);
     renderWarnings("bt-warnings", collectWarnings(data));
+  }
+
+  function historyFilterText() {
+    const input = $("history-filter");
+    return input && input.value ? input.value.trim().toLowerCase() : "";
+  }
+
+  function matchesHistoryFilter(record) {
+    const query = historyFilterText();
+    if (!query) return true;
+    const haystack = [record.strategy_name, scopeLabel(record.scope), record.backtest_id]
+      .filter(Boolean)
+      .join(" ")
+      .toLowerCase();
+    return haystack.includes(query);
   }
 
   async function loadHistory(options = {}) {
@@ -2294,7 +2628,7 @@ class MyStrategy(Strategy):
     }
     try {
       const data = await api("/backtests");
-      const records = Array.isArray(data) ? data : [];
+      const records = (Array.isArray(data) ? data : []).filter(matchesHistoryFilter);
       state.historyLoaded = true;
       $("history-body").innerHTML = records
         .map((record) => {
@@ -2304,6 +2638,7 @@ class MyStrategy(Strategy):
           return `<tr data-backtest-id="${escapeHtml(record.backtest_id)}" data-clickable="true" tabindex="0"${selected ? ' class="is-selected"' : ""}>
             <td title="${escapeHtml(record.backtest_id)}">${escapeHtml(shortId(record.backtest_id))}</td>
             <td>${escapeHtml(strategyLabel(record.strategy_name))}</td>
+            <td class="muted">${escapeHtml(scopeLabel(record.scope))}</td>
             <td>${statusBadge(record.status)}</td>
             <td class="num ${isNum(record.total_return) ? (record.total_return > 0 ? "up" : record.total_return < 0 ? "down" : "") : ""}">${escapeHtml(total)}</td>
             <td class="num ${isNum(record.max_drawdown) ? "bad" : ""}">${escapeHtml(drawdown)}</td>
@@ -2315,7 +2650,7 @@ class MyStrategy(Strategy):
       empty.hidden = records.length > 0;
       empty.textContent = "暂无运行记录";
       hint.hidden = records.length === 0;
-      hint.textContent = `共 ${records.length} 条，最多展示 100 条；点击行载入结果。`;
+      hint.textContent = `共 ${records.length} 条，最多展示 500 条；每条都在服务端落库，点击行载入结果。`;
     } catch (error) {
       table.hidden = true;
       empty.hidden = false;
@@ -2907,23 +3242,23 @@ class MyStrategy(Strategy):
   }
 
   function screenBody() {
+    const preset = String(($("screen-preset") || {}).value || "").trim();
     const expression = String($("screen-expression").value || "").trim();
-    if (!expression) throw new Error("请填写选股表达式");
+    if (!preset && !expression) throw new Error("请填写选股表达式，或选择一个内置选股规则");
     if (expression.length > 400) throw new Error("表达式超过 400 字符，请精简后再试");
-    const limit = Number($("screen-limit").value);
-    if (!Number.isInteger(limit) || limit < 1 || limit > 2000) throw new Error("返回条数必须是 1~2000 的整数");
     const boards = screenBoards();
-    return {
+    const body = {
       expression,
       as_of: requireScreenDate(String($("screen-asof").value || "").trim() || screenToday(), "交易日"),
       universe: screenUniverseValue(),
       order_by: String($("screen-order").value || "").trim() || "score desc",
-      limit,
       exclude_st: $("screen-exclude-st").checked,
       exclude_suspended: $("screen-exclude-suspended").checked,
       tradable: $("screen-tradable").checked,
       boards,
     };
+    if (preset) body.preset = preset;
+    return body;
   }
 
   const SCREEN_BOARDS = [
@@ -2943,6 +3278,62 @@ class MyStrategy(Strategy):
     return picked;
   }
 
+  const SCREEN_PRESET_HINT = "选内置规则会自动填好表达式，并附加无法用表达式表达的条件（如成交量结构）。";
+
+  function currentScreenPreset() {
+    const select = $("screen-preset");
+    const key = select ? String(select.value || "") : "";
+    if (!key) return null;
+    const list = state.screenPresets || [];
+    return list.find((item) => item && item.key === key) || { key, name: key, expression: "", conditions: [] };
+  }
+
+  async function loadScreenPresets() {
+    const select = $("screen-preset");
+    try {
+      const data = await api("/screen/presets", { timeout: 30000 });
+      state.screenPresets = (data && data.presets) || [];
+    } catch (error) {
+      console.warn("选股规则加载失败", errorDetail(error));
+      state.screenPresets = [];
+    }
+    if (select) {
+      const current = select.value;
+      select.innerHTML = '<option value="">自定义表达式</option>' +
+        (state.screenPresets || [])
+          .map((item) => `<option value="${escapeHtml(item.key)}">${escapeHtml(item.name)}</option>`)
+          .join("");
+      select.value = current;
+      if (!select.dataset.bound) {
+        select.dataset.bound = "1";
+        select.addEventListener("change", applyScreenPreset);
+      }
+    }
+    return state.screenPresets;
+  }
+
+  function applyScreenPreset() {
+    const preset = currentScreenPreset();
+    const box = $("screen-expression");
+    const hint = $("screen-preset-hint");
+    if (!preset) {
+      if (box) box.readOnly = false;
+      if (hint) hint.textContent = SCREEN_PRESET_HINT;
+      return;
+    }
+    if (box && preset.expression) {
+      box.value = preset.expression;
+      box.readOnly = true;
+    }
+    if (hint) {
+      const conditions = Array.isArray(preset.conditions) ? preset.conditions : [];
+      const lines = conditions.map((item, index) => `${index + 1}. ${escapeHtml(String(item))}`);
+      hint.innerHTML = `<strong>${escapeHtml(preset.name || preset.key)}</strong>：`
+        + escapeHtml(preset.description || "")
+        + (lines.length ? `<br>${lines.join("<br>")}` : "");
+    }
+  }
+
   function renderScreenExamples() {
     const host = $("screen-examples");
     if (!host) return;
@@ -2953,7 +3344,9 @@ class MyStrategy(Strategy):
         const label = item && item.label ? String(item.label) : `示例 ${index + 1}`;
         const expression = item && item.expression ? String(item.expression) : "";
         const order = item && item.order_by ? ` data-order="${escapeHtml(item.order_by)}"` : "";
-        return `<button class="btn btn-ghost btn-sm" type="button" data-expression="${escapeHtml(expression)}"${order}>${escapeHtml(label)}</button>`;
+        const presetKey = item && item.preset ? String(item.preset) : "";
+        const presetAttr = presetKey ? ` data-preset="${escapeHtml(presetKey)}"` : "";
+        return `<button class="btn btn-ghost btn-sm" type="button" data-expression="${escapeHtml(expression)}"${order}${presetAttr}>${escapeHtml(label)}</button>`;
       })
       .join("");
   }
@@ -2988,6 +3381,22 @@ class MyStrategy(Strategy):
     $("screen-expression").value = text;
     if (orderBy) $("screen-order").value = String(orderBy);
     $("screen-expression").focus();
+  }
+
+  async function applyScreenPresetByKey(key) {
+    const select = $("screen-preset");
+    if (!select) return;
+    if (!state.screenPresets || !state.screenPresets.length) {
+      await loadScreenPresets();
+    }
+    select.value = key;
+    if (select.value !== key) {
+      toast("没有找到选股规则 " + key + "：请先刷新页面");
+      return;
+    }
+    applyScreenPreset();
+    const box = $("screen-expression");
+    if (box) box.scrollIntoView({ block: "nearest" });
   }
 
   function screenUniverseLabel(universe) {
@@ -3053,18 +3462,61 @@ class MyStrategy(Strategy):
       .join("");
   }
 
+  function screenProgress(visible, text, ratio) {
+    const line = $("screen-progress");
+    if (!line) return;
+    line.hidden = !visible;
+    if (!visible) return;
+    const bar = $("screen-progress-bar");
+    if (bar) bar.style.width = `${Math.max(0, Math.min(100, (ratio || 0) * 100)).toFixed(1)}%`;
+    const label = $("screen-progress-text");
+    if (label && text) label.textContent = text;
+  }
+
+  function sleep(ms) {
+    return new Promise((resolve) => window.setTimeout(resolve, ms));
+  }
+
   async function runScreen() {
     const summary = $("screen-summary");
-    summary.hidden = false;
-    summary.innerHTML = '<p class="screen-summary">正在选股…</p>';
+    summary.hidden = true;
+    summary.innerHTML = "";
     renderWarnings("screen-warnings", []);
+    screenProgress(true, "正在创建选股任务…", 0);
     await withButton($("screen-run"), "选股中…", async () => {
       try {
-        const data = await api("/screen/run", { method: "POST", body: screenBody(), timeout: 120000 });
+        const body = screenBody();
+        const job = await api("/screen/jobs", { method: "POST", body, timeout: 30000 });
+        const jobId = String((job && job.job_id) || "");
+        if (!jobId) throw new Error("后端没有返回任务号");
+        let data = null;
+        const startedAt = Date.now();
+        for (;;) {
+          await sleep(400);
+          const snap = await api(`/screen/jobs/${encodeURIComponent(jobId)}`, { timeout: 30000 });
+          const done = num(snap.done) || 0;
+          const total = num(snap.total) || 0;
+          const elapsed = Math.max(0, Math.round((num(snap.elapsed_ms) || 0) / 1000));
+          if (snap.status === "done") {
+            screenProgress(false);
+            data = snap.result;
+            break;
+          }
+          if (snap.status === "error") throw new Error(snap.error || "选股失败");
+          const ratio = total ? done / total : 0;
+          screenProgress(
+            true,
+            total ? `正在选股… 已扫描 ${fmtInt(done)} / ${fmtInt(total)} · ${elapsed}s` : `正在选股… ${elapsed}s`,
+            ratio,
+          );
+          if (Date.now() - startedAt > 600000) throw new Error("选股超时（10 分钟）");
+        }
         renderScreenResult(data);
+        screenProgress(false);
         const hits = num(data.count);
         toast(`选股完成 · 命中 ${fmtInt(hits)} 只`, hits ? "ok" : "warn");
       } catch (error) {
+        screenProgress(false);
         const detail = errorDetail(error) || "选股失败";
         summary.hidden = false;
         summary.innerHTML = `<p class="screen-summary screen-summary-error">选股失败：${escapeHtml(detail)}</p>`;
@@ -3086,17 +3538,13 @@ class MyStrategy(Strategy):
   function toStrategyTemplate() {
     let expression = String($("screen-expression").value || "").trim();
     if (!expression) expression = SCREEN_DEFAULT_EXPRESSION;
+    const presetKey = String(($("screen-preset") || {}).value || "").trim();
     let universe;
     try {
       const value = screenUniverseValue();
       universe = Array.isArray(value) ? `[${value.map(screenPythonString).join(", ")}]` : screenPythonString(value);
     } catch (error) {
       toast(errorDetail(error), "bad");
-      return;
-    }
-    const limit = Number($("screen-limit").value);
-    if (!Number.isInteger(limit) || limit < 1 || limit > 2000) {
-      toast("返回条数必须是 1~2000 的整数", "bad");
       return;
     }
     const orderBy = String($("screen-order").value || "").trim() || "score desc";
@@ -3108,15 +3556,15 @@ class MyStrategy(Strategy):
 class ScreenPickStrategy(Strategy):
     key = "${key}"
     label = "选股轮动"
-    params = {"limit": ${limit}}
+    params = {}
 
     def on_bar(self, ctx):
         rows = ctx.screen(
             ${screenPythonString(expression)},
+            preset=${screenPythonString(presetKey)},
             universe=${universe},
             as_of=ctx.trade_date,
             order_by=${screenPythonString(orderBy)},
-            limit=int(self.param("limit", ${limit})),
             exclude_st=${pyBool($("screen-exclude-st").checked)},
             exclude_suspended=${pyBool($("screen-exclude-suspended").checked)},
             tradable=${pyBool($("screen-tradable").checked)},
@@ -3198,8 +3646,12 @@ class ScreenPickStrategy(Strategy):
     const examples = $("screen-examples");
     if (examples) {
       examples.addEventListener("click", (event) => {
-        const button = event.target.closest("button[data-expression]");
+        const button = event.target.closest("button");
         if (!button) return;
+        if (button.dataset.preset) {
+          applyScreenPresetByKey(button.dataset.preset);
+          return;
+        }
         applyScreenExample(button.dataset.expression, button.dataset.order);
       });
     }
@@ -3405,13 +3857,13 @@ class ScreenPickStrategy(Strategy):
       {
         label: "日线健康度",
         value: data.daily_health || "—",
-        meta: `覆盖率 ${fmtPct(data.daily_ready_ratio, { signed: false })}`,
+        meta: `覆盖率 ${fmtPct(data.daily_ready_ratio, { signed: false })} · 应有 ${fmtInt(data.expected_count)} 只`,
         tone: healthTone(data.daily_health),
       },
       {
         label: "daily_basic 健康度",
         value: data.daily_basic_health || "—",
-        meta: `覆盖率 ${fmtPct(data.daily_basic_ready_ratio, { signed: false })}`,
+        meta: `覆盖率 ${fmtPct(data.daily_basic_ready_ratio, { signed: false })} · 应有 ${fmtInt(data.expected_count)} 只`,
         tone: healthTone(data.daily_basic_health),
       },
       {
@@ -4025,6 +4477,7 @@ class ScreenPickStrategy(Strategy):
       updateStrategyLines();
     } else if (route === "screen") {
       if (!state.screenFields) loadScreenFields();
+      if (!state.screenPresets) loadScreenPresets();
     } else if (route === "data") {
       if (!state.dataLoaded) loadDataStatus();
       if (!state.dataCov.rows.length) loadDataCoverage({ reset: true });
@@ -4050,7 +4503,18 @@ class ScreenPickStrategy(Strategy):
     });
   }
 
+  const BUILD = "20261203b";
+
+  function checkBuild() {
+    const meta = document.querySelector('meta[name="qbw-build"]');
+    const built = meta ? String(meta.getAttribute("content") || "") : "";
+    if (!built || built === BUILD) return;
+    console.warn("app.js 版本 " + BUILD + " 与页面 " + built + " 不一致：浏览器可能缓存了旧脚本");
+    window.setTimeout(function () { toast("页面脚本是旧缓存（app.js），请按 Ctrl+F5 强制刷新"); }, 600);
+  }
+
   async function init() {
+    checkBuild();
     bindGlobal();
     bindMarket();
     bindBacktest();
@@ -4067,7 +4531,9 @@ class ScreenPickStrategy(Strategy):
 
     state.customIndicators = loadCustomIndicators();
     renderCustomChips();
-    setMarketBars(state.marketBars);
+    bindDropdowns();
+    setMarketBars("all");
+    updateMarketCounts();
 
     loadHealth().catch(() => {});
     loadAssetCatalog().catch(() => {});

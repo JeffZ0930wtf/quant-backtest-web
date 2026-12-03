@@ -9,7 +9,16 @@ from app.indicators.registry import get_indicator_definition, list_indicator_def
 def test_indicator_registry_exposes_default_outputs_with_scale() -> None:
     definitions = {definition.id: definition for definition in list_indicator_definitions()}
 
-    assert set(definitions) == {"ma", "boll", "volume", "amount", "macd", "kdj"}
+    assert set(definitions) == {
+        "ma",
+        "boll",
+        "volume",
+        "amount",
+        "macd",
+        "kdj",
+        "zhixing-bull",
+        "zhixing-trend",
+    }
     assert definitions["ma"].outputs[0].model_dump() == {
         "id": "ma5",
         "label": "MA5",

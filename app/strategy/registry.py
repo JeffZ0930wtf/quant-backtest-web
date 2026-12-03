@@ -4,6 +4,16 @@ from dataclasses import replace
 from typing import Any, Mapping
 
 from app.strategy.amv import AmvStrategy, configure_strategy
+from app.strategy.amv_scale import (
+    AmvScaleStrategy,
+    SCALE_PARAMETER_DEFAULTS,
+    configure_scale_strategy,
+)
+from app.strategy.b1_gate import (
+    B1GateStrategy,
+    PARAMETER_DEFAULTS as B1_GATE_DEFAULTS,
+    configure_strategy as configure_b1_gate,
+)
 from app.strategy.base import StrategySpec, StrategyType
 from app.strategy.examples import BuyAndHoldStrategy, Ma5CrossStrategy
 
@@ -13,6 +23,8 @@ STRATEGY_PARAMETER_DEFAULTS: dict[str, dict[str, Any]] = {
     "buy-and-hold": {"initial_cash": 1_000_000.0},
     "ma5-cross": {"ma_window": 5},
     "amv-0amv": AmvStrategy.parameter_defaults(),
+    "amv-scale": dict(SCALE_PARAMETER_DEFAULTS),
+    "b1-gate": dict(B1_GATE_DEFAULTS),
 }
 
 
@@ -33,6 +45,16 @@ def _build_strategies() -> dict[str, StrategySpec]:
             strategy=AmvStrategy(),
             strategy_type=StrategyType.CUSTOM,
         ),
+        "amv-scale": StrategySpec(
+            name="amv-scale",
+            strategy=AmvScaleStrategy(),
+            strategy_type=StrategyType.CUSTOM,
+        ),
+        "b1-gate": StrategySpec(
+            name="b1-gate",
+            strategy=B1GateStrategy(),
+            strategy_type=StrategyType.CUSTOM,
+        ),
     }
 
 
@@ -45,7 +67,14 @@ def get_strategy(name: str, params: Mapping[str, Any] | None = None) -> Strategy
         msg = f"Unknown strategy: {name}"
         raise ValueError(msg) from exc
     if params:
-        spec = replace(spec, strategy=configure_strategy(spec.strategy, params))
+        strategy = spec.strategy
+        if isinstance(strategy, AmvScaleStrategy):
+            strategy = configure_scale_strategy(strategy, params)
+        elif isinstance(strategy, B1GateStrategy):
+            strategy = configure_b1_gate(strategy, params)
+        else:
+            strategy = configure_strategy(strategy, params)
+        spec = replace(spec, strategy=strategy)
     return spec
 
 

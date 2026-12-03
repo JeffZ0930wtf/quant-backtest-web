@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field
 
 from app.backtest.runs import BacktestRunStatus, BacktestRunStore
 from app.backtest.unified import UnifiedBacktest
+from app.backtest.analysis import analyze_trades
 from app.core.config import Settings
 from app.data.storage.duckdb_market_data import DuckDBMarketData
 from app.data.storage.parquet_store import MarketDataStore
@@ -37,7 +38,7 @@ class StrategyRefIn(BaseModel):
 
 class BacktestRunIn(BaseModel):
     strategy: StrategyRefIn
-    universe: List[str] = Field(default_factory=list, max_length=50)
+    universe: List[str] = Field(default_factory=list, max_length=8000)
     start_date: Optional[str] = None
     end_date: Optional[str] = None
     initial_cash: float = 1_000_000.0
@@ -53,7 +54,8 @@ class StrategySourceIn(BaseModel):
 def backtest_run(request: Request, body: BacktestRunIn) -> Any:  # noqa: ANN401 - 成功/失败都返回 JSON
     settings: Settings = request.app.state.settings
     try:
-        assets = _parse_universe(body.universe)
+        items = _expand_universe(body.universe, settings)
+        assets = _parse_universe(items)
         scope = MarketScope(
             assets=assets,
             start_date=body.start_date,
@@ -84,6 +86,7 @@ def backtest_run(request: Request, body: BacktestRunIn) -> Any:  # noqa: ANN401 
         return JSONResponse(status_code=500, content={"detail": str(exc), "backtest_id": failed.backtest_id})
 
     payload = result.to_dict()
+    payload["trade_analysis"] = analyze_trades(result.trades)
     payload["payload"]["entry"] = "backtest/run"
     payload["payload"]["universe"] = [asset.key for asset in assets]
     if body.persist:
@@ -172,6 +175,28 @@ def _resolve_strategy(ref: StrategyRefIn) -> tuple[str, Any]:
     except ValueError as exc:
         raise ValueError(f"策略不存在：{ref.name}") from exc
     return ref.name, loader.compile_strategy(source, key=ref.name, params=ref.params)
+
+
+def _expand_universe(items: List[str], settings: Settings) -> List[str]:
+    """把 ``all`` / ``all:stock`` 展开成本地已有的全部标的（供全市场回测）。"""
+    from pathlib import Path
+
+    from app.data.storage.parquet_store import MarketDataStore
+
+    base = Path(MarketDataStore(settings.paths.data_dir).base_dir)
+    expanded: List[str] = []
+    for raw in items:
+        value = (raw or "").strip().lower()
+        if value in {"all", "all:stock", "all:etf", "all:index"}:
+            wanted = ["stock", "etf", "index"] if value == "all" else [value.split(":", 1)[1]]
+            for asset_type in wanted:
+                for item in sorted((base / asset_type / "daily").glob("code=*")):
+                    code = item.name.split("=", 1)[1]
+                    if (item / "data.parquet").exists() and not code.endswith(".BJ"):
+                        expanded.append(f"{asset_type}:{code}")
+            continue
+        expanded.append(raw)
+    return expanded
 
 
 def _parse_universe(items: List[str]) -> List[AssetRef]:

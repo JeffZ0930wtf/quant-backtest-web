@@ -99,6 +99,10 @@ def test_market_workspace_controls() -> None:
         'id="market-price-chart"',
         'id="market-volume-chart"',
         'id="market-warnings"',
+        'id="market-range"',
+        'id="market-overlay-panel"',
+        'id="market-pane-panel"',
+        'id="market-custom-count"',
         "/static/vendor/lightweight-charts/lightweight-charts.standalone.production.js",
     ]:
         assert expected in html
@@ -438,7 +442,8 @@ def test_screen_workspace_markup_and_wiring() -> None:
         "screen-universe",
         "screen-custom",
         "screen-order",
-        "screen-limit",
+        "screen-progress",
+        "screen-progress-bar",
         "screen-exclude-st",
         "screen-exclude-suspended",
         "screen-tradable",
@@ -464,11 +469,22 @@ def test_screen_workspace_markup_and_wiring() -> None:
         assert f"function {function_name}" in js
 
     assert "/screen/run" in js
+    assert "/screen/jobs" in js
     assert "/screen/fields" in js
     assert 'showRoute("strategies")' in js
     assert "ctx.screen(" in js
     assert "ctx.allocate(" in js
     assert "ctx.target_weights(" in js
+
+def test_screen_preset_selector_present() -> None:
+    client = TestClient(create_app())
+    html = client.get("/app").text
+    for ident in ("screen-preset", "screen-preset-hint"):
+        assert f'id="{ident}"' in html, f"缺少选股规则控件 {ident}"
+    js = client.get("/static/app.js").text
+    for token in ("loadScreenPresets", "applyScreenPreset", "/screen/presets"):
+        assert token in js, f"app.js 缺少 {token}"
+
 
 def test_screen_board_filters_present() -> None:
     client = TestClient(create_app())
@@ -500,3 +516,16 @@ def test_data_coverage_panel_and_wiring() -> None:
     for name in ("loadDataCoverage", "renderDataCoverage", "dataCovQuery"):
         assert f"function {name}(" in js, f"缺少函数 {name}"
     assert "/data/coverage" in js
+
+
+def test_data_status_shows_expected_denominator() -> None:
+    """/data/status 的 expected_count 要显示在健康度卡片里，否则分母口径不可见。"""
+    from fastapi.testclient import TestClient
+
+    from app.main import create_app
+
+    client = TestClient(create_app())
+    script = client.get("/static/app.js")
+    assert script.status_code == 200
+    assert "data.expected_count" in script.text
+    assert "应有" in script.text

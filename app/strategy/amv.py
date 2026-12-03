@@ -83,6 +83,9 @@ _REASON_BY_EXIT = {
     "amv1450": "amv_stop",
     "ma": "ma_break",
     "eod": "eod",
+    # amv-scale（分批减仓）沿用 amv_stop 作为契约原因码，细分见 payload
+    "scale": "amv_stop",
+    "amv_ma": "amv_stop",
 }
 
 

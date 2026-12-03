@@ -10,6 +10,8 @@
 
 from __future__ import annotations
 
+import inspect
+
 from collections import OrderedDict
 import re
 from datetime import datetime
@@ -20,14 +22,15 @@ from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence
 import pandas as pd
 
 from app.indicators.expression import ExpressionError, compute, is_boolean_expression
+from app.screener.presets import POST_FILTERS, ScreenPreset, get_preset
 from app.universe import board as board_mod
 from app.universe.pit import PitUniverse, normalize_date
 
 #: 选股默认使用的股票池
 DEFAULT_UNIVERSE = "all_a"
 
-#: 单次最多返回多少条（防止页面一次渲染几万行）
-MAX_ROWS = 2000
+#: 单次最多返回多少条（只是保护上限：全 A 也就 6000 只左右，默认不截断）
+MAX_ROWS = 20000
 
 #: 结果缓存条数
 RESULT_CACHE_SIZE = 64
@@ -68,6 +71,7 @@ class ScreenResult:
     warnings: List[str] = field(default_factory=list)
     data_version: str = ""
     cached: bool = False
+    preset: Optional[str] = None
     board_summary: Dict[str, int] = field(default_factory=dict)
 
     @property
@@ -79,6 +83,7 @@ class ScreenResult:
         return {
             "as_of": self.as_of,
             "expression": self.expression,
+            "preset": self.preset,
             "universe": self.universe,
             "scanned": self.scanned,
             "count": self.count,
@@ -295,6 +300,8 @@ class PanelScreener:
         fields: Optional[Sequence[str]] = None,
         boards: Optional[Sequence[str]] = None,
         exclude_boards: Optional[Sequence[str]] = None,
+        preset: Optional[str] = None,
+        progress: Optional[Callable[[int, int], None]] = None,
         use_cache: bool = True,
     ) -> ScreenResult:
         day = normalize_date(as_of)
@@ -306,7 +313,29 @@ class PanelScreener:
             raise ValueError(f"as_of 不是合法日期：{as_of}") from exc
         wanted_boards = board_mod.normalize_boards(boards)
         unwanted_boards = board_mod.normalize_boards(exclude_boards)
+        preset_obj: Optional[ScreenPreset] = get_preset(preset) if preset else None
+        post_filter = None
+        post_kwargs: Dict[str, Any] = {}
+        if preset_obj is not None:
+            expression = preset_obj.expression
+            if preset_obj.post_filter:
+                post_filter = POST_FILTERS.get(preset_obj.post_filter)
+                if post_filter is None:
+                    raise ValueError(
+                        f"选股规则 {preset_obj.key} 依赖的后置条件 {preset_obj.post_filter} 未实现"
+                    )
+                # 只把后置函数真正接收的参数传进去（defaults 里还有给表达式用的 j_max 之类）
+                allowed = set(inspect.signature(post_filter).parameters) - {"frame", "day"}
+                post_kwargs = {name: value for name, value in preset_obj.defaults.items() if name in allowed}
+                if params:
+                    for name in list(post_kwargs):
+                        if name in params:
+                            post_kwargs[name] = params[name]
+        expr_params: Dict[str, Any] = dict(preset_obj.defaults) if preset_obj is not None else {}
+        if params:
+            expr_params.update(params)
         key = (
+            preset_obj.key if preset_obj else None,
             day,
             expression,
             str(universe),
@@ -333,6 +362,7 @@ class PanelScreener:
                 warnings=list(cached.warnings),
                 data_version=cached.data_version,
                 cached=True,
+                preset=cached.preset,
             )
             return result
 
@@ -355,7 +385,12 @@ class PanelScreener:
         rows: List[ScreenRow] = []
         scanned = 0
         filter_mode = is_boolean_expression(expression)
-        for code in codes:
+        total_codes = len(codes)
+        if progress is not None:
+            progress(0, total_codes)
+        for index, code in enumerate(codes, start=1):
+            if progress is not None and index % 25 == 0:
+                progress(index, total_codes)
             frame = self.frame(code)
             if frame is None or len(frame) == 0:
                 continue
@@ -374,20 +409,25 @@ class PanelScreener:
             if tradable and _is_one_price_limit_up(bar, _prev_close(frame, day)):
                 continue
             try:
-                score = self.value_at(code, expression, day, params)
+                score = self.value_at(code, expression, day, expr_params)
             except ExpressionError:
                 raise
             if score is None:
                 continue
             if filter_mode and not score:
                 continue
+            if post_filter is not None:
+                extra_score = post_filter(frame, day, **post_kwargs)
+                if extra_score is None:
+                    continue
+                score = extra_score
             payload: Dict[str, Any] = {"board": board_mod.classify(code)}
             for field_name in wanted_fields:
                 value = bar.get(field_name)
                 payload[field_name] = None if value is None else round(float(value), 6)
             if sort_expression:
                 # 排序键本身也可以是一个表达式，例如 order_by="ROC(close,20) desc"
-                extra = self.value_at(code, sort_field, day, params)
+                extra = self.value_at(code, sort_field, day, expr_params)
                 payload[sort_field] = None if extra is None else round(float(extra), 6)
             rows.append(
                 ScreenRow(
@@ -426,6 +466,7 @@ class PanelScreener:
             warnings=warnings,
             data_version=self.data_version,
             board_summary=summary,
+            preset=preset_obj.key if preset_obj else None,
         )
         if use_cache:
             self._results[key] = result

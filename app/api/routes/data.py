@@ -46,6 +46,7 @@ def data_status(
         "stock_basic": coverage.stock_basic_exists,
         "trade_calendar_sse": coverage.trade_calendar_exists,
         "stock_basic_count": coverage.stock_basic_count,
+        "expected_count": coverage.expected_count,
         "daily_file_count": coverage.daily_file_count,
         "daily_basic_file_count": coverage.daily_basic_file_count,
         "daily_range_ready_count": coverage.daily_range_ready_count,

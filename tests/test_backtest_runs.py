@@ -90,9 +90,9 @@ def test_list_returns_recent_records_with_limit_and_offset(tmp_path) -> None:
     default_summaries = store.list()
     offset_summaries = store.list(limit=3, offset=2)
 
-    assert len(default_summaries) == 100
+    assert len(default_summaries) == 105
     assert default_summaries[0].strategy_name == "strategy-104"
-    assert default_summaries[-1].strategy_name == "strategy-005"
+    assert default_summaries[-1].strategy_name == "strategy-000"
     assert [item.strategy_name for item in offset_summaries] == [
         "strategy-102",
         "strategy-101",

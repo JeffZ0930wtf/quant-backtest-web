@@ -9,9 +9,12 @@ class TradeCost:
 
     Values are expressed in basis points (1 bp = 0.01%) so the numbers match how
     brokers quote them.  ``stamp_duty_bps`` applies to sells only.
+
+    默认费率按「佣金万分之 0.8（最低 5 元）+ 印花税万分之 5（仅卖出）+ 滑点 2bp」
+    配置；券商费率不同的话，构造 ``TradeCost(commission_bps=...)`` 覆盖即可。
     """
 
-    commission_bps: float = 2.5
+    commission_bps: float = 0.8
     min_commission: float = 5.0
     stamp_duty_bps: float = 5.0
     slippage_bps: float = 2.0

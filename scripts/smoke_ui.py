@@ -713,6 +713,16 @@ def validate_screen_run(data: Any) -> str:
     return f"scanned={int(scanned)} count={int(count)} rows={len(rows)}"
 
 
+def validate_screen_presets(data: Any) -> str:
+    presets = require_list((data or {}).get("presets"), "screen.presets")
+    keys = [item.get("key") for item in presets if isinstance(item, dict)]
+    if "b1" not in keys:
+        raise AssertionError(f"内置选股规则缺少 b1：{keys}")
+    b1 = next(item for item in presets if item.get("key") == "b1")
+    require_keys(b1, ["key", "name", "expression", "conditions"], "screen.presets.b1")
+    return f"presets={len(presets)} keys={keys}"
+
+
 def validate_screen_fields(data: Any) -> str:
     require_keys(data, ["columns", "functions", "operators", "examples"], "GET /screen/fields")
     columns = require_list(data["columns"], "screen.fields.columns")
@@ -725,7 +735,9 @@ def validate_screen_fields(data: Any) -> str:
     for column in columns:
         require_keys(column, ["name", "label"], "screen.fields.column")
     for example in examples:
-        require_keys(example, ["label", "expression"], "screen.fields.example")
+        require_keys(example, ["label"], "screen.fields.example")
+        if not example.get("expression") and not example.get("preset"):
+            raise AssertionError(f"screen.fields.example 需要 expression 或 preset：{example!r}")
     return f"columns={len(columns)} examples={len(examples)}"
 
 
@@ -1289,6 +1301,7 @@ def main() -> int:
         }
         smoke.check("screen run", "POST", "/screen/run", body=screen_body, validate=validate_screen_run)
         smoke.check("screen fields", "GET", "/screen/fields", validate=validate_screen_fields)
+        smoke.check("screen presets", "GET", "/screen/presets", validate=validate_screen_presets)
 
         # --- data management -----------------------------------------
         smoke.check(

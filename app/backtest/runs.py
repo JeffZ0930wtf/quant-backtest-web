@@ -4,7 +4,7 @@ import json
 import os
 import traceback
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from enum import Enum
 from pathlib import Path
@@ -68,6 +68,7 @@ class BacktestRunSummary:
     finished_at: str | None
     total_return: float | None
     max_drawdown: float | None
+    scope: dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -78,6 +79,7 @@ class BacktestRunSummary:
             "finished_at": self.finished_at,
             "total_return": self.total_return,
             "max_drawdown": self.max_drawdown,
+            "scope": self.scope,
         }
 
 
@@ -158,7 +160,7 @@ class BacktestRunStore:
             raise FileNotFoundError(backtest_id)
         return BacktestRunRecord.from_dict(json.loads(path.read_text(encoding="utf-8")))
 
-    def list(self, limit: int = 100, offset: int = 0) -> list[BacktestRunSummary]:
+    def list(self, limit: int = 500, offset: int = 0) -> list[BacktestRunSummary]:
         records = [
             (
                 BacktestRunRecord.from_dict(json.loads(path.read_text(encoding="utf-8"))),
@@ -184,6 +186,7 @@ class BacktestRunStore:
             finished_at=record.finished_at,
             total_return=_safe_float(metrics.get("total_return")),
             max_drawdown=_safe_float(metrics.get("max_drawdown")),
+            scope=dict(record.scope or {}),
         )
 
     def _write_record(self, record: BacktestRunRecord) -> None:

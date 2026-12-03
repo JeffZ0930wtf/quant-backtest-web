@@ -37,6 +37,7 @@ def test_data_status_reports_local_dataset_presence(tmp_path) -> None:
         "stock_basic": True,
         "trade_calendar_sse": False,
         "stock_basic_count": 1,
+        "expected_count": 1,
         "daily_file_count": 1,
         "daily_basic_file_count": 1,
         "daily_range_ready_count": None,

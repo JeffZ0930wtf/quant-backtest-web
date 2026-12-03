@@ -5,6 +5,7 @@ from fastapi import FastAPI
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
+from app.api.routes.amv import router as amv_router
 from app.api.routes.assets import router as assets_router
 from app.api.routes.backtest import router as backtest_router
 from app.api.routes.backtests import router as backtests_router
@@ -42,6 +43,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app = FastAPI(title=active_settings.app.name, lifespan=lifespan)
     app.state.settings = active_settings
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+    app.include_router(amv_router)
     app.include_router(assets_router)
     app.include_router(backtest_router)
     app.include_router(backtests_router)

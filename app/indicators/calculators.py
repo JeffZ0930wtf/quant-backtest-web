@@ -70,6 +70,8 @@ def calculate_indicator(
         "amount": _calculate_amount,
         "macd": _calculate_macd,
         "kdj": _calculate_kdj,
+        "zhixing-bull": _calculate_zhixing_bull,
+        "zhixing-trend": _calculate_zhixing_trend,
     }
     series, warnings = calculators[definition.id](data, merged_params)
     return IndicatorResult(id=definition.id, name=definition.name, series=series, warnings=warnings)
@@ -202,6 +204,61 @@ def _calculate_kdj(data: pd.DataFrame, params: dict[str, Any]) -> tuple[list[Ind
             IndicatorSeries(id="k", label="K", type="line", scale="independent", points=_points(data, k_series)),
             IndicatorSeries(id="d", label="D", type="line", scale="independent", points=_points(data, d_series)),
             IndicatorSeries(id="j", label="J", type="line", scale="independent", points=_points(data, j_series)),
+        ],
+        [],
+    )
+
+
+ZHIXING_BULL_COLOR = "#f5c542"
+ZHIXING_TREND_COLOR = "#eef4ff"
+ZHIXING_BULL_WINDOWS = (("m1", 5), ("m2", 10), ("m3", 20), ("m4", 60))
+
+
+def _calculate_zhixing_bull(
+    data: pd.DataFrame,
+    params: dict[str, Any],
+) -> tuple[list[IndicatorSeries], list[str]]:
+    """知行多空线：(MA(C,M1)+MA(C,M2)+MA(C,M3)+MA(C,M4))/4，默认 5/10/20/60。"""
+    close = _required_numeric(data, "close")
+    means = []
+    for name, default in ZHIXING_BULL_WINDOWS:
+        window = _positive_int(params.get(name, default), name)
+        means.append(close.rolling(window=window).mean())
+    values = sum(means) / len(means)
+    return (
+        [
+            IndicatorSeries(
+                id="zhixing-bull",
+                label="多空线（黄线）",
+                type="line",
+                scale="price",
+                points=_points(data, values),
+                color=ZHIXING_BULL_COLOR,
+            )
+        ],
+        [],
+    )
+
+
+def _calculate_zhixing_trend(
+    data: pd.DataFrame,
+    params: dict[str, Any],
+) -> tuple[list[IndicatorSeries], list[str]]:
+    """知行短期趋势线：EMA(EMA(C,10),10)，默认周期 10。"""
+    period = _positive_int(params.get("period", 10), "period")
+    close = _required_numeric(data, "close")
+    first = close.ewm(span=period, adjust=False).mean()
+    values = first.ewm(span=period, adjust=False).mean()
+    return (
+        [
+            IndicatorSeries(
+                id="zhixing-trend",
+                label="趋势线（白线）",
+                type="line",
+                scale="price",
+                points=_points(data, values),
+                color=ZHIXING_TREND_COLOR,
+            )
         ],
         [],
     )

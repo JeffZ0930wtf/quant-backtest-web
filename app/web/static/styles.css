@@ -1116,3 +1116,149 @@ td.muted { color: var(--faint); }
 #data-cov-table tbody tr.clickable-row { cursor: pointer; }
 #data-cov-table tbody tr.clickable-row:hover { background: rgba(96, 165, 250, 0.10); }
 #data-cov-table td.mono { font-family: var(--mono, ui-monospace, SFMono-Regular, Menlo, monospace); }
+
+/* ---------- 下拉面板（主图叠加 / 副图 / 自定义指标） ---------- */
+.dd {
+  position: relative;
+}
+
+.dd-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.dd-count {
+  font-style: normal;
+  font-size: 10px;
+  line-height: 1;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: rgba(90, 160, 255, 0.18);
+  color: #9cc4ff;
+}
+
+.dd-panel {
+  position: absolute;
+  z-index: 70;
+  top: calc(100% + 6px);
+  left: 0;
+  min-width: 240px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(120, 140, 170, 0.28);
+  background: var(--panel, #161b26);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.dd-panel-wide {
+  min-width: 560px;
+  max-width: min(860px, 92vw);
+  right: 0;
+  left: auto;
+}
+
+.dd-panel .check {
+  white-space: nowrap;
+}
+
+.dd-panel .custom-ind-head {
+  margin-bottom: 2px;
+}
+
+/* ---------- 选股进度条 ---------- */
+.progress-line {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 4px 2px;
+}
+
+.progress-track {
+  flex: 1;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(120, 140, 170, 0.18);
+  overflow: hidden;
+}
+
+.progress-bar {
+  height: 100%;
+  width: 0;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #4f8cff, #59d0a8);
+  transition: width 0.3s ease;
+}
+
+.progress-text {
+  font-size: 12px;
+  color: #9aa7bd;
+  white-space: nowrap;
+}
+
+/* ---------- 构建标记 ---------- */
+.build-stamp {
+  font-size: 10px;
+  color: #5b6478;
+  letter-spacing: 0.02em;
+}
+
+/* ---------- 回测：成交分析（分布 + 交割单） ---------- */
+.analysis-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 12px;
+}
+.analysis-card {
+  border: 1px solid var(--line, #263041);
+  border-radius: 10px;
+  padding: 12px 14px;
+  background: rgba(255, 255, 255, 0.015);
+}
+.analysis-card h4 {
+  margin: 0 0 10px;
+  font-size: 13px;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.analysis-wide { grid-column: span 2; }
+@media (max-width: 1100px) { .analysis-wide { grid-column: span 1; } }
+.hist { display: flex; flex-direction: column; gap: 4px; }
+.hist-row { display: grid; grid-template-columns: 96px 1fr 52px; align-items: center; gap: 8px; }
+.hist-label { font-size: 11px; color: var(--muted, #8b96a8); text-align: right; }
+.hist-track { background: rgba(255, 255, 255, 0.05); border-radius: 4px; height: 14px; overflow: hidden; }
+.hist-bar { display: block; height: 100%; border-radius: 4px; }
+.hist-bar.up { background: linear-gradient(90deg, #2f6f55, #3ddc97); }
+.hist-bar.down { background: linear-gradient(90deg, #6f2f38, #ff6b7f); }
+.hist-count { font-size: 11px; color: var(--muted, #8b96a8); text-align: right; }
+.blotter { border-radius: 9px; padding: 10px 12px; border: 1px solid var(--line, #263041); }
+.blotter.tone-up { border-color: rgba(61, 220, 151, 0.45); }
+.blotter.tone-down { border-color: rgba(255, 107, 127, 0.45); }
+.blotter-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+.blotter-ret { font-weight: 600; }
+.blotter-ret.tone-up { color: #3ddc97; }
+.blotter-ret.tone-down { color: #ff6b7f; }
+.blotter-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.blotter-table th, .blotter-table td { padding: 4px 6px; border-bottom: 1px solid rgba(255, 255, 255, 0.06); text-align: left; }
+.blotter-table .num { text-align: right; font-variant-numeric: tabular-nums; }
+
+/* ---------- 交割单（重排：金额不再被挤掉） ---------- */
+.blotter-row {
+  display: grid;
+  grid-template-columns: 26px 66px minmax(0, 1fr) auto;
+  gap: 6px;
+  align-items: baseline;
+  font-size: 11.5px;
+  padding: 2px 0;
+  font-variant-numeric: tabular-nums;
+}
+.blotter-row .blotter-k { color: #8a93a6; }
+.blotter-row .blotter-date { color: #cfd6e4; white-space: nowrap; }
+.blotter-row .blotter-mid { color: #cfd6e4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.blotter-row .blotter-amt { color: #ffffff; text-align: right; white-space: nowrap; }
+.blotter-foot { margin: 8px 0 0; font-size: 11.5px; color: #8a93a6; }
+.analysis-grid { grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }

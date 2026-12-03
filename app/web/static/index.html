@@ -4,10 +4,11 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark">
+  <meta name="qbw-build" content="20261203b">
   <title>qbw · 本地量化回测</title>
-  <link rel="stylesheet" href="/static/styles.css">
+  <link rel="stylesheet" href="/static/styles.css?v=20261203b">
   <script src="/static/vendor/lightweight-charts/lightweight-charts.standalone.production.js" defer></script>
-  <script src="/static/app.js" defer></script>
+  <script src="/static/app.js?v=20261203b" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main">跳到主要内容</a>
@@ -18,6 +19,7 @@
         <div class="brand-text">
           <strong>qbw</strong>
           <span>本地量化回测</span>
+          <span class="build-stamp">UI 20261203b</span>
         </div>
       </div>
 
@@ -101,38 +103,55 @@
                   <option value="hfq">后复权</option>
                 </select>
               </label>
-              <div class="field field-checks">
+              <label class="field">
+                <span>显示区间</span>
+                <select id="market-range">
+                  <option value="all" selected>全部</option>
+                  <option value="1250">近 5 年</option>
+                  <option value="750">近 3 年</option>
+                  <option value="250">近 1 年</option>
+                  <option value="126">近半年</option>
+                  <option value="63">近 3 月</option>
+                  <option value="custom">自定义区间…</option>
+                </select>
+              </label>
+              <div class="field dd">
                 <span>主图叠加</span>
-                <div class="check-row">
-                  <label class="check"><input type="checkbox" id="market-ma" checked> MA</label>
-                  <label class="check"><input type="checkbox" id="market-boll"> BOLL</label>
+                <button type="button" class="btn btn-ghost dd-toggle" data-dd="market-overlay-panel" aria-expanded="false">
+                  选择叠加 <em class="dd-count" id="market-overlay-count">3</em>
+                </button>
+                <div class="dd-panel" id="market-overlay-panel" hidden>
+                  <label class="check"><input type="checkbox" id="market-ma" checked> MA 均线（5/10/20）</label>
+                  <label class="check"><input type="checkbox" id="market-boll"> BOLL 布林带</label>
+                  <label class="check"><input type="checkbox" id="market-zx-bull" checked> 多空线（黄）</label>
+                  <label class="check"><input type="checkbox" id="market-zx-trend" checked> 短期趋势线（白）</label>
                 </div>
               </div>
               <button class="btn btn-primary" id="market-load" type="submit">刷新行情</button>
             </form>
 
             <div class="form-row form-wrap market-range-row">
-              <div class="field">
-                <span>显示区间</span>
-                <div class="range-buttons" id="market-range">
-                  <button type="button" class="btn btn-ghost" data-bars="63">3 个月</button>
-                  <button type="button" class="btn btn-ghost" data-bars="126">6 个月</button>
-                  <button type="button" class="btn btn-ghost" data-bars="250" data-active="true">1 年</button>
-                  <button type="button" class="btn btn-ghost" data-bars="750">3 年</button>
-                  <button type="button" class="btn btn-ghost" data-bars="all">全部</button>
-                </div>
-              </div>
-              <div class="field field-checks">
+              <div class="field dd">
                 <span>副图</span>
-                <div class="check-row">
-                  <label class="check"><input type="checkbox" id="market-pane-volume" checked disabled> 成交量</label>
+                <button type="button" class="btn btn-ghost dd-toggle" data-dd="market-pane-panel" aria-expanded="false">
+                  选择副图 <em class="dd-count" id="market-pane-count">3</em>
+                </button>
+                <div class="dd-panel" id="market-pane-panel" hidden>
+                  <label class="check"><input type="checkbox" id="market-pane-volume" checked disabled> 成交量（常显）</label>
                   <label class="check"><input type="checkbox" id="market-pane-amount"> 成交额</label>
-                  <label class="check"><input type="checkbox" id="market-pane-macd"> MACD</label>
-                  <label class="check"><input type="checkbox" id="market-pane-kdj"> KDJ</label>
+                  <label class="check"><input type="checkbox" id="market-pane-macd" checked> MACD</label>
+                  <label class="check"><input type="checkbox" id="market-pane-kdj" checked> KDJ</label>
+                  <label class="check"><input type="checkbox" id="market-pane-amv" checked> 活跃市值 0AMV</label>
                 </div>
               </div>
-              <label class="field">
-                <span>自定义区间（可选）</span>
+              <div class="field dd">
+                <span>自定义指标</span>
+                <button type="button" class="btn btn-ghost dd-toggle" data-dd="market-custom" aria-expanded="false">
+                  编辑指标 <em class="dd-count" id="market-custom-count">0</em>
+                </button>
+              </div>
+              <label class="field" id="market-custom-range" hidden>
+                <span>自定义区间</span>
                 <span class="date-pair">
                   <input id="market-start" name="start_date" inputmode="numeric" pattern="\d{8}" maxlength="8" placeholder="开始 YYYYMMDD" autocomplete="off">
                   <input id="market-end" name="end_date" inputmode="numeric" pattern="\d{8}" maxlength="8" placeholder="结束 YYYYMMDD" autocomplete="off">
@@ -141,7 +160,7 @@
               <button type="button" class="btn btn-ghost" id="market-fit" title="把当前全部 K 线塞回视窗">复位视图</button>
             </div>
 
-            <div class="custom-ind" id="market-custom">
+            <div class="dd-panel dd-panel-wide custom-ind" id="market-custom" hidden>
               <div class="custom-ind-head">
                 <strong>自定义指标</strong>
                 <span class="muted">主图叠加或独立副图，随标的自动重算；存在浏览器本地</span>
@@ -170,6 +189,7 @@
                 <button type="button" class="btn btn-ghost" id="custom-presets" title="插入几个常用表达式">常用</button>
               </div>
               <div class="custom-chips" id="custom-chips"></div>
+              <div class="form-actions"><button type="button" class="btn btn-ghost btn-sm dd-close" data-dd-close="market-custom">收起</button></div>
               <p class="inline-hint">
                 可用字段 <code>open high low close volume amount</code>；函数
                 <code>MA EMA SMA STD HHV LLV SUM REF ROC ABS MAX MIN LOG SQRT SIGN</code>；
@@ -274,7 +294,7 @@
                   </label>
                   <label class="field field-grow">
                     <span>标的（逗号分隔多个：中文 / 拼音首字母 / 代码）</span>
-                    <input id="bt-asset" name="universe" value="etf:512100.SH" placeholder="512100 / zz1000 / 中证1000，多个用逗号分隔" spellcheck="false" autocomplete="off" required>
+                    <input id="bt-asset" name="universe" value="etf:512100.SH" placeholder="512100 / 中证1000，多个用逗号分隔；填 all 表示全市场" spellcheck="false" autocomplete="off" required>
                   </label>
                 </div>
                 <p class="strategy-desc" id="bt-strategy-desc">—</p>
@@ -319,13 +339,16 @@
             <div class="panel">
               <div class="panel-head">
                 <div><h2>历史运行</h2><p class="panel-sub">GET /backtests，点击任意行载入结果。</p></div>
-                <button class="btn btn-ghost btn-sm" id="history-refresh" type="button">刷新</button>
+                <div class="field-actions">
+                  <input class="input" id="history-filter" type="search" placeholder="筛选：策略 / 参数 / 判定" style="min-width: 220px" />
+                  <button class="btn btn-ghost btn-sm" id="history-refresh" type="button">刷新</button>
+                </div>
               </div>
               <div class="empty" id="history-empty">暂无运行记录</div>
               <div class="table-scroll table-tall">
                 <table id="history-table" hidden>
                   <thead>
-                    <tr><th>运行</th><th>策略</th><th>状态</th><th class="num">总收益</th><th class="num">最大回撤</th><th>创建时间</th></tr>
+                    <tr><th>运行</th><th>策略</th><th>参数</th><th>状态</th><th class="num">总收益</th><th class="num">最大回撤</th><th>创建时间</th></tr>
                   </thead>
                   <tbody id="history-body"></tbody>
                 </table>
@@ -356,6 +379,27 @@
               <div class="chart-panel">
                 <div class="chart-head"><div><h3>回撤曲线</h3><p class="muted" id="bt-dd-meta">drawdown（负数）</p></div><span class="muted" id="bt-dd-range"></span></div>
                 <div class="chart chart-md" id="bt-drawdown-chart"><div class="chart-empty">运行后显示</div></div>
+              </div>
+            </div>
+
+            <div class="panel" id="bt-analysis" hidden>
+              <div class="panel-head">
+                <div><h3>成交分析</h3><p class="panel-sub">每笔交易盈亏分布 · 最好/最差交割单（固定展示项）</p></div>
+              </div>
+              <div class="analysis-grid">
+                <div class="analysis-card analysis-wide">
+                  <h4>每笔交易盈亏分布 <span class="badge" id="bt-hist-count" data-tone="muted">0 笔</span></h4>
+                  <div class="hist" id="bt-histogram"></div>
+                  <p class="muted" id="bt-hist-summary"></p>
+                </div>
+                <div class="analysis-card">
+                  <h4 class="tone-up">最好的一笔</h4>
+                  <div id="bt-best-trade"></div>
+                </div>
+                <div class="analysis-card">
+                  <h4 class="tone-down">最差的一笔</h4>
+                  <div id="bt-worst-trade"></div>
+                </div>
               </div>
             </div>
 
@@ -530,6 +574,18 @@
             </div>
 
             <form class="screen-form" id="screen-form">
+              <div class="form-row form-wrap">
+                <label class="field">
+                  <span>选股规则</span>
+                  <select id="screen-preset">
+                    <option value="" selected>自定义表达式</option>
+                  </select>
+                </label>
+                <div class="field field-grow">
+                  <span>规则说明</span>
+                  <p class="hint" id="screen-preset-hint">选内置规则会自动填好表达式，并附加无法用表达式表达的条件（如成交量结构）。</p>
+                </div>
+              </div>
               <label class="field field-grow">
                 <span>选股表达式</span>
                 <textarea id="screen-expression" rows="3" spellcheck="false" required placeholder="close > MA(close,20) and volume > MA(volume,20) * 1.5"></textarea>
@@ -556,10 +612,10 @@
                   <span>排序</span>
                   <input id="screen-order" value="score desc" placeholder="score desc" spellcheck="false" autocomplete="off">
                 </label>
-                <label class="field">
+                <div class="field">
                   <span>返回条数</span>
-                  <input id="screen-limit" type="number" min="1" max="2000" value="50">
-                </label>
+                  <p class="hint">全部命中（不再截断）</p>
+                </div>
               </div>
 
               <div class="form-row form-wrap">
@@ -594,6 +650,10 @@
           </div>
 
           <div class="screen-result">
+            <div class="progress-line" id="screen-progress" hidden>
+              <div class="progress-track"><div class="progress-bar" id="screen-progress-bar"></div></div>
+              <span class="progress-text" id="screen-progress-text">正在选股…</span>
+            </div>
             <div class="summary-strip" id="screen-summary" hidden></div>
             <div class="warnings" id="screen-warnings" hidden></div>
             <div class="panel">
@@ -634,7 +694,7 @@
               </label>
               <label class="field">
                 <span>指定交易日</span>
-                <input id="data-trade-date" name="trade_date" value="20241231" inputmode="numeric" pattern="\d{8}" maxlength="8">
+                <input id="data-trade-date" name="trade_date" value="" inputmode="numeric" pattern="\d{8}" maxlength="8">
               </label>
               <label class="field field-grow">
                 <span>检查标的（逗号分隔）</span>

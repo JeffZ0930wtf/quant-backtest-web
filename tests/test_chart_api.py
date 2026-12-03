@@ -15,7 +15,16 @@ def test_chart_indicators_returns_indicator_contract() -> None:
 
     assert response.status_code == 200
     definitions = {item["id"]: item for item in response.json()}
-    assert set(definitions) == {"ma", "boll", "volume", "amount", "macd", "kdj"}
+    assert set(definitions) == {
+        "ma",
+        "boll",
+        "volume",
+        "amount",
+        "macd",
+        "kdj",
+        "zhixing-bull",
+        "zhixing-trend",
+    }
     assert definitions["ma"]["outputs"][0] == {
         "id": "ma5",
         "label": "MA5",

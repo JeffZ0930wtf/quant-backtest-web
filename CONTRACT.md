@@ -28,7 +28,7 @@
 ```python
 @dataclass(frozen=True)
 class TradeCost:
-    commission_bps: float = 2.5      # 佣金，单边，万分之几
+    commission_bps: float = 0.8      # 佣金，单边，万分之几（0.8 = 万分之 0.8），最低 5 元
     min_commission: float = 5.0      # 单笔最低佣金（元）
     stamp_duty_bps: float = 5.0      # 印花税，仅卖出
     slippage_bps: float = 2.0        # 滑点，单边
@@ -420,3 +420,91 @@ GET /data/coverage?asset_type=stock&q=&limit=200&offset=0&order=code&descending=
 - 索引必须**只读 parquet 元数据**（行组 min/max），不允许为了拿区间把整列读进内存——5924 个文件全量读要几十秒。
 - 名称只在建索引时合并一次，**不要**在请求里逐行查名称表。
 - 扫描失败的文件跳过并继续，不能让一个坏 parquet 让整个接口 500。
+
+### 12.3 /data/status 口径补充
+
+- 响应新增 `expected_count`：本次口径的分母（该时点在市、或区间内存在过的股票数）。
+- 健康度 = `ready / expected_count`，阈值 0.95 / 0.80；`ready_count = 0` 时记为 `missing`。
+- 单只标的的覆盖判定按 `list_date` / `delist_date` 收缩期望窗口：`expected_start = max(start_date, list_date)`、`expected_end = min(end_date, delist_date)`；窗口为空视为本来就该没有数据。
+- `daily_basic` 与 `daily` 用同一套分母与窗口规则。
+
+### 11.8 具名选股规则（preset）
+
+内置规则用短 key 引用，HTTP / 策略 / 网页三个入口语义一致。
+
+| 字段 | 说明 |
+|---|---|
+| `preset` | 规则 key，目前有 `b1`（B1选股）；未知 key → 400「不认识的选股规则」 |
+| `expression` | 与 `preset` 互斥：preset 的表达式以服务端为准；同时给且不一致 → 400 |
+| 响应 `preset` | 命中的规则 key，未用规则时为 `null` |
+| `score` | 规则自定义的强度分（B1 = 上涨日均量 ÷ 下跌日均量） |
+| `params` | 规则参数（B1：`window`=20、`ratio`=1.0、`min_days`=3、`j_max`=13）。`j_max` 同时作为表达式参数参与「J 值 < j_max」判断 |
+
+规则定义在 `app/screener/presets.py`：
+
+```python
+ScreenPreset(key, name, expression, description, conditions, post_filter, defaults)
+POST_FILTERS = {"volume_trend": volume_trend_score}
+```
+
+新增规则 = 加一个 `ScreenPreset` +（必要时）一个后置函数；引擎侧不需要改。
+后置条件在截面过滤之后逐只执行，返回 `None` 视为不满足，返回数值则作为 `score`。
+`GET /screen/presets` 返回 `{presets: [{key, name, expression, description, conditions, defaults}]}`，
+`GET /screen/fields` 的 `examples` 里也会带上规则示例（只有 `preset`、没有 `expression`）。
+
+
+### 9.6 `amv-scale`（分批减仓）语义
+
+| 项 | 约定 |
+|---|---|
+| 入场 | 与 `amv-0amv` 相同（14:50 规则：信号日收盘价买入） |
+| 出场 1 | 盘中峰值回撤 `peak_stop` → 全部卖出，`reason="peak_stop"` |
+| 出场 2 | 0AMV 收盘 < MA → 次日开盘全清；同日 ❗ amv_stop 也触发则当日收盘全清，`reason="ma_break"` |
+| 出场 3 | 仅 `amv_stop` 触发（未破线）→ 进入分批；每个反弹日卖 `1/tranches`，成交价用当日收盘，全部由 `exit_why="scale"` 归入 `reason="amv_stop"` |
+| 明细 | 分批交易的卖出行显示「平均净卖出价」= 累计净回款 / 原始股数；`payload.scale_legs` 给出总腿数，`payload.exit_breakdown` 给出各出场原因笔数 |
+| 参数校验 | `tranches` 必须在 1~10，`rebound` 只能是 `amv` / `price`，否则 400 |
+
+### 9.7 成交分析块（trade_analysis）
+
+`POST /backtest/run` 的响应新增顶层字段 `trade_analysis`，与 `metrics` 平级，**所有策略都有**：
+
+```json
+{
+  "stats": {"trades": 250, "wins": 80, "losses": 170, "win_rate": 0.32,
+            "avg_return": 1.85, "median_return": -1.2, "std_return": 6.4,
+            "best_return": 28.6, "worst_return": -19.8,
+            "p05": -12.1, "p25": -4.2, "p75": 3.9, "p95": 12.4,
+            "avg_win": 8.2, "avg_loss": -3.1, "profit_factor": 1.27, "total_pnl": 123456.7},
+  "histogram": [{"label": "≤ −10%", "from": -100.0, "to": -10.0, "count": 12}, "..."],
+  "best_trade": {"code": "300750.SZ", "entry_date": "20240105", "exit_date": "20240122",
+                 "entry_price": 1.23, "exit_price": 1.58, "quantity": 1000,
+                 "cost": 1235.0, "proceeds": 1576.3, "pnl": 341.3,
+                 "return_pct": 27.6, "fee": 4.1, "exit_reason": "ma_break"},
+  "worst_trade": {"...": "同上结构"},
+  "sample": ["最近 50 笔回合"]
+}
+```
+
+约束：
+- 收益按 FIFO 配对、**扣费后**计算，`return_pct` 单位是百分数（`12.3` 表示 +12.3%）。
+- `profit_factor` 在无亏损回合时为 `null`（不是 `Infinity`，避免 JSON 非法）。
+- 空成交时返回 `stats.trades = 0`、`best_trade = null`，前端隐藏面板而不是报错。
+- 不要改字段名：前端 `renderTradeAnalysis()` 依赖 `stats/histogram/best_trade/worst_trade`。
+
+## §13 出场规则与回测记录（2026-12 增补）
+
+- `b1-gate` 的 `big_drop` 默认 `0.0`（关闭）；负值才启用。
+- 新增 `shadow_bear_trim`（默认 0.6667）。阴线减仓比例＝该值；阳线固定三档 1/3。
+- 破线判定统一为「连续两个交易日收盘在该线下方」，`stage` 只前进不后退。
+- `GET /backtests` 的每条 summary 增 `scope` 字段（原样返回创建时写入的 scope），页面用它渲染「参数」列。
+- `BacktestRunStore.list()` 默认上限由 100 提升到 500。
+
+## §14 白线减仓与补回（b1-gate v3）
+
+- 参数：`white_trim: bool = True`、`readd_on_signal: bool = True`，与其余出场参数一并透传到 `run_b1_gate_backtest()`。
+- 语义：`below_white >= 2` 时卖出 `floor(slot_shares/3/100)*100` 股（不足一手按全部剩余），随后 `below_white` 清零并置 `rearm=True`；当日 B1 名单再次出现该票时把仓位补回 `slot_shares`，成交后 `rearm=False`。
+- 黄线仍是最高优先级清仓：`below >= 2` → `exit_why="ma_break"`，与白线减仓互不冲突（同日先减白线、再看黄线）。
+- `exit_why` 取值新增 `white_trim`；结果 dict 新增 `readd_count`（补回次数），用于衡量换手代价。
+- 记录：网格结果写入同一 `BacktestRunStore`，`scope={"grid": "white-trim-v3", "variant": "full|recent", ...}`，页面「回测记录」可用参数列筛选。
+- `b1-gate` 的 `cost_model` 默认 `real`：佣金万 0.8 + 过户费万 0.1（双边）、印花税卖出端 2023-08-28 前千 1、之后万 5；`cost_model="flat"` 回退到 `cost_bps`。
+- `b1-gate` 的 `amv_liquidate` 默认 `True`：0AMV 出清信号（跌破 MA10 或 ≤ −2.3%）→ 次日收盘全部清仓，直到新的入场信号前不开仓；`False` 时退化为「只挡新开仓」。

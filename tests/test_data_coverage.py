@@ -19,6 +19,7 @@ def test_stock_coverage_reports_lightweight_file_counts(tmp_path) -> None:
         "stock_basic_exists": True,
         "trade_calendar_exists": True,
         "stock_basic_count": 2,
+        "expected_count": 2,
         "daily_file_count": 1,
         "daily_basic_file_count": 1,
         "daily_range_ready_count": None,
@@ -96,3 +97,34 @@ def _daily_basic(code: str, *trade_dates: str) -> pd.DataFrame:
             for trade_date in trade_dates
         ]
     )
+
+
+def test_health_denominator_uses_listing_window(tmp_path) -> None:
+    """2024 年上市的新股不该被算成「2014 年以来没数据」。"""
+    import pandas as pd
+
+    from app.data.coverage import DataCoverageService
+    from app.data.storage.parquet_store import MarketDataStore
+
+    store = MarketDataStore(tmp_path)
+    universe = pd.DataFrame(
+        [
+            {"ts_code": "000001.SZ", "list_date": "19910403", "delist_date": None},
+            {"ts_code": "300750.SZ", "list_date": "20180611", "delist_date": None},
+            {"ts_code": "920305.BJ", "list_date": "20200101", "delist_date": "20260630"},
+        ]
+    )
+    (tmp_path / "universe").mkdir()
+    universe.to_parquet(tmp_path / "universe" / "stock_basic.parquet", index=False)
+    store.write_daily_bars(_bars("000001.SZ", "20140101", "20261201"), asset_type="stock", code="000001.SZ")
+    store.write_daily_bars(_bars("300750.SZ", "20180611", "20261201"), asset_type="stock", code="300750.SZ")
+
+    service = DataCoverageService(store)
+    wide = service.stock_coverage(start_date="20140101", end_date="20261201")
+    assert wide.expected_count == 3
+    assert wide.daily_range_ready_count == 2  # 920305.BJ 区间内存在但没数据
+
+    after_delist = service.stock_coverage(trade_date="20261201")
+    assert after_delist.expected_count == 2  # 920305.BJ 已退市，不进分母
+    assert after_delist.daily_exact_date_ready_count == 2
+    assert after_delist.daily_health == "good"
