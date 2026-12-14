@@ -15,6 +15,8 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 import pandas as pd
 
+from app.screener.b1_rules import B1_DEFAULTS, compute_b1_rows
+
 PostFilter = Callable[..., Optional[float]]
 
 
@@ -61,7 +63,8 @@ B1_CONDITIONS = (
     "最新交易日成交量 ≤ 5 日平均成交量（缩量）",
     "白线在黄线上：EMA(EMA(C,10),10) > (MA5+MA10+MA20+MA60)/4",
     "当日收盘价在黄线上：close > (MA5+MA10+MA20+MA60)/4",
-    "过去 20 个交易日放量上涨、缩量下跌：上涨日均量 > 下跌日均量",
+    "当日涨跌幅在 -2%～+2% 闭区间（含端点）",
+    "过去 20 个交易日放量上涨、缩量下跌：上涨日均量 ≥ 下跌日均量的 1.5 倍",
     "KDJ 的 J 值 < 13（3K-2D 处于超卖区）",
 )
 
@@ -114,8 +117,41 @@ def volume_trend_score(
     return round(score, 6)
 
 
+def b1_rule_score(
+    frame: pd.DataFrame,
+    day: str,
+    *,
+    window: int = B1_DEFAULTS["window"],
+    ratio: float = B1_DEFAULTS["ratio"],
+    min_days: int = B1_DEFAULTS["min_days"],
+    j_max: float = B1_DEFAULTS["j_max"],
+    pct_min: float = B1_DEFAULTS["pct_min"],
+    pct_max: float = B1_DEFAULTS["pct_max"],
+) -> Optional[float]:
+    """Apply the shared B1 rules to the requested day without reading ahead."""
+    if frame is None or frame.empty:
+        return None
+    data = frame if "trade_date" in frame.columns else frame.reset_index()
+    if "trade_date" not in data.columns:
+        return None
+    dates = data["trade_date"].astype(str).str.replace("-", "", regex=False)
+    prefix = data.loc[dates <= str(day)]
+    rows = compute_b1_rows(
+        prefix,
+        window=window,
+        ratio=ratio,
+        min_days=min_days,
+        j_max=j_max,
+        pct_min=pct_min,
+        pct_max=pct_max,
+    )
+    matched = rows.loc[rows["trade_date"] == str(day), "score"]
+    return float(matched.iloc[-1]) if not matched.empty else None
+
+
 POST_FILTERS: Dict[str, PostFilter] = {
     "volume_trend": volume_trend_score,
+    "b1_rules": b1_rule_score,
 }
 
 PRESETS: Dict[str, ScreenPreset] = {
@@ -123,10 +159,10 @@ PRESETS: Dict[str, ScreenPreset] = {
         key="b1",
         name="B1选股",
         expression=B1_EXPRESSION,
-        description="缩量站上知行多空线：白线在黄线上、收盘在黄线上、当日缩量，且过去一个月放量上涨缩量下跌",
+        description="缩量站上知行多空线：当日涨跌幅在±2%内，且20日上涨日均量至少为下跌日均量的1.5倍",
         conditions=B1_CONDITIONS,
-        post_filter="volume_trend",
-        defaults={"window": 20, "ratio": 1.0, "min_days": 3, "j_max": 13.0},
+        post_filter="b1_rules",
+        defaults=dict(B1_DEFAULTS),
     ),
 }
 

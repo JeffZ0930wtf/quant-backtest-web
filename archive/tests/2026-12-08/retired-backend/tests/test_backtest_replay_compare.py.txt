@@ -1,0 +1,1207 @@
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+import hashlib
+
+from fastapi.testclient import TestClient
+import pandas as pd
+import pytest
+from pydantic import ValidationError
+
+from app.backtest import adapters
+from app.backtest.commands import ExecutionError, RunCommand, RunOutcome
+from app.backtest.execution import BacktestExecutionService
+from app.backtest.provenance import amv_data_provenance, stable_file_evidence
+from app.backtest.runs import BacktestRunStore
+from app.core.config import PathSettings, Settings
+from app.data.storage.parquet_store import MarketDataStore
+from app.main import create_app
+from app.market.scope import AdjustMode, AssetRef, AssetType, Frequency, MarketScope
+from app.strategy import amv as amv_module
+from app.strategy.catalog import StrategyCatalog
+from app.strategy.base import StrategyContext
+from app.api.routes.backtest_execution import BacktestRunIn
+from app.tasks.service import TaskService
+
+
+def _store(tmp_path: Path) -> BacktestRunStore:
+    return BacktestRunStore(tmp_path / "results")
+
+
+def _saved_run(
+    store: BacktestRunStore,
+    *,
+    strategy_name: str,
+    start_date: str,
+    end_date: str,
+    initial_value: float,
+    final_value: float,
+    price_source: str | None = None,
+    extensions: dict[str, Any] | None = None,
+    total_return: float | None = None,
+) -> str:
+    snapshot = None
+    if price_source is not None:
+        snapshot = {
+            "schema_version": 1,
+            "effective_request": {"initial_cash": initial_value},
+            "data_provenance": {
+                "schema_version": 1,
+                "verification": "content",
+                "price_source": price_source,
+                "inputs": [],
+                "effective_scope": {"start_date": start_date, "end_date": end_date},
+            },
+            "replayability": {"status": "incomplete", "reason_codes": ["fixture_missing_source"]},
+        }
+    record = store.create(
+        strategy_name,
+        {"start_date": start_date, "end_date": end_date, "assets": []},
+        request_snapshot=snapshot,
+    )
+    payload: dict[str, Any] = {
+        "strategy_name": strategy_name,
+        "scope": {"start_date": start_date, "end_date": end_date, "assets": []},
+        "metrics": {
+            "initial_value": initial_value,
+            "final_value": final_value,
+            "total_return": total_return if total_return is not None else (final_value / initial_value) - 1,
+            "max_drawdown": -0.12,
+            "legacy_extra_metric": 99,
+        },
+        "equity_curve": [
+            {"trade_date": start_date, "value": initial_value},
+            {"trade_date": end_date, "value": final_value},
+        ],
+        "trades": [{"trade_date": end_date, "side": "buy"}],
+        "payload": extensions or {},
+    }
+    if price_source is not None:
+        payload["price_source"] = price_source
+    saved = store.save_success(record, payload)
+    return saved.backtest_id
+
+
+def test_compare_endpoint_keeps_request_order_maps_metric_aliases_and_preserves_extensions(tmp_path: Path) -> None:
+    settings = Settings(paths=PathSettings(data_dir=tmp_path / "data", result_dir=tmp_path / "results"))
+    store = BacktestRunStore(settings.paths.result_dir)
+    first = _saved_run(
+        store,
+        strategy_name="buy-and-hold",
+        start_date="20260101",
+        end_date="20260105",
+        initial_value=1000,
+        final_value=1100,
+        price_source="reference",
+        extensions={"trade_analysis": {"round_trips": 1}, "positions": [{"code": "000001.SZ"}]},
+    )
+    second = _saved_run(
+        store,
+        strategy_name="amv-0amv",
+        start_date="20260102",
+        end_date="20260105",
+        initial_value=2000,
+        final_value=1900,
+        total_return=-0.42,
+    )
+    client = TestClient(create_app(settings))
+
+    response = client.post("/backtests/compare", json={"backtest_ids": [second, first]})
+
+    assert response.status_code == 200
+    body = response.json()
+    assert [item["backtest_id"] for item in body["runs"]] == [second, first]
+    assert body["metric_keys"] == ["start_value", "end_value", "total_return", "max_drawdown"]
+    assert body["runs"][0]["metrics"]["start_value"] == 2000
+    assert body["runs"][0]["metrics"]["end_value"] == 1900
+    assert body["runs"][0]["metrics"]["total_return"] == -0.42
+    assert body["runs"][1]["metrics"]["start_value"] == 1000
+    assert body["runs"][1]["metrics"]["end_value"] == 1100
+    assert body["runs"][1]["extensions"]["raw_metrics"]["legacy_extra_metric"] == 99
+    assert body["runs"][1]["extensions"]["trade_analysis"] == {"round_trips": 1}
+    assert body["runs"][1]["extensions"]["positions"] == [{"code": "000001.SZ"}]
+    assert body["runs"][1]["equity_curve"] == [
+        {"trade_date": "20260101", "value": 1000},
+        {"trade_date": "20260105", "value": 1100},
+    ]
+    diff_fields = {item["field"]: item["values"] for item in body["differences"]}
+    assert diff_fields["start_date"] == {second: "20260102", first: "20260101"}
+    assert diff_fields["initial_cash"] == {second: "unknown", first: 1000}
+    assert diff_fields["price_source"] == {second: "unknown", first: "reference"}
+    assert body["runs"][0]["replayability"]["available"] is False
+    assert "missing_request_snapshot" in body["runs"][0]["replayability"]["reason_codes"]
+    old_detail = client.get(f"/backtests/{first}")
+    assert old_detail.status_code == 200
+    assert old_detail.json()["result"]["metrics"]["initial_value"] == 1000
+
+
+def test_compare_rejects_path_like_ids_before_store_access(tmp_path: Path, monkeypatch) -> None:
+    settings = Settings(paths=PathSettings(data_dir=tmp_path / "data", result_dir=tmp_path / "results"))
+    client = TestClient(create_app(settings))
+    accessed: list[str] = []
+
+    def forbidden_get(self, backtest_id: str):
+        accessed.append(backtest_id)
+        raise AssertionError("invalid identifier reached the store")
+
+    monkeypatch.setattr(BacktestRunStore, "get", forbidden_get)
+
+    response = client.post("/backtests/compare", json={"backtest_ids": ["valid-id", "../secrets.json"]})
+
+    assert response.status_code in {400, 422}
+    assert accessed == []
+
+
+def test_compare_requires_two_to_five_distinct_ids(tmp_path: Path) -> None:
+    settings = Settings(paths=PathSettings(data_dir=tmp_path / "data", result_dir=tmp_path / "results"))
+    client = TestClient(create_app(settings))
+    store = BacktestRunStore(settings.paths.result_dir)
+    one = _saved_run(
+        store,
+        strategy_name="buy-and-hold",
+        start_date="20260101",
+        end_date="20260105",
+        initial_value=1000,
+        final_value=1100,
+    )
+
+    assert client.post("/backtests/compare", json={"backtest_ids": [one]}).status_code == 422
+    assert client.post("/backtests/compare", json={"backtest_ids": [one, one]}).status_code == 422
+    assert client.post("/backtests/compare", json={"backtest_ids": [one] * 6}).status_code == 422
+
+
+def test_backtest_request_accepts_only_strict_signal_run_id() -> None:
+    valid = "sig_" + "a" * 32
+    request = BacktestRunIn(strategy={"name": "amv-0amv"}, signal_run_id=valid)
+    assert request.signal_run_id == valid
+
+    for value in ("sig_" + "A" * 32, "sig_" + "a" * 31, valid + "\n", "../signal.json"):
+        with pytest.raises(ValidationError):
+            BacktestRunIn(strategy={"name": "amv-0amv"}, signal_run_id=value)
+
+
+def test_execution_boundary_rejects_malformed_internal_source_guard(tmp_path: Path) -> None:
+    settings = Settings(paths=PathSettings(data_dir=tmp_path / "data", result_dir=tmp_path / "results"))
+    service = BacktestExecutionService(settings, TaskService(settings.paths.result_dir))
+
+    with pytest.raises(ExecutionError) as caught:
+        service.run(
+            RunCommand(
+                entry="unified",
+                payload={"strategy": {"name": "amv-0amv"}},
+                persist=False,
+                source_guard={"signal_run_id": "../escape"},
+            )
+        )
+
+    assert caught.value.status_code == 400
+    assert caught.value.response_body == {"detail": "Invalid signal source guard"}
+
+
+def test_associated_backtest_uses_saved_recipe_and_only_caller_retention_choice(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    from app.api.routes import backtest_execution as route
+    from app.signals import service as signal_service
+
+    settings = Settings(paths=PathSettings(data_dir=tmp_path / "data", result_dir=tmp_path / "results"))
+    signal_id = "sig_" + "a" * 32
+    record = _signal_record(signal_id)
+    commands: list[RunCommand] = []
+
+    class CapturingExecutor:
+        def run(self, command: RunCommand) -> RunOutcome:
+            commands.append(command)
+            return RunOutcome(payload={"ok": True}, backtest_id=None, task_id="task-associated")
+
+    monkeypatch.setattr(signal_service, "load_signal_run", lambda *_args, **_kwargs: record)
+    monkeypatch.setattr(route, "get_backtest_execution_service", lambda _app: CapturingExecutor())
+    client = TestClient(create_app(settings))
+    request = dict(record["backtest_request"])
+    request["persist"] = False
+
+    response = client.post("/backtest/run", json=request)
+
+    assert response.status_code == 200
+    assert response.json() == {"ok": True}
+    assert len(commands) == 1
+    command = commands[0]
+    assert command.persist is False
+    assert command.payload["strategy"] == {**request["strategy"], "source": None}
+    assert "signal_run_id" not in command.payload
+    assert set(command.source_guard or {}) == {
+        "signal_run_id",
+        "expected_price_source",
+        "strategy_id",
+        "source_fingerprint",
+        "engine_fingerprint",
+        "configuration_id",
+        "revision",
+    }
+    assert command.source_guard["signal_run_id"] == signal_id
+
+
+def test_associated_backtest_rejects_recipe_tampering_before_execution(tmp_path: Path, monkeypatch) -> None:
+    from app.api.routes import backtest_execution as route
+    from app.signals import service as signal_service
+
+    settings = Settings(paths=PathSettings(data_dir=tmp_path / "data", result_dir=tmp_path / "results"))
+    signal_id = "sig_" + "b" * 32
+    record = _signal_record(signal_id)
+    called: list[bool] = []
+
+    class ForbiddenExecutor:
+        def run(self, _command: RunCommand) -> RunOutcome:
+            called.append(True)
+            raise AssertionError("conflicting recipe must not reach execution")
+
+    monkeypatch.setattr(signal_service, "load_signal_run", lambda *_args, **_kwargs: record)
+    monkeypatch.setattr(route, "get_backtest_execution_service", lambda _app: ForbiddenExecutor())
+    client = TestClient(create_app(settings))
+    requests = []
+    changed_params = dict(record["backtest_request"])
+    changed_params["strategy"] = {**changed_params["strategy"], "params": {**changed_params["strategy"]["params"], "two_day_exit": True}}
+    requests.append(changed_params)
+    changed_date = dict(record["backtest_request"], end_date="20260102")
+    requests.append(changed_date)
+    changed_universe = dict(record["backtest_request"], universe=["etf:512100.SH"])
+    requests.append(changed_universe)
+    changed_cash = dict(record["backtest_request"], initial_cash=2000)
+    requests.append(changed_cash)
+    changed_adjust = dict(record["backtest_request"], adjust="none")
+    requests.append(changed_adjust)
+    changed_configuration = dict(
+        record["backtest_request"],
+        configuration_id="cfg_" + "a" * 32,
+        revision="c" * 64,
+    )
+    requests.append(changed_configuration)
+    changed_drift = dict(record["backtest_request"], allow_source_drift=True)
+    requests.append(changed_drift)
+    changed_internal_guard = dict(record["backtest_request"], source_guard={"signal_run_id": signal_id})
+    requests.append(changed_internal_guard)
+
+    for request in requests:
+        response = client.post("/backtest/run", json=request)
+        assert response.status_code == 409
+        assert response.json()["detail"]["code"] in {"signal_recipe_mismatch", "signal_proof_unavailable"}
+    assert called == []
+
+
+def test_associated_backtest_requires_complete_signal_proof(tmp_path: Path, monkeypatch) -> None:
+    from app.api.routes import backtest_execution as route
+    from app.signals import service as signal_service
+
+    settings = Settings(paths=PathSettings(data_dir=tmp_path / "data", result_dir=tmp_path / "results"))
+    signal_id = "sig_" + "f" * 32
+    record = _signal_record(signal_id)
+    record.pop("backtest_association")
+    monkeypatch.setattr(signal_service, "load_signal_run", lambda *_args, **_kwargs: record)
+    client = TestClient(create_app(settings))
+
+    response = client.post("/backtest/run", json=record["backtest_request"])
+
+    assert response.status_code == 409
+    assert response.json()["detail"]["code"] == "signal_proof_unavailable"
+
+
+def test_associated_backtest_keeps_pinned_v1_after_v2_is_saved(tmp_path: Path, monkeypatch) -> None:
+    from app.strategy import loader
+    from app.strategy.registry import get_strategy_parameters
+    from app.strategy.versions import StrategyVersionStore
+
+    strategy_dir = tmp_path / "strategies"
+    strategy_dir.mkdir()
+    monkeypatch.setattr(loader, "STRATEGY_DIR", strategy_dir)
+    versions = StrategyVersionStore(strategy_dir=strategy_dir)
+    v1_params = get_strategy_parameters("amv-0amv")
+    v1_params.update({"entry_threshold": 5.0, "peak_stop": 0.05})
+    v1 = versions.save("builtin:amv-0amv", params=v1_params, universe=[])
+    v2_params = dict(v1_params, entry_threshold=6.0, peak_stop=0.06)
+    v2 = versions.save(
+        "builtin:amv-0amv",
+        params=v2_params,
+        universe=[],
+        configuration_id=v1.configuration_id,
+    )
+    assert v2.revision != v1.revision
+
+    settings = Settings(paths=PathSettings(data_dir=tmp_path / "data", result_dir=tmp_path / "results"))
+    client = TestClient(create_app(settings))
+    binding = client.put(
+        "/signals/configuration",
+        json={"configuration_id": v1.configuration_id, "revision": v1.revision},
+    )
+    assert binding.status_code == 200
+    signal = client.post("/signals/run", json={"as_of": "2026-11-30", "use_binding": True})
+    assert signal.status_code == 200, signal.text
+    signal_record = signal.json()
+    assert signal_record["revision"] == v1.revision
+    assert signal_record["params"]["entry_threshold"] == 5.0
+
+    associated = client.post("/backtest/run", json=signal_record["backtest_request"])
+
+    assert associated.status_code == 200, associated.text
+    run = BacktestRunStore(settings.paths.result_dir).get(associated.json()["backtest_id"])
+    assert run.request_snapshot["configuration"]["revision"] == v1.revision
+    assert run.request_snapshot["effective_request"]["strategy"]["params"]["entry_threshold"] == 5.0
+
+    before_nonpersistent = _tree_signature(settings.paths.result_dir)
+    nonpersistent_request = dict(signal_record["backtest_request"], persist=False)
+    nonpersistent = client.post("/backtest/run", json=nonpersistent_request)
+
+    assert nonpersistent.status_code == 200, nonpersistent.text
+    assert "backtest_id" not in nonpersistent.json()
+    assert _tree_signature(settings.paths.result_dir) == before_nonpersistent
+    assert len(BacktestRunStore(settings.paths.result_dir).list()) == 1
+
+
+def test_associated_backtest_preflights_reference_before_task_or_run_creation(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    descriptor = StrategyCatalog().get("builtin:amv-0amv")
+    settings = Settings(paths=PathSettings(data_dir=tmp_path / "data", result_dir=tmp_path / "results"))
+    tasks = TaskService(settings.paths.result_dir)
+    service = BacktestExecutionService(settings, tasks)
+    monkeypatch.setattr(amv_module, "load_price_frame", lambda _code: pd.DataFrame())
+    monkeypatch.setattr(
+        adapters,
+        "create_data_provider",
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(AssertionError("provider must not be constructed")),
+    )
+    guard = {
+        "signal_run_id": "sig_" + "c" * 32,
+        "expected_price_source": "reference",
+        "strategy_id": descriptor.id,
+        "source_fingerprint": descriptor.source_fingerprint,
+        "engine_fingerprint": descriptor.engine_fingerprint,
+        "configuration_id": None,
+        "revision": None,
+    }
+
+    with pytest.raises(ExecutionError) as caught:
+        service.run(
+            RunCommand(
+                entry="unified",
+                payload={"strategy": {"name": "amv-0amv", "params": {"price_code": "idx500"}, "universe": ["etf:512100.SH"]}, "end_date": "20260103"},
+                source_guard=guard,
+            )
+        )
+
+    assert caught.value.status_code == 409
+    assert caught.value.response_body["detail"] == "Associated signal reference inputs or strategy identity are unavailable"
+    assert tasks.list(kind="backtest") == []
+    assert BacktestRunStore(settings.paths.result_dir).list() == []
+
+
+def test_associated_backtest_requires_reference_observer_before_success(tmp_path: Path, monkeypatch) -> None:
+    descriptor = StrategyCatalog().get("builtin:amv-0amv")
+    settings = Settings(paths=PathSettings(data_dir=tmp_path / "data", result_dir=tmp_path / "results"))
+    tasks = TaskService(settings.paths.result_dir)
+    service = BacktestExecutionService(settings, tasks)
+    reference = _price_frame(["20260101", "20260102", "20260103"], 10.0)
+    series = pd.Series(
+        [100.0, 101.0, 102.0],
+        index=pd.to_datetime(["2026-01-01", "2026-01-02", "2026-01-03"]),
+    )
+    calls = 0
+
+    def reference_disappears(_code: str) -> pd.DataFrame:
+        nonlocal calls
+        calls += 1
+        return reference if calls == 1 else pd.DataFrame()
+
+    monkeypatch.setattr(amv_module, "load_price_frame", reference_disappears)
+    monkeypatch.setattr(amv_module, "load_amv_series", lambda *_args, **_kwargs: series)
+    monkeypatch.setattr(
+        adapters,
+        "create_data_provider",
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(AssertionError("provider must not be constructed")),
+    )
+    guard = {
+        "signal_run_id": "sig_" + "d" * 32,
+        "expected_price_source": "reference",
+        "strategy_id": descriptor.id,
+        "source_fingerprint": descriptor.source_fingerprint,
+        "engine_fingerprint": descriptor.engine_fingerprint,
+        "configuration_id": None,
+        "revision": None,
+    }
+
+    with pytest.raises(ExecutionError) as caught:
+        service.run(
+            RunCommand(
+                entry="unified",
+                payload={
+                    "strategy": {
+                        "name": "amv-0amv",
+                        "params": {"price_code": "idx500"},
+                        "universe": ["etf:512100.SH"],
+                    },
+                    "end_date": "20260103",
+                },
+                source_guard=guard,
+            )
+        )
+
+    assert caught.value.status_code == 409
+    assert caught.value.backtest_id is not None
+    records = BacktestRunStore(settings.paths.result_dir).list()
+    assert len(records) == 1
+    assert records[0].status.value == "failed"
+    task_records = tasks.list(kind="backtest")
+    assert len(task_records) == 1
+    assert task_records[0].status == "failed"
+
+
+def test_associated_backtest_succeeds_only_with_verified_reference_observation(tmp_path: Path, monkeypatch) -> None:
+    descriptor = StrategyCatalog().get("builtin:amv-0amv")
+    settings = Settings(paths=PathSettings(data_dir=tmp_path / "data", result_dir=tmp_path / "results"))
+    tasks = TaskService(settings.paths.result_dir)
+    service = BacktestExecutionService(settings, tasks)
+    reference = _price_frame(["20260101", "20260102", "20260103"], 10.0)
+    series = pd.Series(
+        [100.0, 101.0, 102.0],
+        index=pd.to_datetime(["2026-01-01", "2026-01-02", "2026-01-03"]),
+    )
+    monkeypatch.setattr(amv_module, "load_price_frame", lambda _code: reference.copy())
+    monkeypatch.setattr(amv_module, "load_amv_series", lambda *_args, **_kwargs: series.copy())
+    monkeypatch.setattr(
+        adapters,
+        "amv_data_provenance",
+        lambda event, scope, **_kwargs: {
+            "schema_version": 1,
+            "verification": "content" if event.get("price_source") == "reference" else "unavailable",
+            "price_source": event.get("price_source"),
+            "inputs": [
+                {"role": role, "root": "amv_data", "path": role, "sha256": "a" * 64}
+                for role in (
+                    "reference_price",
+                    "amv_values",
+                    "amv_calendar",
+                    "reference_price_frame",
+                    "amv_series_frame",
+                )
+            ] if event.get("price_source") == "reference" else [],
+            "effective_scope": scope.model_dump(mode="json"),
+        },
+    )
+    monkeypatch.setattr(
+        adapters,
+        "create_data_provider",
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(AssertionError("provider must not be constructed")),
+    )
+    guard = {
+        "signal_run_id": "sig_" + "e" * 32,
+        "expected_price_source": "reference",
+        "strategy_id": descriptor.id,
+        "source_fingerprint": descriptor.source_fingerprint,
+        "engine_fingerprint": descriptor.engine_fingerprint,
+        "configuration_id": None,
+        "revision": None,
+    }
+
+    outcome = service.run(
+        RunCommand(
+            entry="unified",
+            payload={
+                "strategy": {
+                    "name": "amv-0amv",
+                    "params": {"price_code": "idx500"},
+                    "universe": ["etf:512100.SH"],
+                },
+                "end_date": "20260103",
+            },
+            source_guard=guard,
+        )
+    )
+
+    assert outcome.backtest_id is not None
+    record = BacktestRunStore(settings.paths.result_dir).get(outcome.backtest_id)
+    assert record.status.value == "success"
+    association = record.request_snapshot["signal_association"]
+    assert association["signal_run_id"] == guard["signal_run_id"]
+    assert association["expected_price_source"] == "reference"
+    assert "raw_source" not in str(record.request_snapshot)
+    assert tasks.get(outcome.task_id).status == "succeeded"
+
+
+def _signal_record(signal_id: str) -> dict[str, Any]:
+    recipe = {
+        "strategy": {
+            "name": "amv-0amv",
+            "params": {
+                "price_code": "idx500",
+                "entry_threshold": 4.0,
+                "two_day_exit": 1.0,
+                "two_day_floor": 0.5,
+            },
+            "universe": [],
+        },
+        "universe": [],
+        "end_date": "20260103",
+        "initial_cash": 1_000_000.0,
+        "adjust": "qfq",
+        "signal_run_id": signal_id,
+    }
+    return {
+        "signal_run_id": signal_id,
+        "configuration_id": None,
+        "revision": None,
+        "as_of": "2026-01-03",
+        "price_code": "idx500",
+        "params": {"entry_threshold": 4.0, "two_day_exit": 1.0, "two_day_floor": 0.5},
+        "strategy_id": "builtin:amv-0amv",
+        "source_fingerprint": "a" * 64,
+        "engine_fingerprint": "b" * 64,
+        "price_source": "reference",
+        "backtest_association": {"available": True, "reason": None},
+        "backtest_request": recipe,
+    }
+
+
+def test_exact_replay_reuses_local_inputs_and_data_drift_requires_explicit_permission(tmp_path: Path, monkeypatch) -> None:
+    data_dir = tmp_path / "data"
+    result_dir = tmp_path / "results"
+    _write_bars(data_dir, closing_price=10.0)
+    settings = Settings(paths=PathSettings(data_dir=data_dir, result_dir=result_dir))
+    client = TestClient(create_app(settings))
+
+    def forbidden_provider(*args, **kwargs):
+        raise AssertionError("replay must not construct a data provider")
+
+    monkeypatch.setattr(adapters, "create_data_provider", forbidden_provider)
+
+    request = {
+        "strategy": {
+            "name": "buy-and-hold",
+            "params": {},
+            "universe": ["stock:000001.SZ"],
+        },
+        "start_date": "20260101",
+        "end_date": "20260103",
+        "initial_cash": 10_000,
+        "adjust": "none",
+    }
+    original_response = client.post("/backtest/run", json=request)
+    assert original_response.status_code == 200
+    original = original_response.json()
+    source_id = original["backtest_id"]
+    run_store = _store(tmp_path)
+    original_record = run_store.get(source_id)
+    before_check = _tree_signature(result_dir)
+
+    check = client.post(f"/backtests/{source_id}/replay", json={"check_only": True})
+    assert check.status_code == 200
+    assert check.json()["replayable"] is True
+    assert check.json()["exact_available"] is True
+    assert check.json()["required_permissions"] == []
+    assert _tree_signature(result_dir) == before_check
+
+    exact = client.post(f"/backtests/{source_id}/replay", json={})
+    assert exact.status_code == 200
+    exact_body = exact.json()
+    assert exact_body["replay"]["mode"] == "exact"
+    assert exact_body["result"]["metrics"] == original["metrics"]
+    assert exact_body["result"]["equity_curve"] == original["equity_curve"]
+    assert exact_body["result"]["trades"] == original["trades"]
+    exact_record = run_store.get(exact_body["backtest_id"])
+    assert exact_record.request_snapshot["lineage"]["source_backtest_id"] == source_id
+    assert run_store.get(source_id) == original_record
+
+    _write_bars(data_dir, closing_price=11.0)
+    blocked = client.post(f"/backtests/{source_id}/replay", json={})
+    assert blocked.status_code == 409
+    assert blocked.json()["detail"]["code"] == "replay_drift"
+    assert blocked.json()["detail"]["required_permissions"] == ["allow_data_change"]
+
+    derived = client.post(
+        f"/backtests/{source_id}/replay",
+        json={"allow_data_change": True},
+    )
+    assert derived.status_code == 200
+    assert derived.json()["replay"]["mode"] == "derived"
+    assert derived.json()["replay"]["accepted_changes"]["data"] is True
+    assert derived.json()["replay"]["accepted_changes"]["source"] is False
+    assert derived.json()["result"]["metrics"] != original["metrics"]
+    assert run_store.get(source_id) == original_record
+
+
+def _write_bars(data_dir: Path, *, closing_price: float) -> None:
+    MarketDataStore(data_dir).write_daily_bars(
+        pd.DataFrame(
+            [
+                {
+                    "ts_code": "000001.SZ",
+                    "trade_date": "20260101",
+                    "open": 10.0,
+                    "high": 10.0,
+                    "low": 10.0,
+                    "close": 10.0,
+                },
+                {
+                    "ts_code": "000001.SZ",
+                    "trade_date": "20260102",
+                    "open": closing_price,
+                    "high": closing_price,
+                    "low": closing_price,
+                    "close": closing_price,
+                },
+                {
+                    "ts_code": "000001.SZ",
+                    "trade_date": "20260103",
+                    "open": closing_price,
+                    "high": closing_price,
+                    "low": closing_price,
+                    "close": closing_price,
+                },
+            ]
+        ),
+        asset_type="stock",
+        code="000001.SZ",
+        overwrite=True,
+    )
+
+
+def _tree_signature(directory: Path) -> dict[str, str]:
+    if not directory.exists():
+        return {}
+    return {
+        path.relative_to(directory).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
+        for path in sorted(directory.rglob("*"))
+        if path.is_file()
+    }
+
+
+def test_amv_observer_reports_actual_warehouse_fallback_without_changing_legacy_source_flag(monkeypatch) -> None:
+    reference = _price_frame(["20251231"], 50.0)
+    reference.attrs["_qbw_input_evidence"] = [{"path": "/unused/reference.csv", "sha256": "a" * 64}]
+    warehouse = _price_frame(["20260102", "20260103"], 10.0)
+    events: list[dict[str, Any]] = []
+    scope = MarketScope(
+        assets=[AssetRef(asset_type=AssetType.ETF, code="512100.SH")],
+        start_date="20260101",
+        end_date="20260103",
+        frequency=Frequency.DAILY,
+        adjust=AdjustMode.NONE,
+    )
+    monkeypatch.setattr(amv_module, "load_price_frame", lambda *_args, **_kwargs: reference)
+    monkeypatch.setattr(
+        amv_module,
+        "load_amv_series",
+        lambda *_args, **_kwargs: pd.Series([1.0, 2.0], index=pd.to_datetime(["2026-01-02", "2026-01-03"])),
+    )
+    monkeypatch.setattr(amv_module, "resolve_amv_path", lambda *_args, **_kwargs: Path("amv-series.npy"))
+
+    result = amv_module.AmvStrategy().run(
+        StrategyContext(scope=scope, market_data={scope.assets[0].key: warehouse}, input_observer=events.append)
+    )
+
+    assert len(events) == 1
+    assert events[0]["price_source"] == "warehouse"
+    assert events[0]["frames"]["px"].index.tolist() == warehouse.index.tolist()
+    assert all(item.get("path") != "/unused/reference.csv" for item in events[0]["inputs"])
+    assert result.payload["price_source"] == "reference"
+
+
+def test_amv_observer_failure_does_not_change_successful_execution(monkeypatch) -> None:
+    prices = _price_frame(["20260102", "20260103"], 10.0)
+    scope = MarketScope(
+        assets=[AssetRef(asset_type=AssetType.ETF, code="512100.SH")],
+        start_date="20260101",
+        end_date="20260103",
+        frequency=Frequency.DAILY,
+        adjust=AdjustMode.NONE,
+    )
+    monkeypatch.setattr(amv_module, "load_price_frame", lambda *_args, **_kwargs: prices)
+    monkeypatch.setattr(
+        amv_module,
+        "load_amv_series",
+        lambda *_args, **_kwargs: pd.Series([1.0, 2.0], index=pd.to_datetime(["2026-01-02", "2026-01-03"])),
+    )
+    monkeypatch.setattr(amv_module, "resolve_amv_path", lambda *_args, **_kwargs: Path("amv-series.npy"))
+
+    def observer_fails(_event: dict[str, Any]) -> None:
+        raise RuntimeError("observer failure")
+
+    result = amv_module.AmvStrategy().run(
+        StrategyContext(scope=scope, market_data={scope.assets[0].key: prices}, input_observer=observer_fails)
+    )
+
+    assert result.strategy_name == "amv-0amv"
+    assert result.payload["price_source"] == "reference"
+
+
+def test_amv_reference_provenance_does_not_require_unused_warehouse_root(tmp_path: Path) -> None:
+    data_root = tmp_path / "warehouse-not-created"
+    amv_root = tmp_path / "reference-data"
+    amv_root.mkdir()
+    files = {}
+    for role, filename in (
+        ("reference_price", "reference.csv"),
+        ("amv_values", "series.npy"),
+        ("amv_calendar", "calendar.npy"),
+    ):
+        path = amv_root / filename
+        path.write_bytes(role.encode("ascii"))
+        files[role] = stable_file_evidence(path, role=role)
+
+    prices = _price_frame(["20260102", "20260103"], 10.0)
+    series = pd.Series([1.0, 2.0], index=pd.to_datetime(["2026-01-02", "2026-01-03"]))
+    prices.attrs["_qbw_input_evidence"] = [files["reference_price"]]
+    series.attrs["_qbw_input_evidence"] = [files["amv_values"], files["amv_calendar"]]
+    scope = MarketScope(
+        assets=[AssetRef(asset_type=AssetType.ETF, code="512100.SH")],
+        start_date="20260101",
+        end_date="20260103",
+        frequency=Frequency.DAILY,
+        adjust=AdjustMode.NONE,
+    )
+
+    provenance = amv_data_provenance(
+        {
+            "schema_version": 1,
+            "strategy": "amv-0amv",
+            "price_source": "reference",
+            "frames": {"px": prices, "amv": series},
+            "inputs": [],
+        },
+        scope,
+        data_dir=data_root,
+        amv_data_dir=amv_root,
+    )
+
+    assert provenance["verification"] == "content"
+    assert provenance["price_source"] == "reference"
+    assert {item["role"] for item in provenance["inputs"]} >= {
+        "reference_price",
+        "amv_values",
+        "amv_calendar",
+        "reference_price_frame",
+        "amv_series_frame",
+    }
+
+
+def _price_frame(dates: list[str], close: float) -> pd.DataFrame:
+    index = pd.to_datetime(dates)
+    return pd.DataFrame(
+        {
+            "open": [close] * len(dates),
+            "high": [close] * len(dates),
+            "low": [close] * len(dates),
+            "close": [close] * len(dates),
+            "pct": [0.0] * len(dates),
+        },
+        index=index,
+    )
+def test_legacy_success_without_snapshot_is_never_replayable(tmp_path: Path) -> None:
+    settings = Settings(paths=PathSettings(data_dir=tmp_path / "data", result_dir=tmp_path / "results"))
+    store = BacktestRunStore(settings.paths.result_dir)
+    source_id = _saved_run(
+        store,
+        strategy_name="legacy",
+        start_date="20260101",
+        end_date="20260103",
+        initial_value=1000,
+        final_value=1100,
+    )
+    client = TestClient(create_app(settings))
+    before = _tree_signature(settings.paths.result_dir)
+
+    inspection = client.post(f"/backtests/{source_id}/replay", json={"check_only": True})
+
+    assert inspection.status_code == 200
+    assert inspection.json()["replayable"] is False
+    assert "missing_request_snapshot" in inspection.json()["reason_codes"]
+    for permissions in ({}, {"allow_data_change": True}, {"allow_source_change": True}, {
+        "allow_data_change": True,
+        "allow_source_change": True,
+    }):
+        response = client.post(f"/backtests/{source_id}/replay", json=permissions)
+        assert response.status_code == 409
+        assert response.json()["detail"]["code"] == "replay_unavailable"
+        assert _tree_signature(settings.paths.result_dir) == before
+
+
+def test_replay_checks_actual_consumed_data_before_success_and_labels_permissioned_drift(tmp_path: Path, monkeypatch) -> None:
+    data_dir = tmp_path / "data"
+    result_dir = tmp_path / "results"
+    _write_bars(data_dir, closing_price=10.0)
+    settings = Settings(paths=PathSettings(data_dir=data_dir, result_dir=result_dir))
+    client = TestClient(create_app(settings))
+    request = {
+        "strategy": {
+            "name": "buy-and-hold",
+            "params": {},
+            "universe": ["stock:000001.SZ"],
+        },
+        "start_date": "20260101",
+        "end_date": "20260103",
+        "initial_cash": 10_000,
+        "adjust": "none",
+    }
+    original = client.post("/backtest/run", json=request)
+    assert original.status_code == 200, original.text
+    source_id = original.json()["backtest_id"]
+    store = BacktestRunStore(result_dir)
+    tasks = TaskService(result_dir)
+    real_loader = adapters._load_market_data
+
+    def change_to_11_before_consumption(settings_arg, scope):
+        _write_bars(data_dir, closing_price=11.0)
+        return real_loader(settings_arg, scope)
+
+    monkeypatch.setattr(adapters, "_load_market_data", change_to_11_before_consumption)
+    blocked = client.post(f"/backtests/{source_id}/replay", json={})
+    assert blocked.status_code == 409
+    assert blocked.json()["detail"]["code"] == "replay_drift"
+    failed = [record for record in store.list() if record.backtest_id != source_id]
+    assert len(failed) == 1
+    assert failed[0].status.value == "failed"
+    failed_record = store.get(failed[0].backtest_id)
+    assert failed_record.request_snapshot["lineage"]["mode"] == "exact"
+    assert any(task.status == "failed" for task in tasks.list(kind="backtest"))
+
+    _write_bars(data_dir, closing_price=10.0)
+
+    def change_to_12_before_consumption(settings_arg, scope):
+        _write_bars(data_dir, closing_price=12.0)
+        return real_loader(settings_arg, scope)
+
+    monkeypatch.setattr(adapters, "_load_market_data", change_to_12_before_consumption)
+    derived = client.post(
+        f"/backtests/{source_id}/replay",
+        json={"allow_data_change": True},
+    )
+    assert derived.status_code == 200, derived.text
+    assert derived.json()["replay"]["mode"] == "derived"
+    assert derived.json()["replay"]["accepted_changes"]["data"] is True
+    assert any(
+        item["component"] == "data" and item["reason"] == "content_changed"
+        for item in derived.json()["replay"]["drift"]
+    )
+    derived_record = store.get(derived.json()["backtest_id"])
+    assert derived_record.request_snapshot["lineage"]["mode"] == "derived"
+
+
+def test_replay_checks_actual_source_identity_before_success(tmp_path: Path, monkeypatch) -> None:
+    data_dir = tmp_path / "data"
+    result_dir = tmp_path / "results"
+    _write_bars(data_dir, closing_price=10.0)
+    settings = Settings(paths=PathSettings(data_dir=data_dir, result_dir=result_dir))
+    client = TestClient(create_app(settings))
+    request = {
+        "strategy": {
+            "name": "buy-and-hold",
+            "params": {},
+            "universe": ["stock:000001.SZ"],
+        },
+        "start_date": "20260101",
+        "end_date": "20260103",
+        "initial_cash": 10_000,
+        "adjust": "none",
+    }
+    original = client.post("/backtest/run", json=request)
+    assert original.status_code == 200, original.text
+    source_id = original.json()["backtest_id"]
+    real_attach = adapters._attach_strategy_identity
+
+    def changed_identity(*args, **kwargs):
+        snapshot = real_attach(*args, **kwargs)
+        snapshot["engine_fingerprint"] = "f" * 64
+        return snapshot
+
+    monkeypatch.setattr(adapters, "_attach_strategy_identity", changed_identity)
+    response = client.post(f"/backtests/{source_id}/replay", json={})
+
+    assert response.status_code == 409
+    assert response.json()["detail"]["code"] == "replay_drift"
+    assert any(record.status.value == "failed" for record in BacktestRunStore(result_dir).list())
+
+
+def test_user_strategy_screen_capability_is_not_claimed_as_complete_data_evidence(tmp_path: Path, monkeypatch) -> None:
+    from types import SimpleNamespace
+
+    from app.backtest.adapters import AdapterContext, run_unified
+
+    settings = Settings(paths=PathSettings(data_dir=tmp_path / "data", result_dir=tmp_path / "results"))
+    scope_frame = _price_frame(["20260101", "20260102"], 10.0)
+    strategy = SimpleNamespace(name="inline", params={})
+    source = '''from app.strategy.api import Strategy
+class ScreeningStrategy(Strategy):
+    def on_bar(self, ctx):
+        ctx.screen("all")
+'''
+    monkeypatch.setattr(
+        adapters,
+        "_resolve_strategy_details",
+        lambda _ref, source_identity=None: ("inline", strategy, source),
+    )
+    monkeypatch.setattr(adapters, "_resolve_universe", lambda *_args: ["stock:000001.SZ"])
+    monkeypatch.setattr(adapters, "_load_market_data", lambda *_args: {"stock:000001.SZ": scope_frame})
+    monkeypatch.setattr(
+        adapters,
+        "_execute",
+        lambda *_args, **_kwargs: SimpleNamespace(
+            to_dict=lambda: {"payload": {}, "trades": []},
+            trades=[],
+        ),
+    )
+    context = AdapterContext(
+        settings=settings,
+        persist=False,
+        command_entry="unified",
+        effective_entry="unified",
+        request_snapshot={"replayability": {"status": "incomplete", "reason_codes": []}},
+        _open_backtest=lambda *_args: None,
+    )
+
+    run_unified(
+        context,
+        {
+            "strategy": {"source": source, "params": {}},
+            "universe": ["stock:000001.SZ"],
+            "start_date": "20260101",
+            "end_date": "20260102",
+            "initial_cash": 1000,
+            "adjust": "none",
+        },
+    )
+
+    evidence = context.request_snapshot["data_provenance"]
+    assert evidence["verification"] == "unavailable"
+    assert "unobserved_screening_inputs" in evidence["reason_codes"]
+    assert context.request_snapshot["replayability"]["status"] == "incomplete"
+
+
+def test_amv_evidence_capture_failure_preserves_successfully_read_reference_prices(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    reference_file = tmp_path / "reference.csv"
+    reference_file.write_text(
+        "date,open,high,low,close,volume,amount,pct\n"
+        "2026-01-02,10,10,10,10,100,1000,0\n"
+        "2026-01-03,11,11,11,11,100,1100,10\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(amv_module, "resolve_price_path", lambda *_args, **_kwargs: reference_file)
+    monkeypatch.setattr(
+        amv_module,
+        "stable_file_evidence",
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(OSError("evidence unavailable")),
+    )
+    warehouse = _price_frame(["2026-01-02", "2026-01-03"], 50.0)
+    scope = MarketScope(
+        assets=[AssetRef(asset_type=AssetType.ETF, code="512100.SH")],
+        start_date="20260101",
+        end_date="20260103",
+        frequency=Frequency.DAILY,
+        adjust=AdjustMode.NONE,
+    )
+    series = pd.Series([100.0, 101.0], index=pd.to_datetime(["2026-01-02", "2026-01-03"]))
+    monkeypatch.setattr(amv_module, "load_amv_series", lambda *_args, **_kwargs: series.copy())
+    monkeypatch.setattr(amv_module, "resolve_amv_path", lambda *_args, **_kwargs: Path("series.npy"))
+    events: list[dict[str, Any]] = []
+
+    result = amv_module.AmvStrategy(price_source="reference").run(
+        StrategyContext(scope=scope, market_data={scope.assets[0].key: warehouse}, input_observer=events.append)
+    )
+
+    assert result.payload["price_source"] == "reference"
+    assert events[0]["price_source"] == "reference"
+    assert events[0]["frames"]["px"]["close"].tolist() == [10.0, 11.0]
+    assert events[0]["inputs"][0]["stable"] is False
+
+
+def test_amv_warehouse_provenance_tracks_selected_raw_asset_and_same_hash_stage(tmp_path: Path) -> None:
+    from app.backtest.replay import ReplayService
+
+    empty_first = pd.DataFrame(columns=["trade_date", "open", "high", "low", "close"])
+    raw_second = pd.DataFrame(
+        {
+            "trade_date": ["20260103", "20260102", "20260104"],
+            "open": [12.0, 10.0, None],
+            "high": [12.0, 10.0, None],
+            "low": [12.0, 10.0, None],
+            "close": [12.0, 10.0, None],
+        }
+    )
+    scope = MarketScope(
+        assets=[
+            AssetRef(asset_type=AssetType.STOCK, code="000001.SZ"),
+            AssetRef(asset_type=AssetType.STOCK, code="000002.SZ"),
+        ],
+        start_date="20260101",
+        end_date="20260104",
+        frequency=Frequency.DAILY,
+        adjust=AdjustMode.NONE,
+    )
+    frames = {
+        scope.assets[0].key: empty_first,
+        scope.assets[1].key: raw_second,
+    }
+    selected = amv_module._price_frame_from_context(
+        StrategyContext(scope=scope, market_data=frames),
+        "test",
+    )
+    assert selected.attrs["_qbw_selected_asset_key"] == scope.assets[1].key
+
+    amv_root = tmp_path / "amv-data"
+    amv_root.mkdir()
+    evidence = []
+    for role, name in (("amv_values", "values.bin"), ("amv_calendar", "calendar.json")):
+        path = amv_root / name
+        path.write_bytes(role.encode("ascii"))
+        evidence.append(stable_file_evidence(path, role=role))
+    amv = pd.Series([100.0, 101.0], index=pd.to_datetime(["2026-01-02", "2026-01-03"]))
+    amv.attrs["_qbw_input_evidence"] = evidence
+    provenance = amv_data_provenance(
+        {
+            "schema_version": 1,
+            "strategy": "amv-0amv",
+            "price_source": "warehouse",
+            "frames": {"px": selected, "amv": amv},
+            "inputs": [],
+        },
+        scope,
+        data_dir=tmp_path / "data",
+        amv_data_dir=amv_root,
+    )
+    warehouse_input = next(item for item in provenance["inputs"] if item["role"] == "warehouse_price_frame")
+    assert warehouse_input["path"] == "effective-frame/stock/000002.SZ"
+    assert warehouse_input["sha256"] == __import__(
+        "app.backtest.provenance",
+        fromlist=["frame_sha256"],
+    ).frame_sha256(raw_second)
+
+    settings = Settings(paths=PathSettings(data_dir=tmp_path / "data", result_dir=tmp_path / "results"))
+    replay = ReplayService(settings, TaskService(settings.paths.result_dir))
+    snapshot = {}
+    current_hash = replay._current_input_hash(warehouse_input, snapshot, provenance, scope.model_dump(mode="json"), frames)
+    assert current_hash == warehouse_input["sha256"]
+    changed = raw_second.copy()
+    changed.loc[0, "close"] = 13.0
+    changed_frames = dict(frames, **{scope.assets[1].key: changed})
+    changed_hash = replay._current_input_hash(
+        warehouse_input,
+        snapshot,
+        provenance,
+        scope.model_dump(mode="json"),
+        changed_frames,
+    )
+    assert changed_hash != warehouse_input["sha256"]
+
+
+def test_legacy_strategy_replay_never_constructs_provider_after_local_input_disappears(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    from app.backtest.adapters import AdapterContext, run_legacy_strategy
+
+    data_dir = tmp_path / "data"
+    _write_bars(data_dir, closing_price=10.0)
+    settings = Settings(paths=PathSettings(data_dir=data_dir, result_dir=tmp_path / "results"))
+    scope = MarketScope(
+        assets=[AssetRef(asset_type=AssetType.STOCK, code="000001.SZ")],
+        start_date="20260101",
+        end_date="20260103",
+        frequency=Frequency.DAILY,
+        adjust=AdjustMode.NONE,
+    )
+    original_has = MarketDataStore.has_daily_bars
+    calls = 0
+    provider_calls = 0
+
+    def remove_after_initial_check(store, asset_type, code):
+        nonlocal calls
+        calls += 1
+        existed = original_has(store, asset_type, code)
+        if calls == 1 and existed:
+            store.daily_bars_path(asset_type, code).unlink()
+            return True
+        return original_has(store, asset_type, code)
+
+    def forbidden_provider(*_args, **_kwargs):
+        nonlocal provider_calls
+        provider_calls += 1
+        raise AssertionError("local-only replay must not construct a provider")
+
+    monkeypatch.setattr(MarketDataStore, "has_daily_bars", remove_after_initial_check)
+    monkeypatch.setattr(adapters, "create_data_provider", forbidden_provider)
+    context = AdapterContext(
+        settings=settings,
+        persist=False,
+        command_entry="legacy_strategy",
+        effective_entry="legacy_strategy",
+        request_snapshot={},
+        _open_backtest=lambda *_args: None,
+        is_replay=True,
+    )
+
+    with pytest.raises(ValueError, match="locally"):
+        run_legacy_strategy(
+            context,
+            {"strategy_name": "buy-and-hold", "scope": scope.model_dump(mode="json")},
+        )
+
+    assert provider_calls == 0
+
+
+def test_named_inline_source_restore_uses_saved_compilation_key() -> None:
+    from app.backtest.replay import ReplayService
+    from app.strategy import loader
+
+    source = '''from app.strategy.api import Strategy
+class NamedStrategy(Strategy):
+    def on_bar(self, ctx):
+        return None
+'''
+    payload = {"strategy": {"name": "inline", "params": {}}}
+    ReplayService._restore_inline_source(
+        payload,
+        source,
+        {"command_entry": "unified", "source_key": "named-inline"},
+    )
+
+    assert payload["strategy"]["name"] == "named-inline"
+    restored = loader.compile_strategy(source, key=payload["strategy"]["name"], params={})
+    assert restored.key == "named-inline"
+def test_replay_lineage_write_failure_cannot_publish_success(tmp_path: Path, monkeypatch) -> None:
+    data_dir = tmp_path / "data"
+    result_dir = tmp_path / "results"
+    _write_bars(data_dir, closing_price=10.0)
+    settings = Settings(paths=PathSettings(data_dir=data_dir, result_dir=result_dir))
+    client = TestClient(create_app(settings))
+    request = {
+        "strategy": {
+            "name": "buy-and-hold",
+            "params": {},
+            "universe": ["stock:000001.SZ"],
+        },
+        "start_date": "20260101",
+        "end_date": "20260103",
+        "initial_cash": 10_000,
+        "adjust": "none",
+    }
+    original = client.post("/backtest/run", json=request)
+    assert original.status_code == 200, original.text
+    source_id = original.json()["backtest_id"]
+    real_update = BacktestRunStore.update_request_snapshot
+
+    def fail_lineage_write(self, record, snapshot):
+        if isinstance(snapshot.get("lineage"), dict):
+            raise OSError("replay lineage persistence failed")
+        return real_update(self, record, snapshot)
+
+    monkeypatch.setattr(BacktestRunStore, "update_request_snapshot", fail_lineage_write)
+    response = client.post(f"/backtests/{source_id}/replay", json={})
+
+    assert response.status_code == 500
+    records = [record for record in BacktestRunStore(result_dir).list() if record.backtest_id != source_id]
+    assert len(records) == 1
+    assert BacktestRunStore(result_dir).get(records[0].backtest_id).status.value == "failed"
+    assert any(task.status == "failed" for task in TaskService(result_dir).list(kind="backtest"))

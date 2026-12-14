@@ -4,11 +4,16 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark">
-  <meta name="qbw-build" content="20261203b">
+  <meta name="qbw-build" content="20261214u">
   <title>qbw · 本地量化回测</title>
-  <link rel="stylesheet" href="/static/styles.css?v=20261203b">
+  <link rel="stylesheet" href="/static/styles.css?v=20261214u">
+  <link rel="stylesheet" href="/static/workspaces.css?v=20261214u">
+  <link rel="stylesheet" href="/static/backtest.css?v=20261214u">
+  <link rel="stylesheet" href="/static/strategies.css?v=20261214u">
+  <link rel="stylesheet" href="/static/experiments.css?v=20261214u">
   <script src="/static/vendor/lightweight-charts/lightweight-charts.standalone.production.js" defer></script>
-  <script src="/static/app.js?v=20261203b" defer></script>
+  <script src="/static/consolidation.js?v=20261214u" defer></script>
+  <script src="/static/app.js?v=20261214u" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main">跳到主要内容</a>
@@ -19,38 +24,33 @@
         <div class="brand-text">
           <strong>qbw</strong>
           <span>本地量化回测</span>
-          <span class="build-stamp">UI 20261203b</span>
         </div>
       </div>
 
       <nav class="nav" aria-label="工作区">
         <a class="nav-item" data-route="market" href="#/market">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17l5-6 4 3 6-8 3 4"/><path d="M3 21h18"/></svg>
-          <span>行情</span><em>01</em>
+          <span>行情</span>
         </a>
         <a class="nav-item" data-route="backtest" href="#/backtest">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V5"/><path d="M4 19h16"/><rect x="7" y="11" width="3" height="5"/><rect x="12" y="7" width="3" height="9"/><rect x="17" y="13" width="3" height="3"/></svg>
-          <span>回测</span><em>02</em>
+          <span>回测</span>
         </a>
         <a class="nav-item" data-route="strategies" href="#/strategies">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6 4 12l5 6"/><path d="m15 6 5 6-5 6"/><path d="M13 3 11 21"/></svg>
-          <span>策略</span><em>03</em>
-        </a>
-        <a class="nav-item" data-route="screener" href="#/screener">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16l-6 7v6l-4 2v-8L4 5z"/></svg>
-          <span>因子选股</span><em>04</em>
+          <span>策略</span>
         </a>
         <a class="nav-item" data-route="screen" href="#/screen">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16"/><path d="M7 12h10"/><path d="M10 18h4"/><circle cx="19" cy="6" r="1.4"/></svg>
-          <span>选股</span><em>05</em>
+          <span>选股</span>
         </a>
         <a class="nav-item" data-route="data" href="#/data">
           <svg viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6"/><path d="M4 12v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/></svg>
-          <span>数据管理</span><em>06</em>
+          <span>数据管理</span>
         </a>
         <a class="nav-item" data-route="settings" href="#/settings">
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1l2-1.5-2-3.4-2.3 1a7 7 0 0 0-1.7-1L14.5 3h-5l-.4 2.6a7 7 0 0 0-1.7 1l-2.3-1-2 3.4L5 11a7 7 0 0 0 0 2l-2 1.5 2 3.4 2.3-1a7 7 0 0 0 1.7 1l.4 2.6h5l.4-2.6a7 7 0 0 0 1.7-1l2.3 1 2-3.4-2-1.5c.1-.3.1-.7.1-1z"/></svg>
-          <span>设置</span><em>07</em>
+          <span>设置</span>
         </a>
       </nav>
 
@@ -60,20 +60,21 @@
           <span id="global-status-text">正在连接服务…</span>
         </div>
         <button class="btn btn-ghost btn-sm" id="refresh-health" type="button">重新检测</button>
-        <p class="sidebar-note">FastAPI · 本地 parquet<br>无外部 CDN · 深色主题</p>
+        <p class="sidebar-note">本机运行 · 数据保存在本地</p>
       </div>
     </aside>
 
     <main class="main" id="main">
       <header class="topbar">
         <div class="page-heading">
-          <p class="eyebrow" id="page-eyebrow">WORKSPACE 01</p>
+          <p class="eyebrow" id="page-eyebrow">工作区</p>
           <h1 id="page-title">行情</h1>
           <p id="page-subtitle">本地日线 K 线与成交量；股票完整支持，指数自动降级，ETF 依赖后端资产类型支持。</p>
         </div>
         <div class="topbar-meta">
           <span class="badge" id="health-badge" data-tone="muted">服务状态 —</span>
-          <span class="badge" id="data-badge" data-tone="muted">数据待检测</span>
+          <span class="badge" id="data-badge" data-tone="muted">行情更新至 —</span>
+          <span class="badge" id="scheduler-badge" data-tone="muted">自动更新 —</span>
         </div>
       </header>
 
@@ -83,15 +84,15 @@
           <div class="panel">
             <div class="panel-head">
               <div>
-                <h2>K 线与成交量</h2>
-                <p class="panel-sub">资产写法：<code>stock:000001.SZ</code> · <code>index:000852.SH</code> · <code>etf:512100.SH</code></p>
+                <h2>K 线与技术指标</h2>
+                <p class="panel-sub">搜索代码或名称，查看本地行情与技术指标。</p>
               </div>
               <span class="badge" id="market-source" data-tone="muted">本地数据</span>
             </div>
 
             <form class="form-row form-wrap" id="market-form">
               <label class="field field-grow">
-                <span>标的（可输入中文 / 拼音首字母）</span>
+                <span>标的</span>
                 <input id="market-asset" name="asset" value="etf:512100.SH" placeholder="输入代码或拼音首字母，如 512100 / zz1000 / 中证1000" autocomplete="off" spellcheck="false" required>
               </label>
               <label class="field">
@@ -131,19 +132,10 @@
             </form>
 
             <div class="form-row form-wrap market-range-row">
-              <div class="field dd">
-                <span>副图</span>
-                <button type="button" class="btn btn-ghost dd-toggle" data-dd="market-pane-panel" aria-expanded="false">
-                  选择副图 <em class="dd-count" id="market-pane-count">3</em>
-                </button>
-                <div class="dd-panel" id="market-pane-panel" hidden>
-                  <label class="check"><input type="checkbox" id="market-pane-volume" checked disabled> 成交量（常显）</label>
-                  <label class="check"><input type="checkbox" id="market-pane-amount"> 成交额</label>
-                  <label class="check"><input type="checkbox" id="market-pane-macd" checked> MACD</label>
-                  <label class="check"><input type="checkbox" id="market-pane-kdj" checked> KDJ</label>
-                  <label class="check"><input type="checkbox" id="market-pane-amv" checked> 活跃市值 0AMV</label>
-                </div>
-              </div>
+              <label class="field">
+                <span>副图数量</span>
+                <select id="market-pane-count" aria-label="副图数量"></select>
+              </label>
               <div class="field dd">
                 <span>自定义指标</span>
                 <button type="button" class="btn btn-ghost dd-toggle" data-dd="market-custom" aria-expanded="false">
@@ -158,12 +150,13 @@
                 </span>
               </label>
               <button type="button" class="btn btn-ghost" id="market-fit" title="把当前全部 K 线塞回视窗">复位视图</button>
+              <span class="muted market-pane-hint">在每张副图左上角切换指标</span>
             </div>
 
             <div class="dd-panel dd-panel-wide custom-ind" id="market-custom" hidden>
               <div class="custom-ind-head">
                 <strong>自定义指标</strong>
-                <span class="muted">主图叠加或独立副图，随标的自动重算；存在浏览器本地</span>
+                <span class="muted">自定义副图指标可在各副图下拉框中选择，设置保存在本机浏览器</span>
               </div>
               <div class="form-row form-wrap">
                 <label class="field field-grow">
@@ -178,7 +171,7 @@
                   <span>位置</span>
                   <select id="custom-location">
                     <option value="overlay">主图叠加</option>
-                    <option value="pane">独立副图</option>
+                    <option value="pane">副图指标</option>
                   </select>
                 </label>
                 <label class="field field-color">
@@ -196,7 +189,6 @@
                 运算符 <code>+ - * / ^</code> 与括号。窗口参数 1~500。
               </p>
             </div>
-            <p class="inline-hint">图表接口暂未开放的资产类型会自动降级到原始行情接口（不含技术指标），并在下方给出提示。</p>
           </div>
 
           <div class="error-box" id="market-error" role="alert" hidden></div>
@@ -216,20 +208,11 @@
                 <span class="muted">滚轮缩放 · 拖动平移</span>
               </div>
             </div>
-            <div class="chart chart-lg" id="market-price-chart">
-              <div class="chart-empty">选择标的即可加载行情</div>
-            </div>
-          </div>
-
-          <div id="market-pane-stack">
-            <div class="chart-panel" data-pane-slot="volume">
-              <div class="chart-head">
-                <div><h3 id="market-pane-title">成交量</h3></div>
-                <span class="muted" id="market-volume-meta"></span>
+            <div class="market-chart-wrap">
+              <div class="chart" id="market-price-chart">
+                <div class="chart-empty">选择标的即可加载行情</div>
               </div>
-              <div class="chart chart-sm" id="market-volume-chart">
-                <div class="chart-empty">—</div>
-              </div>
+              <div id="market-pane-stack"></div>
             </div>
           </div>
 
@@ -238,129 +221,201 @@
 
         <!-- ================= 回测（单标的 + 组合，同一入口） ================= -->
         <section class="workspace" id="workspace-backtest" data-workspace="backtest" hidden>
-          <div class="panel" id="signal-panel">
-            <div class="panel-head">
-              <div>
-                <h2>今日信号 <span class="badge" id="sig-position" data-tone="muted">加载中</span></h2>
-                <p class="panel-sub">GET /signals/latest · 每次重算都把整段历史重放到最新交易日，状态由数据决定，不依赖上一日的记忆。</p>
-              </div>
-              <div class="form-actions">
-                <button class="btn btn-primary btn-sm" id="sig-refresh" type="button">重算今日信号</button>
-                <button class="btn btn-ghost btn-sm" id="sig-ledger-save" type="button">保存账本</button>
-              </div>
-            </div>
-            <div class="empty" id="sig-empty">还没有信号记录，点「重算今日信号」生成一次。</div>
-            <div id="sig-body" hidden>
-              <div class="metric-grid" id="sig-metrics"></div>
-              <p class="inline-hint" id="sig-next"></p>
-              <p class="inline-hint" id="sig-data"></p>
-              <p class="inline-hint" id="sig-reconcile"></p>
-            </div>
-            <div class="form-row form-wrap">
-              <label class="field">
-                <span>账本：当前是否持仓</span>
-                <select id="sig-ledger-pos">
-                  <option value="false">空仓</option>
-                  <option value="true">持仓</option>
-                </select>
-              </label>
-              <label class="field">
-                <span>账本：买入日</span>
-                <input id="sig-ledger-date" placeholder="20261127" spellcheck="false">
-              </label>
-              <label class="field">
-                <span>账本：买入价</span>
-                <input id="sig-ledger-price" placeholder="2.4640" inputmode="decimal" spellcheck="false">
-              </label>
-            </div>
-            <p class="inline-hint">账本只用于对账：模型持仓与你的实际持仓不一致时会提示，不会自动改动任何回测结果。</p>
-          </div>
-
-          <div class="grid-2">
+          <nav class="bt-workspace-tabs" role="tablist" aria-label="回测工作区">
+            <button class="bt-workspace-tab is-active" type="button" role="tab" id="bt-tab-run" aria-selected="true" aria-controls="bt-panel-run" data-backtest-tab="run">发起回测</button>
+            <button class="bt-workspace-tab" type="button" role="tab" id="bt-tab-history" aria-selected="false" aria-controls="bt-panel-history" data-backtest-tab="history">历史记录</button>
+            <button class="bt-workspace-tab" type="button" role="tab" id="bt-tab-compare" aria-selected="false" aria-controls="bt-panel-compare" data-backtest-tab="compare">实验对比</button>
+            <button class="bt-workspace-tab" type="button" role="tab" id="bt-tab-result" aria-selected="false" aria-controls="bt-panel-result" data-backtest-tab="result" hidden>结果</button>
+          </nav>
+          <div class="error-box" id="bt-error" role="alert" hidden></div>
+          <div class="bt-tab-panel" id="bt-panel-run" role="tabpanel" aria-labelledby="bt-tab-run" data-backtest-tab-panel="run">
+          <div class="bt-run-layout">
             <div class="panel">
               <div class="panel-head">
                 <div>
                   <h2>运行回测</h2>
-                  <p class="panel-sub">策略来自 GET /strategies（内置 + 我的策略）；标的填几个就是几个：1 个即单标的，多个即组合。</p>
+                  <p class="panel-sub">设置日期、策略与执行方式后，启动一次新的回测。</p>
                 </div>
                 <span class="badge" id="bt-strategy-source" data-tone="muted">策略加载中</span>
               </div>
 
               <form class="form-stack" id="backtest-form">
-                <div class="form-row form-wrap">
+                <details class="run-settings-block" aria-labelledby="bt-general-title" open>
+                  <summary class="run-settings-title"><strong id="bt-general-title">通用设置</strong><span>本地最早/最新日期由数据范围决定</span></summary>
+                  <div class="form-row form-wrap">
+                    <label class="field">
+                      <span>开始日期（可选）</span>
+                      <input id="bt-start" name="start_date" inputmode="numeric" pattern="\d{8}" maxlength="8" placeholder="留空取本地起点">
+                    </label>
+                    <label class="field">
+                      <span>结束日期（可选）</span>
+                      <input id="bt-end" name="end_date" inputmode="numeric" pattern="\d{8}" maxlength="8" placeholder="留空取本地最新">
+                    </label>
+                    <label class="field">
+                      <span>初始资金</span>
+                      <input id="bt-initial-cash" name="initial_cash" type="number" min="0" step="any" value="1000000" inputmode="numeric">
+                    </label>
+                    <label class="field">
+                      <span>复权</span>
+                      <select id="bt-adjust" name="adjust">
+                        <option value="qfq" selected>前复权（默认）</option>
+                        <option value="hfq">后复权</option>
+                        <option value="none">不复权</option>
+                      </select>
+                    </label>
+                  </div>
+                </details>
+                <details class="run-settings-block strategy-settings" aria-labelledby="bt-strategy-title" open>
+                  <summary class="strategy-settings-head">
+                    <strong id="bt-strategy-title">策略设置</strong>
+                    <span class="strategy-settings-tools">
+                      <span>标的、参数与分账归所选策略</span>
+                    </span>
+                  </summary>
+                  <div class="form-row form-wrap">
                   <label class="field field-grow">
                     <span>策略</span>
                     <select id="bt-strategy" name="strategy_name" required></select>
                   </label>
-                  <label class="field field-grow">
-                    <span>标的（逗号分隔多个：中文 / 拼音首字母 / 代码）</span>
-                    <input id="bt-asset" name="universe" value="etf:512100.SH" placeholder="512100 / 中证1000，多个用逗号分隔；填 all 表示全市场" spellcheck="false" autocomplete="off" required>
-                  </label>
-                </div>
+                  </div>
                 <p class="strategy-desc" id="bt-strategy-desc">—</p>
-                <div class="form-row form-wrap">
                   <label class="field">
-                    <span>开始日期（可选）</span>
-                    <input id="bt-start" name="start_date" inputmode="numeric" pattern="\d{8}" maxlength="8" placeholder="留空取本地起点">
+                    <span id="bt-universe-label">标的</span>
+                    <input id="bt-asset" name="universe" value="" placeholder="按策略声明展开；留空使用声明的全市场 universe，也可输入子集" spellcheck="false" autocomplete="off">
                   </label>
-                  <label class="field">
-                    <span>结束日期（可选）</span>
-                    <input id="bt-end" name="end_date" inputmode="numeric" pattern="\d{8}" maxlength="8" placeholder="留空取本地最新">
-                  </label>
-                  <label class="field">
-                    <span>初始资金</span>
-                    <input id="bt-initial-cash" name="initial_cash" type="number" min="1000" step="10000" value="1000000" inputmode="numeric">
-                  </label>
-                  <label class="field">
-                    <span>复权</span>
-                    <select id="bt-adjust" name="adjust">
-                      <option value="hfq" selected>后复权（默认）</option>
-                      <option value="qfq">前复权</option>
-                      <option value="none">不复权</option>
-                    </select>
-                  </label>
-                </div>
-                <div class="field">
-                  <span>策略参数</span>
+                  <p class="inline-hint" id="bt-asset-hint" hidden></p>
                   <div class="param-grid" id="bt-params"></div>
-                  <p class="inline-hint">参数按 GET /strategies 返回的 <code>parameters</code> 渲染；留空即使用策略默认值。</p>
-                </div>
-                <details class="payload payload-inline">
-                  <summary>高级：JSON 参数覆盖（与上方合并，同名优先）</summary>
-                  <textarea id="bt-params-json" name="params_json" rows="3" spellcheck="false" placeholder='例如 {"peak_stop": 0.12}'></textarea>
+                  <p class="inline-hint" id="bt-engine-books">策略分账由所选源码决定。</p>
                 </details>
-                <div class="form-actions">
-                  <button class="btn btn-primary" id="bt-run" type="submit">运行回测</button>
-                  <span class="hint">POST /backtest/run · 标的按逗号拆成 universe 数组</span>
+                <details class="payload payload-inline">
+                  <summary>高级：策略参数 JSON（应用后同步到上方控件）</summary>
+                  <textarea id="bt-params-json" name="params_json" rows="3" spellcheck="false" placeholder='例如 {"peak_stop": 0.12}'></textarea>
+                  <div class="form-actions"><button class="btn btn-sm" id="bt-params-apply-json" type="button">应用到策略参数</button></div>
+                </details>
+                <details class="run-settings-block" id="bt-engine-settings" aria-labelledby="bt-engine-title">
+                  <summary class="strategy-settings-head">
+                    <strong id="bt-engine-title">引擎设置</strong>
+                    <span class="strategy-settings-tools"><span class="bt-engine-brief" id="bt-engine-brief">正在读取执行设置…</span></span>
+                  </summary>
+                  <div class="form-actions bt-engine-actions"><button class="btn btn-sm" id="bt-engine-load-default" type="button">载入统一默认</button><button class="btn btn-sm" id="bt-engine-refresh" type="button">刷新策略预览</button></div>
+                  <p class="inline-hint" id="bt-engine-model">日线 OHLC · 日线成交、零价格滑点；不支持真实日内撮合。</p>
+                  <div class="form-row form-wrap">
+                    <label class="field"><span>基础佣金（买卖，万分之）</span><input id="bt-commission-bps" type="number" min="0" step="any"></label>
+                    <label class="field"><span>固定费用（元 / 每次实际成交）</span><input id="bt-fixed-fee" type="number" min="0" step="any"></label>
+                    <label class="field"><span>最低佣金（元 / 每次实际成交）</span><input id="bt-min-commission" type="number" min="0" step="any"></label>
+                    <label class="field"><span>卖出印花税（万分之）</span><input id="bt-stamp-duty-bps" type="number" min="0" step="any"></label>
+                    <label class="field"><span>整手数量</span><input id="bt-lot-size" type="number" min="1" step="1"></label>
+                    <label class="check"><input id="bt-allow-fractional" type="checkbox">允许买入碎股</label>
+                  </div>
+                  <p class="inline-hint">固定费用按每次实际成交收取；最低佣金是比例佣金的下限，两项会叠加。日期费率表覆盖对应日期的比例费率，固定费用和最低佣金仍适用。</p>
+                  <label class="field"><span>费率方式</span><select id="bt-fee-mode"><option value="basic">基础费率</option><option value="schedule">按日期费率</option></select></label>
+                  <p class="inline-hint">按日期费率会覆盖对应日期的基础佣金与印花税，不与基础费率叠加；首条日期前仍使用基础费率，固定费用与最低佣金始终适用。</p>
+                  <div class="table-scroll" id="bt-fee-schedule-wrap" hidden><table class="fee-schedule-table"><thead><tr><th>生效日期（YYYYMMDD）</th><th>买入费率（万分之）</th><th>卖出费率（万分之）</th><th>操作</th></tr></thead><tbody id="bt-fee-schedule-rows"></tbody></table><div class="form-actions"><button class="btn btn-sm" id="bt-fee-add-row" type="button">添加日期费率</button></div></div>
+                  <div class="form-row form-wrap">
+                    <label class="field"><span>资金不足时</span><select id="bt-insufficient-cash"><option value="resize">按可用资金缩小买单</option><option value="reject">拒绝买单</option></select></label>
+                    <label class="field"><span>买入后可卖时间</span><select id="bt-settlement"><option value="T1">下一交易日可卖（T+1）</option><option value="T0">买入当日可卖（T+0）</option></select></label>
+                    <label class="field"><span>缺少价格条</span><select id="bt-missing-bar"><option value="wait">等待后续交易日</option><option value="reject">拒绝委托</option></select></label>
+                    <label class="field"><span>成交量为零</span><select id="bt-zero-volume"><option value="block">阻止成交</option><option value="ignore">忽略成交量</option></select></label>
+                    <label class="field"><span>成交量缺失</span><select id="bt-missing-volume"><option value="allow">允许成交</option><option value="block">阻止成交</option></select></label>
+                    <label class="field"><span>回测结束时持仓</span><select id="bt-terminal"><option value="mark">按收盘价计值</option><option value="liquidate">尝试清仓</option></select></label>
+                  </div>
+                </details>
+                <div class="bt-run-dock">
+                  <div class="bt-run-actions">
+                    <button class="btn btn-primary" id="bt-run" type="submit" disabled>运行回测</button>
+                    <button class="btn btn-ghost" id="bt-save-as" type="button" hidden>另存为策略</button>
+                    <span class="hint" id="bt-engine-status" aria-live="polite">正在载入配置…</span>
+                  </div>
                 </div>
               </form>
             </div>
-
-            <div class="panel">
+          </div>
+          <div class="loading-line" id="bt-loading" hidden><span class="spinner"></span>正在运行回测，首次运行可能需要准备本地数据…</div>
+          </div>
+          <div class="bt-tab-panel" id="bt-panel-history" role="tabpanel" aria-labelledby="bt-tab-history" data-backtest-tab-panel="history" hidden>
+            <div class="panel" id="bt-history-panel">
               <div class="panel-head">
-                <div><h2>历史运行</h2><p class="panel-sub">GET /backtests，点击任意行载入结果。</p></div>
-                <div class="field-actions">
-                  <input class="input" id="history-filter" type="search" placeholder="筛选：策略 / 参数 / 判定" style="min-width: 220px" />
-                  <button class="btn btn-ghost btn-sm" id="history-refresh" type="button">刷新</button>
-                </div>
+                <div><h2>历史记录</h2><p class="panel-sub">点击一行查看结果。勾选 2–5 条对比，勾选 1 条检查复现条件。</p></div>
+                <button class="btn btn-ghost btn-sm" id="history-refresh" type="button">刷新</button>
+              </div>
+              <div class="experiment-toolbar">
+                <input class="input" id="history-filter" type="search" aria-label="搜索历史" placeholder="搜索策略、日期、编号或备注">
+                <select class="input" id="history-strategy" aria-label="按策略筛选"><option value="">全部策略</option></select>
+                <select class="input" id="history-sort" aria-label="排序方式"><option value="created_at">最近运行</option><option value="cagr">年化收益从高到低</option><option value="total_return">总收益从高到低</option><option value="max_drawdown">最大回撤从小到大</option><option value="sharpe">夏普比率从高到低</option></select>
+                <label class="check"><input id="history-favorites" type="checkbox">只看收藏</label>
+              </div>
+              <div class="experiment-selection">
+                <span id="history-hint" class="muted" role="status"></span>
+                <div id="history-picked"></div>
+                <button class="btn btn-ghost btn-sm" id="history-clear" type="button" hidden>清空</button>
+                <button class="btn btn-primary btn-sm" id="history-compare" type="button" disabled>对比选中</button>
               </div>
               <div class="empty" id="history-empty">暂无运行记录</div>
-              <div class="table-scroll table-tall">
+              <div class="table-scroll">
                 <table id="history-table" hidden>
-                  <thead>
-                    <tr><th>运行</th><th>策略</th><th>参数</th><th>状态</th><th class="num">总收益</th><th class="num">最大回撤</th><th>创建时间</th></tr>
-                  </thead>
+                  <thead><tr><th>选择</th><th>收藏</th><th>策略 / 运行时间</th><th>回测区间</th><th class="num">年化收益</th><th class="num">总收益</th><th class="num">最大回撤</th><th class="num">夏普</th><th>状态</th><th>操作</th></tr></thead>
                   <tbody id="history-body"></tbody>
                 </table>
               </div>
-              <p class="inline-hint" id="history-hint" hidden></p>
+              <div class="experiment-pages" id="history-pages" hidden>
+                <button class="btn btn-ghost btn-sm" type="button" id="history-previous">上一页</button>
+                <span id="history-page"></span>
+                <button class="btn btn-ghost btn-sm" type="button" id="history-next">下一页</button>
+              </div>
+              <dialog id="history-note-dialog" aria-labelledby="history-note-title">
+                <form id="history-note-form">
+                  <h3 id="history-note-title">实验备注</h3>
+                  <textarea id="history-note-input" class="input" aria-label="实验备注" maxlength="500" rows="5" placeholder="记录这次调整的参数或结论"></textarea>
+                  <div id="history-note-error" class="error-box" role="alert" hidden></div>
+                  <div class="form-actions"><button id="history-note-cancel" class="btn btn-ghost" type="button">取消</button><button class="btn btn-primary" type="submit">保存备注</button></div>
+                </form>
+              </dialog>
             </div>
           </div>
-
-          <div class="error-box" id="bt-error" role="alert" hidden></div>
-          <div class="loading-line" id="bt-loading" hidden><span class="spinner"></span>正在运行回测，首次运行可能需要准备本地数据…</div>
-
+          <div class="bt-tab-panel" id="bt-panel-compare" role="tabpanel" aria-labelledby="bt-tab-compare" data-backtest-tab-panel="compare" hidden>
+          <section class="panel" id="consolidation-compare" aria-labelledby="con-compare-title">
+            <div class="panel-head">
+              <div><h2 id="con-compare-title">实验对比</h2><p class="panel-sub" id="con-replay-target"></p></div>
+              <div class="form-actions">
+                <button class="btn btn-ghost" id="con-select-history" type="button">选择记录</button>
+                <button class="btn btn-primary" id="con-compare-run" type="button">对比选中</button>
+              </div>
+            </div>
+            <div id="con-replay-controls" hidden>
+              <div class="form-row form-wrap">
+                <label class="check"><input type="checkbox" id="con-replay-data-change">允许使用当前数据</label>
+                <label class="check"><input type="checkbox" id="con-replay-source-change">允许使用当前源码或引擎</label>
+                <button class="btn btn-ghost" id="con-replay-check" type="button">检查复现</button>
+                <button class="btn btn-primary" id="con-replay-run" type="button" disabled>执行复现</button>
+              </div>
+              <div class="warnings" id="con-replay-detail" hidden></div>
+            </div>
+            <div class="error-box" id="con-compare-error" role="alert" hidden></div>
+            <div id="con-compare-summary" role="status" hidden></div>
+            <div id="con-compare-output" hidden>
+              <div class="table-scroll"><table id="con-compare-table"><thead id="con-compare-head"></thead><tbody id="con-compare-body"></tbody></table></div>
+              <h3>净值走势</h3>
+              <div id="con-compare-legend"></div>
+              <div class="chart chart-md" id="con-compare-chart" hidden></div>
+              <div class="panel-head"><h3>配置对比</h3><label class="check"><input id="con-show-all" type="checkbox">显示相同项</label></div>
+              <div class="table-scroll"><table id="con-settings-table"><thead id="con-settings-head"></thead><tbody id="con-settings-body"></tbody></table></div>
+            </div>
+          </section>
+          </div>
+          <div class="bt-tab-panel bt-result-view" id="bt-panel-result" role="tabpanel" aria-labelledby="bt-tab-result" data-backtest-tab-panel="result" hidden>
           <div id="bt-result" hidden>
+            <div class="bt-result-head">
+              <div><h2>回测结果</h2><p class="panel-sub" id="bt-result-title">本次运行的收益、曲线与成交情况</p></div>
+              <button class="btn btn-ghost btn-sm" id="bt-result-reuse" type="button" disabled>复用本次配置</button>
+            </div>
+            <nav class="bt-result-tabs" role="tablist" aria-label="回测结果内容">
+              <button class="bt-result-tab is-active" type="button" role="tab" aria-selected="true" aria-controls="bt-result-view-overview" data-result-view="overview">收益概览</button>
+              <button class="bt-result-tab" type="button" role="tab" aria-selected="false" aria-controls="bt-result-view-analysis" data-result-view="analysis">成交分析</button>
+              <button class="bt-result-tab" type="button" role="tab" aria-selected="false" aria-controls="bt-result-view-trades" data-result-view="trades">成交明细</button>
+              <button class="bt-result-tab" type="button" role="tab" aria-selected="false" aria-controls="bt-result-view-positions" data-result-view="positions">期末持仓</button>
+              <button class="bt-result-tab" type="button" role="tab" aria-selected="false" aria-controls="bt-result-view-config" data-result-view="config">本次配置</button>
+            </nav>
+            <div class="bt-result-panel" id="bt-result-view-overview" role="tabpanel" data-result-panel="overview">
             <div class="summary-strip" id="bt-summary"></div>
             <div class="metric-grid" id="bt-metrics"></div>
             <div class="note-box" id="bt-missing-note" hidden></div>
@@ -373,7 +428,33 @@
             </div>
             <div class="charts-grid">
               <div class="chart-panel">
-                <div class="chart-head"><div><h3>净值曲线</h3><p class="muted" id="bt-equity-meta">equity_curve[].value</p></div><span class="muted" id="bt-equity-range"></span></div>
+                <div class="chart-head">
+                  <div>
+                    <h3>净值曲线</h3>
+                    <p class="muted" id="bt-equity-meta">equity_curve[].value</p>
+                    <p class="chart-overlay-legend" id="bt-equity-legend" hidden></p>
+                  </div>
+                  <div class="chart-actions">
+                    <label class="chart-select">叠加指数
+                      <select id="bt-equity-overlay">
+                        <option value="">无</option>
+                        <option value="932000.CSI">中证2000</option>
+                        <option value="000905.SH">中证500</option>
+                        <option value="000300.SH">沪深300</option>
+                        <option value="000852.SH">中证1000</option>
+                        <option value="000001.SH">上证指数</option>
+                        <option value="399006.SZ">创业板指</option>
+                        <option value="000016.SH">上证50</option>
+                      </select>
+                    </label>
+                    <div class="chart-zoom" role="group" aria-label="净值图缩放">
+                      <button type="button" class="btn btn-ghost" id="bt-zoom-in" title="放大（滚轮向上也可以）">＋</button>
+                      <button type="button" class="btn btn-ghost" id="bt-zoom-out" title="缩小（滚轮向下也可以）">－</button>
+                      <button type="button" class="btn btn-ghost" id="bt-zoom-reset" title="复位到全部区间">复位</button>
+                    </div>
+                    <span class="muted" id="bt-equity-range"></span>
+                  </div>
+                </div>
                 <div class="chart chart-lg" id="bt-equity-chart"><div class="chart-empty">运行后显示</div></div>
               </div>
               <div class="chart-panel">
@@ -381,14 +462,17 @@
                 <div class="chart chart-md" id="bt-drawdown-chart"><div class="chart-empty">运行后显示</div></div>
               </div>
             </div>
+            <div class="warnings" id="bt-warnings" hidden></div>
+            </div>
 
+            <div class="bt-result-panel" id="bt-result-view-analysis" role="tabpanel" data-result-panel="analysis" hidden>
             <div class="panel" id="bt-analysis" hidden>
               <div class="panel-head">
-                <div><h3>成交分析</h3><p class="panel-sub">每笔交易盈亏分布 · 最好/最差交割单（固定展示项）</p></div>
+                <div><h3>成交分析</h3><p class="panel-sub">按已平仓往返统计收益分布；未平仓头寸见期末持仓</p></div>
               </div>
               <div class="analysis-grid">
                 <div class="analysis-card analysis-wide">
-                  <h4>每笔交易盈亏分布 <span class="badge" id="bt-hist-count" data-tone="muted">0 笔</span></h4>
+                  <h4>已平仓往返收益分布 <span class="badge" id="bt-hist-count" data-tone="muted">0 个</span></h4>
                   <div class="hist" id="bt-histogram"></div>
                   <p class="muted" id="bt-hist-summary"></p>
                 </div>
@@ -402,10 +486,13 @@
                 </div>
               </div>
             </div>
+            <p class="empty" id="bt-analysis-empty" hidden>本次回测没有已平仓往返。</p>
+            </div>
 
+            <div class="bt-result-panel" id="bt-result-view-trades" role="tabpanel" data-result-panel="trades" hidden>
             <div class="panel">
               <div class="panel-head">
-                <div><h3>成交明细 <span class="badge" id="bt-trade-count" data-tone="muted">0 笔</span></h3><p class="panel-sub">trade_date / asset / side / price / quantity / fee / reason / pnl</p></div>
+                <div><h3>成交明细 <span class="badge" id="bt-trade-count" data-tone="muted">0 行成交</span></h3><p class="panel-sub">日期、标的、方向、成交价格、数量、费用与平仓盈亏</p></div>
               </div>
               <div class="empty" id="bt-trades-empty" hidden>本次回测没有成交。</div>
               <div class="table-scroll table-tall">
@@ -417,14 +504,41 @@
                 </table>
               </div>
             </div>
+            </div>
 
-            <details class="payload">
-              <summary>payload 原样（策略自定义输出）</summary>
-              <pre id="bt-payload-json"></pre>
-            </details>
+            <div class="bt-result-panel" id="bt-result-view-positions" role="tabpanel" data-result-panel="positions" hidden>
+            <section class="panel" id="bt-open-positions" hidden aria-labelledby="bt-open-positions-title">
+              <div class="panel-head">
+                <div><h3 id="bt-open-positions-title">期末持仓 <span class="badge" id="bt-open-position-count" data-tone="muted">0 个</span></h3><p class="panel-sub">按期末可用价格标记；未平仓头寸保留，不生成强制卖出成交。</p></div>
+              </div>
+              <p class="muted" id="bt-open-position-summary"></p>
+              <div class="table-scroll"><table><thead><tr><th>标的</th><th>账簿</th><th class="num">数量</th><th class="num">期末价格</th><th class="num">成本</th><th class="num">未实现盈亏</th></tr></thead><tbody id="bt-open-positions-body"></tbody></table></div>
+            </section>
+            <p class="empty" id="bt-positions-empty" hidden>本次回测没有期末持仓。</p>
+            </div>
 
-            <div class="warnings" id="bt-warnings" hidden></div>
+            <div class="bt-result-panel" id="bt-result-view-config" role="tabpanel" data-result-panel="config" hidden>
+              <div class="bt-config-grid" id="bt-config-summary"></div>
+              <details class="payload bt-tech-details">
+                <summary>技术信息</summary>
+                <pre id="bt-payload-json"></pre>
+                <div class="bt-tech-meta" id="bt-tech-meta"></div>
+              </details>
+            </div>
           </div>
+          </div>
+          <aside class="panel backtest-task-banner" id="bt-task-progress" role="status" aria-live="polite" hidden>
+            <div class="backtest-task-head">
+              <div><h2 id="bt-task-progress-title">回测任务</h2><p class="panel-sub" id="bt-task-progress-status">等待启动</p></div>
+              <div class="backtest-task-actions">
+                <span class="backtest-task-percent" id="bt-task-progress-value">等待进度</span>
+                <button class="btn btn-ghost btn-sm" id="bt-task-stop" type="button" hidden>停止回测</button>
+                <button class="btn btn-ghost btn-sm" id="bt-task-retry" type="button" hidden>重试本次提交</button>
+              </div>
+            </div>
+            <p class="muted backtest-task-detail" id="bt-task-progress-detail"></p>
+            <div class="progress-track" aria-hidden="true"><span class="progress-bar" id="bt-task-progress-bar"></span></div>
+          </aside>
         </section>
 
         <!-- ================= 策略 ================= -->
@@ -434,346 +548,196 @@
               <div class="panel-head">
                 <div>
                   <h2>策略仓库</h2>
-                  <p class="panel-sub">GET /strategies · 内置策略只读，我的策略可在右侧直接编辑。</p>
+                  <p class="panel-sub">查看策略简介、适用范围和参数数量，选中后编辑源码。</p>
                 </div>
                 <div class="form-actions">
                   <button class="btn btn-ghost btn-sm" id="strategies-refresh" type="button">刷新</button>
                   <button class="btn btn-primary btn-sm" id="strategy-new" type="button">新建</button>
                 </div>
               </div>
-              <div class="strategy-group">
-                <p class="strategy-group-title">内置（只读）</p>
-                <div class="strategy-list" id="strategies-builtin"></div>
-              </div>
-              <div class="strategy-group">
-                <p class="strategy-group-title">我的策略</p>
-                <div class="strategy-list" id="strategies-user"></div>
-                <div class="empty" id="strategies-empty" hidden>还没有我的策略，点「新建」开始。</div>
-              </div>
-              <p class="inline-hint" id="strategies-hint">策略文件保存在 <code>strategies/*.py</code>；保存前会自动编译校验。</p>
+              <div class="strategy-list" id="strategies-list"></div>
+              <div class="empty" id="strategies-empty" hidden>暂无可用策略，点击「新建」生成策略模板。</div>
+              <p class="inline-hint" id="strategies-hint">保存源码后即可在回测工作区配置标的、策略参数和运行环境。</p>
             </div>
 
-            <div class="panel">
+            <div class="panel strategy-editor-panel" id="strategy-editor-panel">
               <div class="panel-head">
                 <div>
                   <h2>代码编辑器 <span class="badge" id="strategy-current" data-tone="muted">未选择</span></h2>
-                  <p class="panel-sub" id="strategy-sub">点左侧列表选择策略；Tab 插入 4 个空格。</p>
+                  <p class="panel-sub" id="strategy-sub">点左侧列表选择策略；Tab 插入 4 个空格。校验错误可跳转到对应行。</p>
                 </div>
                 <div class="form-actions">
+                  <button class="btn btn-ghost btn-sm" id="strategy-fullscreen" type="button">全屏编辑</button>
                   <button class="btn btn-primary btn-sm" id="strategy-save" type="button" disabled>保存</button>
                   <button class="btn btn-ghost btn-sm" id="strategy-validate" type="button" disabled>校验</button>
-                  <button class="btn btn-ghost btn-sm" id="strategy-run" type="button" disabled>运行</button>
-                  <button class="btn btn-ghost btn-sm" id="strategy-delete" type="button" disabled>删除</button>
+                  <button class="btn btn-ghost btn-sm" id="strategy-go-backtest" type="button" disabled>前往回测</button>
+                  <details class="strategy-more">
+                    <summary>更多</summary>
+                    <button class="btn btn-ghost btn-sm" id="strategy-delete" type="button" disabled>删除策略</button>
+                  </details>
                 </div>
               </div>
 
               <div class="form-row form-wrap">
                 <label class="field field-grow">
-                  <span>策略名（key，仅新建时使用）</span>
+                  <span>策略 KEY（唯一身份；新建时可编辑）</span>
                   <input id="strategy-key" placeholder="my_strategy" spellcheck="false" autocomplete="off">
                 </label>
-                <label class="field">
-                  <span>回测标的（逗号分隔多个）</span>
-                  <input id="strategy-universe" value="etf:512100.SH" placeholder="512100 / 中证1000" spellcheck="false" autocomplete="off">
-                </label>
-                <label class="field">
-                  <span>开始日期（可选）</span>
-                  <input id="strategy-start" inputmode="numeric" pattern="\d{8}" maxlength="8" placeholder="留空取本地起点">
-                </label>
-                <label class="field">
-                  <span>结束日期（可选）</span>
-                  <input id="strategy-end" inputmode="numeric" pattern="\d{8}" maxlength="8" placeholder="留空取本地最新">
+                <label class="field field-grow">
+                  <span>策略名称（可重复）</span>
+                  <input id="strategy-label" placeholder="我的策略" autocomplete="off">
                 </label>
               </div>
 
               <div class="code-editor" id="strategy-editor">
                 <div class="code-gutter" id="strategy-lines" aria-hidden="true">1</div>
-                <textarea class="code-input" id="strategy-source" spellcheck="false" wrap="off" autocomplete="off" placeholder="选择左侧「我的策略」，或点「新建」生成示例模板"></textarea>
+                <textarea class="code-input" id="strategy-source" spellcheck="false" wrap="off" autocomplete="off" placeholder="选择策略源码，或点「新建」生成 DecisionStrategy 模板"></textarea>
               </div>
 
               <div class="error-box" id="strategy-error" role="alert" hidden></div>
               <div class="warnings" id="strategy-warnings" hidden></div>
               <div class="summary-strip strip-compact" id="strategy-preview" hidden></div>
-              <p class="inline-hint" id="strategy-note">保存 PUT /strategies/{key} · 校验 POST /strategies/validate · 运行 POST /backtest/run（传 source）</p>
+              <p class="inline-hint" id="strategy-note">修改名称或源码后点击保存；前往回测使用仓库中已保存的策略版本。</p>
             </div>
           </div>
         </section>
 
-        <!-- ================= 选股 ================= -->
-        <section class="workspace" id="workspace-screener" data-workspace="screener" hidden>
-          <div class="panel">
+        <dialog class="strategy-save-dialog" id="strategy-save-as-dialog" aria-labelledby="strategy-save-as-title">
+          <form class="strategy-save-form" id="strategy-save-as-form">
             <div class="panel-head">
               <div>
-                <h2>因子选股</h2>
-                <p class="panel-sub">POST /screener/run 按因子筛选排序；POST /factors/preview 预览因子矩阵。</p>
-              </div>
-              <span class="badge" id="sc-mode" data-tone="muted">筛选</span>
-            </div>
-            <form class="form-stack" id="screener-form">
-              <div class="form-row form-wrap">
-                <label class="field">
-                  <span>交易日</span>
-                  <input id="sc-date" name="trade_date" value="20241231" inputmode="numeric" pattern="\d{8}" maxlength="8" required>
-                </label>
-                <label class="field">
-                  <span>因子模板</span>
-                  <select id="sc-template">
-                    <option value="amount">成交额（amount）</option>
-                    <option value="pct_chg">涨跌幅（pct_chg）</option>
-                    <option value="return_pct">区间收益（return_pct 2 日）</option>
-                    <option value="ma">均线（ma5 / ma10 / ma20）</option>
-                  </select>
-                </label>
-                <label class="field">
-                  <span>返回条数</span>
-                  <input id="sc-limit" name="limit" type="number" min="1" max="500" value="50">
-                </label>
-              </div>
-              <label class="field">
-                <span>股票池（每行一个代码，manual 模式）</span>
-                <textarea id="sc-universe" name="codes" rows="3" spellcheck="false" placeholder="000001.SZ&#10;600000.SH&#10;601799.SH">000001.SZ
-600000.SH
-601799.SH</textarea>
-              </label>
-              <div class="form-actions">
-                <button class="btn btn-primary" id="sc-run" type="submit">执行筛选</button>
-                <button class="btn btn-ghost" id="sc-preview" type="button">因子预览</button>
-                <span class="hint">股票池为空或本地无数据时会明确报错，不会静默返回空表。</span>
-              </div>
-            </form>
-          </div>
-
-          <div class="error-box" id="sc-error" role="alert" hidden></div>
-          <div class="loading-line" id="sc-loading" hidden><span class="spinner"></span>正在计算因子…</div>
-
-          <div id="sc-result" hidden>
-            <div class="summary-strip" id="sc-summary"></div>
-            <div class="warnings" id="sc-warnings" hidden></div>
-            <div class="panel">
-              <div class="panel-head"><div><h3 id="sc-table-title">筛选结果</h3><p class="panel-sub" id="sc-table-sub">按排名展示因子值</p></div></div>
-              <div class="empty" id="sc-empty" hidden>没有符合条件的标的。</div>
-              <div class="table-scroll table-tall">
-                <table id="sc-table" hidden>
-                  <thead id="sc-thead"></thead>
-                  <tbody id="sc-tbody"></tbody>
-                </table>
+                <h2 id="strategy-save-as-title">另存策略源码</h2>
+                <p class="panel-sub">将当前策略参数保存为新策略的默认值。</p>
               </div>
             </div>
-          </div>
-        </section>
+            <label class="field">
+              <span>新策略 KEY</span>
+              <input id="strategy-save-as-key" placeholder="my_strategy_copy" maxlength="80" spellcheck="false" autocomplete="off" required>
+            </label>
+            <label class="field">
+              <span>策略名称</span>
+              <input id="strategy-save-as-label" placeholder="我的策略副本" autocomplete="off" required>
+            </label>
+            <p class="inline-hint">名称可以重复；KEY 用于策略身份，创建后不可修改。</p>
+            <div class="error-box" id="strategy-save-as-error" role="alert" hidden></div>
+            <div class="form-actions">
+              <button class="btn btn-ghost" id="strategy-save-as-cancel" type="button">取消</button>
+              <button class="btn btn-primary" id="strategy-save-as-submit" type="submit">另存策略</button>
+            </div>
+          </form>
+        </dialog>
+
+        <!-- ================= 选股 ================= -->
 
         <!-- ================= 选股（表达式） ================= -->
         <section class="workspace" id="workspace-screen" data-workspace="screen" hidden>
-          <div class="panel">
-            <div class="panel-head">
-              <div>
-                <h2>表达式选股</h2>
-                <p class="panel-sub">POST /screen/run · 按表达式在指定交易日做截面筛选；可用列、函数与示例来自 GET /screen/fields。</p>
-              </div>
-              <span class="badge" id="screen-badge" data-tone="muted">未运行</span>
-            </div>
-
-            <form class="screen-form" id="screen-form">
-              <div class="form-row form-wrap">
-                <label class="field">
-                  <span>选股规则</span>
-                  <select id="screen-preset">
-                    <option value="" selected>自定义表达式</option>
-                  </select>
-                </label>
-                <div class="field field-grow">
-                  <span>规则说明</span>
-                  <p class="hint" id="screen-preset-hint">选内置规则会自动填好表达式，并附加无法用表达式表达的条件（如成交量结构）。</p>
-                </div>
-              </div>
-              <label class="field field-grow">
-                <span>选股表达式</span>
-                <textarea id="screen-expression" rows="3" spellcheck="false" required placeholder="close > MA(close,20) and volume > MA(volume,20) * 1.5"></textarea>
-              </label>
-
-              <div class="form-row form-wrap">
-                <label class="field">
-                  <span>交易日（YYYYMMDD）</span>
-                  <input id="screen-asof" inputmode="numeric" maxlength="10" placeholder="20241231" spellcheck="false" autocomplete="off">
-                </label>
-                <label class="field">
-                  <span>股票池</span>
-                  <select id="screen-universe">
-                    <option value="all_a" selected>全 A（PIT 时点名单）</option>
-                    <option value="local">仅本地有行情</option>
-                    <option value="custom">自定义代码</option>
-                  </select>
-                </label>
-                <label class="field field-grow" id="screen-custom-field" hidden>
-                  <span>自定义代码（逗号分隔）</span>
-                  <input id="screen-custom" placeholder="000001.SZ,600519.SH" spellcheck="false" autocomplete="off">
-                </label>
-                <label class="field">
-                  <span>排序</span>
-                  <input id="screen-order" value="score desc" placeholder="score desc" spellcheck="false" autocomplete="off">
-                </label>
-                <div class="field">
-                  <span>返回条数</span>
-                  <p class="hint">全部命中（不再截断）</p>
-                </div>
-              </div>
-
-              <div class="form-row form-wrap">
-                <div class="field field-checks">
-                  <span>过滤</span>
-                  <div class="check-row">
-                    <label class="check"><input type="checkbox" id="screen-exclude-st" checked> 排除 ST</label>
-                    <label class="check"><input type="checkbox" id="screen-exclude-suspended" checked> 排除停牌</label>
-                    <label class="check"><input type="checkbox" id="screen-tradable" checked> 仅可交易</label>
-                  </div>
-                </div>
-                <div class="field field-checks">
-                  <span>板块</span>
-                  <div class="check-row">
-                    <label class="check"><input type="checkbox" id="screen-board-main" checked> 主板</label>
-                    <label class="check"><input type="checkbox" id="screen-board-chinext" checked> 创业板</label>
-                    <label class="check"><input type="checkbox" id="screen-board-star" checked> 科创板</label>
-                    <label class="check"><input type="checkbox" id="screen-board-bse" checked> 北交所</label>
-                  </div>
-                </div>
-                <div class="form-actions">
-                  <button class="btn btn-primary" id="screen-run" type="submit">运行选股</button>
-                  <button class="btn btn-ghost" id="screen-to-strategy" type="button">生成策略模板</button>
-                  <span class="hint" id="screen-filter-hint"></span>
-                </div>
-              </div>
-
-              <div class="screen-examples" id="screen-examples" aria-label="表达式示例">
-                <button class="btn btn-ghost btn-sm" type="button" data-expression="close > MA(close,20) and volume > MA(volume,20) * 1.5">站上 20 日线且放量</button>
-              </div>
-            </form>
+          <div class="screen-tabs" id="screen-tabs" role="tablist" aria-label="选股工作区">
+            <button class="screen-tab" id="screen-tab-expression" type="button" role="tab" aria-selected="true" aria-controls="screen-panel-expression" data-screen-tab="expression">表达式选股</button>
+            <button class="screen-tab" id="screen-tab-plans" type="button" role="tab" aria-selected="false" aria-controls="screen-panel-plans" data-screen-tab="plans" tabindex="-1">我的方案</button>
+            <button class="screen-tab" id="screen-tab-history" type="button" role="tab" aria-selected="false" aria-controls="screen-panel-history" data-screen-tab="history" tabindex="-1">选股历史</button>
           </div>
 
-          <div class="screen-result">
-            <div class="progress-line" id="screen-progress" hidden>
-              <div class="progress-track"><div class="progress-bar" id="screen-progress-bar"></div></div>
-              <span class="progress-text" id="screen-progress-text">正在选股…</span>
-            </div>
-            <div class="summary-strip" id="screen-summary" hidden></div>
-            <div class="warnings" id="screen-warnings" hidden></div>
+          <section class="screen-tab-panel" id="screen-panel-expression" role="tabpanel" aria-labelledby="screen-tab-expression" data-screen-panel="expression">
             <div class="panel">
               <div class="panel-head">
-                <div>
-                  <h3>选股结果</h3>
-                  <p class="panel-sub">点击任意行跳到「行情」查看该标的；列：排名 / 代码 / 名称 / 分数 / 收盘 / 成交额。</p>
+                <div><h2>表达式选股</h2><p class="panel-sub">按最近可用交易日筛选股票，也可选择历史日期。</p></div>
+                <span class="badge" id="screen-badge" data-tone="muted">未运行</span>
+              </div>
+              <form class="screen-form" id="screen-form">
+                <label class="field field-grow"><span>筛选条件</span><textarea id="screen-expression" rows="3" spellcheck="false" required placeholder="close > MA(close,20) and volume > MA(volume,20) * 1.5"></textarea></label>
+                <div class="form-row form-wrap screen-primary-options">
+                  <label class="field"><span>交易日</span><input id="screen-asof" inputmode="numeric" maxlength="10" placeholder="读取中…" spellcheck="false" autocomplete="off"><small class="field-note">最近可用：<span id="screen-latest-date">读取中</span></small></label>
+                  <label class="field"><span>股票范围</span><select id="screen-universe"><option value="all_a" selected>全部 A 股</option><option value="local">有本地行情</option><option value="custom">指定代码</option></select></label>
+                  <label class="field field-grow" id="screen-custom-field" hidden><span>股票代码</span><input id="screen-custom" placeholder="000001.SZ, 600519.SH" spellcheck="false" autocomplete="off"></label>
+                  <label class="field"><span>排序</span><select id="screen-order"><option value="score desc">分数从高到低</option><option value="score asc">分数从低到高</option><option value="close desc">收盘价从高到低</option><option value="amount desc">成交额从高到低</option><option value="custom">自定义表达式</option></select></label>
+                  <label class="field field-grow" id="screen-order-custom-field" hidden><span>自定义排序</span><input id="screen-order-custom" placeholder="ROC(close,20) desc" spellcheck="false" autocomplete="off"></label>
                 </div>
-              </div>
-              <div class="empty" id="screen-empty">尚未运行选股。</div>
-              <div class="table-scroll table-tall">
-                <table class="screen-table" id="screen-table" hidden>
-                  <thead>
-                    <tr><th class="num">排名</th><th>代码</th><th>名称</th><th>板块</th><th class="num">分数</th><th class="num">收盘</th><th class="num">成交额</th></tr>
-                  </thead>
-                  <tbody id="screen-body"></tbody>
-                </table>
-              </div>
+                <details class="screen-advanced"><summary>筛选范围与条件</summary>
+                  <div class="screen-advanced-body">
+                    <div class="field field-checks"><span>过滤</span><div class="check-row"><label class="check"><input type="checkbox" id="screen-exclude-st" checked> 排除 ST</label><label class="check"><input type="checkbox" id="screen-exclude-suspended" checked> 排除停牌</label><label class="check"><input type="checkbox" id="screen-tradable" checked> 仅可交易</label></div></div>
+                    <div class="field field-checks"><span>板块</span><div class="check-row"><label class="check"><input type="checkbox" id="screen-board-main" checked> 主板</label><label class="check"><input type="checkbox" id="screen-board-chinext" checked> 创业板</label><label class="check"><input type="checkbox" id="screen-board-star" checked> 科创板</label><label class="check"><input type="checkbox" id="screen-board-bse" checked> 北交所</label></div></div>
+                  </div>
+                </details>
+                <div class="form-actions screen-actions"><button class="btn btn-primary" id="screen-run" type="submit">运行选股</button><button class="btn btn-ghost" id="screen-to-backtest" type="button" disabled>结果送回测</button><span class="hint" id="screen-filter-hint"></span></div>
+                <div class="screen-examples" id="screen-examples" aria-label="表达式示例"><button class="btn btn-ghost btn-sm" type="button" data-expression="close > MA(close,20) and volume > MA(volume,20) * 1.5">站上 20 日线且放量</button></div>
+              </form>
             </div>
-          </div>
+            <div class="screen-result">
+              <div class="progress-line" id="screen-progress" hidden><div class="progress-track"><div class="progress-bar" id="screen-progress-bar"></div></div><span class="progress-text" id="screen-progress-text">正在选股…</span></div>
+              <div class="summary-strip" id="screen-summary" hidden></div><div class="warnings" id="screen-warnings" hidden></div>
+              <div class="panel"><div class="panel-head"><div><h3>选股结果</h3><p class="panel-sub">选择一行可在行情页查看该股票。</p></div></div><div class="empty" id="screen-empty">尚未运行选股。</div><div class="table-scroll table-tall"><table class="screen-table" id="screen-table" hidden><thead><tr><th class="num">排名</th><th>代码</th><th>名称</th><th>板块</th><th class="num">分数</th><th class="num">收盘</th><th class="num">成交额</th></tr></thead><tbody id="screen-body"></tbody></table></div></div>
+            </div>
+          </section>
+
+          <section class="screen-tab-panel" id="screen-panel-plans" role="tabpanel" aria-labelledby="screen-tab-plans" data-screen-panel="plans" hidden>
+            <section class="panel" id="consolidation-screen-plans" aria-labelledby="con-screen-plans-title">
+              <div class="panel-head"><div><h2 id="con-screen-plans-title">我的方案</h2><p class="panel-sub">保存筛选条件，之后可重跑并保留结果。</p></div><button class="btn btn-ghost btn-sm" id="con-screen-plan-refresh" type="button">刷新</button></div>
+              <div class="form-row form-wrap"><label class="field field-grow"><span>方案名称</span><input id="con-screen-plan-name" value="我的选股方案"></label><label class="field field-grow"><span>已保存方案</span><select id="con-screen-plan"><option value="">新建表达式方案</option></select></label><label class="field"><span>方案版本</span><select id="con-screen-revision" disabled><option value="">选择方案后加载</option></select></label><label class="field"><span>运行日期（可选）</span><input id="con-screen-run-date" inputmode="numeric" maxlength="8" placeholder="使用最近可用日期"></label></div>
+              <div class="form-actions"><button class="btn btn-primary" id="con-screen-plan-save" type="button">保存当前条件</button><button class="btn btn-ghost" id="con-screen-plan-load" type="button">载入方案</button><button class="btn btn-ghost" id="con-screen-plan-run" type="button">运行方案</button><button class="btn btn-ghost" id="con-screen-plan-send-backtest" type="button" disabled>结果送回测</button></div>
+              <div class="progress-line" id="con-screen-plan-progress" hidden><div class="progress-track"><div class="progress-bar" id="con-screen-plan-progress-bar"></div></div><span class="progress-text" id="con-screen-plan-progress-text"></span></div>
+              <p class="inline-hint" id="con-screen-plan-status" aria-live="polite">选择一个方案，或在表达式选股中创建。</p><div class="error-box" id="con-screen-plan-error" role="alert" hidden></div><div class="summary-strip" id="con-screen-plan-summary" hidden></div><div class="table-scroll"><table id="con-screen-plan-results" hidden><thead id="con-screen-plan-head"></thead><tbody id="con-screen-plan-body"></tbody></table></div><div class="warnings" id="con-screen-plan-warnings" hidden></div>
+            </section>
+          </section>
+
+          <section class="screen-tab-panel" id="screen-panel-history" role="tabpanel" aria-labelledby="screen-tab-history" data-screen-panel="history" hidden>
+            <section class="panel" id="consolidation-screen-history" aria-labelledby="con-screen-history-title"><div class="panel-head"><div><h2 id="con-screen-history-title">选股历史</h2><p class="panel-sub">打开以往结果，可再次送往回测。</p></div><button class="btn btn-ghost btn-sm" id="con-screen-history-refresh" type="button">刷新历史</button></div><div class="empty" id="con-screen-history-empty">暂无选股运行历史。</div><div class="table-scroll"><table id="con-screen-history-table" hidden><thead><tr><th>交易日</th><th>状态</th><th>任务</th><th>结果</th></tr></thead><tbody id="con-screen-history-body"></tbody></table></div></section>
+          </section>
         </section>
 
         <!-- ================= 数据管理 ================= -->
         <section class="workspace" id="workspace-data" data-workspace="data" hidden>
           <div class="panel">
             <div class="panel-head">
-              <div><h2>本地数据状态</h2><p class="panel-sub">GET /data/status · GET /data/sync-runs · 只读检查与显式同步</p></div>
+              <div><h2>本地数据</h2><p class="panel-sub">各数据集最近可用日期与更新状态。</p></div>
               <span class="badge" id="data-health-badge" data-tone="muted">未检测</span>
             </div>
-            <form class="form-row form-wrap" id="data-form">
-              <label class="field">
-                <span>开始日期</span>
-                <input id="data-start" name="start_date" value="20240101" inputmode="numeric" pattern="\d{8}" maxlength="8">
-              </label>
-              <label class="field">
-                <span>结束日期</span>
-                <input id="data-end" name="end_date" value="20241231" inputmode="numeric" pattern="\d{8}" maxlength="8">
-              </label>
-              <label class="field">
-                <span>指定交易日</span>
-                <input id="data-trade-date" name="trade_date" value="" inputmode="numeric" pattern="\d{8}" maxlength="8">
-              </label>
-              <label class="field field-grow">
-                <span>检查标的（逗号分隔）</span>
-                <input id="data-assets" value="stock:000001.SZ, stock:600000.SH" spellcheck="false">
-              </label>
-              <button class="btn btn-primary" id="data-refresh" type="submit">刷新状态</button>
-              <button class="btn btn-ghost" id="data-availability" type="button">检查区间覆盖</button>
-              <button class="btn btn-warning" id="data-ensure" type="button">尝试同步（需 Tushare token）</button>
-            </form>
-            <p class="inline-hint">同步按钮会真实访问远端数据源；没有配置 token 时会立即失败并显示后端 detail。</p>
+            <div class="card-grid dataset-status-grid" id="data-cards"></div>
+            <p class="inline-hint" id="data-last-update">上次更新：—</p>
+            <p class="inline-hint" id="data-next-update">下次自动更新：读取中</p>
+            <div class="form-actions"><button class="btn btn-primary" id="data-update-now" type="button">立即更新数据</button><button class="btn btn-ghost" id="data-refresh" type="button">刷新状态</button></div>
+            <div class="error-box" id="data-error" role="alert" hidden></div>
+            <div class="warnings" id="data-warnings" hidden></div>
           </div>
 
-          <div class="error-box" id="data-error" role="alert" hidden></div>
-          <div class="card-grid" id="data-cards"></div>
-          <div class="warnings" id="data-warnings" hidden></div>
+          <details class="advanced-maintenance">
+            <summary>高级数据维护 · 覆盖检查、补齐与重建</summary>
+            <div class="advanced-maintenance-body">
+              <form class="panel form-row form-wrap" id="data-form">
+                <label class="field"><span>开始日期</span><input id="data-start" name="start_date" value="20240101" inputmode="numeric" pattern="\d{8}" maxlength="8"></label>
+                <label class="field"><span>结束日期</span><input id="data-end" name="end_date" value="20241231" inputmode="numeric" pattern="\d{8}" maxlength="8"></label>
+                <label class="field"><span>指定交易日</span><input id="data-trade-date" name="trade_date" value="" inputmode="numeric" pattern="\d{8}" maxlength="8"></label>
+                <label class="field field-grow"><span>检查标的（逗号分隔）</span><input id="data-assets" value="stock:000001.SZ, stock:600000.SH" spellcheck="false"></label>
+                <button class="btn btn-primary" type="submit">检查状态</button><button class="btn btn-ghost" id="data-availability" type="button">检查区间覆盖</button><button class="btn btn-warning" id="data-ensure" type="button">补齐缺少的数据</button>
+              </form>
 
-          <div class="panel" id="data-cov-panel">
-            <div class="panel-head">
-              <div><h3>已入库标的（起止区间）</h3><p class="panel-sub">GET /data/coverage · 按 parquet 元数据生成索引，目录变化自动重建</p></div>
-              <span class="badge" id="data-cov-badge" data-tone="muted">未加载</span>
-            </div>
-            <div class="form-row form-wrap">
-              <label class="field">
-                <span>资产类型</span>
-                <select id="data-cov-type">
-                  <option value="stock" selected>股票</option>
-                  <option value="etf">ETF</option>
-                  <option value="index">指数</option>
-                </select>
-              </label>
-              <label class="field field-grow">
-                <span>筛选（代码 / 名称，留空看全部）</span>
-                <input id="data-cov-q" placeholder="512100 / 中证1000 / 茅台" spellcheck="false">
-              </label>
-              <button class="btn btn-primary" id="data-cov-search" type="button">查询</button>
-              <button class="btn btn-ghost" id="data-cov-rebuild" type="button">重建索引</button>
-            </div>
-            <p class="inline-hint" id="data-cov-summary">—</p>
-            <div class="table-scroll">
-              <table id="data-cov-table">
-                <thead><tr><th>代码</th><th>名称</th><th>起始</th><th>结束</th><th class="num">K 线</th><th class="num">大小</th></tr></thead>
-                <tbody id="data-cov-body"></tbody>
-              </table>
-            </div>
-            <div class="form-row">
-              <button class="btn btn-ghost" id="data-cov-more" type="button" hidden>加载更多</button>
-              <span class="inline-hint" id="data-cov-count"></span>
-            </div>
-          </div>
+              <div class="panel" id="data-cov-panel">
+                <div class="panel-head"><div><h3>本地覆盖范围</h3><p class="panel-sub">按标的查看已保存行情的起止日期。</p></div><span class="badge" id="data-cov-badge" data-tone="muted">未加载</span></div>
+                <div class="form-row form-wrap"><label class="field"><span>资产类型</span><select id="data-cov-type"><option value="stock" selected>股票</option><option value="etf">ETF</option><option value="index">指数</option></select></label><label class="field field-grow"><span>筛选代码或名称</span><input id="data-cov-q" placeholder="512100 / 中证1000 / 茅台" spellcheck="false"></label><button class="btn btn-primary" id="data-cov-search" type="button">查询</button><button class="btn btn-ghost" id="data-cov-rebuild" type="button">重建索引</button></div>
+                <p class="inline-hint" id="data-cov-summary">—</p><div class="table-scroll"><table id="data-cov-table"><thead><tr><th>代码</th><th>名称</th><th>起始</th><th>结束</th><th class="num">K 线</th><th class="num">大小</th></tr></thead><tbody id="data-cov-body"></tbody></table></div>
+                <div class="form-row"><button class="btn btn-ghost" id="data-cov-more" type="button" hidden>加载更多</button><span class="inline-hint" id="data-cov-count"></span></div>
+              </div>
 
-          <div class="grid-2">
-            <div class="panel">
-              <div class="panel-head"><div><h3>区间覆盖检查</h3><p class="panel-sub">POST /data/availability</p></div></div>
-              <div class="empty" id="data-availability-empty">点击“检查区间覆盖”后显示</div>
-              <div class="table-scroll">
-                <table id="data-availability-table" hidden>
-                  <thead><tr><th>资产</th><th>存在</th><th class="num">行数</th><th>数据起止</th><th>覆盖请求区间</th></tr></thead>
-                  <tbody id="data-availability-body"></tbody>
-                </table>
+              <section class="panel" id="consolidation-maintenance" aria-labelledby="con-maintenance-title">
+                <div class="panel-head"><div><h3 id="con-maintenance-title">数据维护任务</h3><p class="panel-sub">可覆盖历史区间、补齐缺失数据或重建选股面板。</p></div></div>
+                <div class="form-row form-wrap"><label class="field field-grow"><span>维护方式</span><select id="con-maintenance-workflow"><option value="daily_update">更新最近数据</option><option value="stock_history">补齐股票历史行情</option><option value="stock_daily_basic_history">补齐每日基本指标</option><option value="full_market">批量覆盖区间</option><option value="ensure_scope">补齐指定标的区间</option></select></label><span class="badge" id="con-maintenance-kind" data-tone="muted">daily</span></div>
+                <details class="maintenance-options"><summary>更多设置</summary><label class="field"><span>维护选项</span><textarea id="con-maintenance-options" rows="4">{}</textarea></label></details>
+                <div class="form-actions"><button class="btn btn-primary" id="con-maintenance-submit" type="button">开始维护</button><button class="btn btn-ghost" id="con-maintenance-refresh" type="button" disabled>刷新进度</button></div>
+                <div class="progress-line" id="con-maintenance-progress" hidden><div class="progress-track"><div class="progress-bar" id="con-maintenance-progress-bar"></div></div><span class="progress-text" id="con-maintenance-progress-text"></span></div>
+                <p class="inline-hint" id="con-maintenance-status" aria-live="polite">没有待处理的维护任务。</p><div class="error-box" id="con-maintenance-error" role="alert" hidden></div><pre class="payload" id="con-maintenance-result" hidden></pre>
+              </section>
+              <div class="grid-2">
+                <div class="panel"><div class="panel-head"><div><h3>区间覆盖检查</h3></div></div><div class="empty" id="data-availability-empty">点击“检查区间覆盖”后显示</div><div class="table-scroll"><table id="data-availability-table" hidden><thead><tr><th>资产</th><th>存在</th><th class="num">行数</th><th>数据起止</th><th>覆盖请求区间</th></tr></thead><tbody id="data-availability-body"></tbody></table></div></div>
+                <div class="panel"><div class="panel-head"><div><h3>最近更新记录</h3></div><button class="btn btn-ghost btn-sm" id="data-sync-refresh" type="button">刷新</button></div><div class="empty" id="data-sync-empty">暂无更新记录</div><div class="table-scroll table-tall"><table id="data-sync-table" hidden><thead id="data-sync-thead"></thead><tbody id="data-sync-body"></tbody></table></div></div>
               </div>
             </div>
-            <div class="panel">
-              <div class="panel-head"><div><h3>最近同步记录</h3><p class="panel-sub">GET /data/sync-runs?limit=10</p></div><button class="btn btn-ghost btn-sm" id="data-sync-refresh" type="button">刷新</button></div>
-              <div class="empty" id="data-sync-empty">暂无同步记录</div>
-              <div class="table-scroll table-tall">
-                <table id="data-sync-table" hidden>
-                  <thead id="data-sync-thead"></thead>
-                  <tbody id="data-sync-body"></tbody>
-                </table>
-              </div>
-            </div>
-          </div>
+          </details>
         </section>
 
         <!-- ================= 设置 ================= -->
         <section class="workspace" id="workspace-settings" data-workspace="settings" hidden>
           <div class="panel">
             <div class="panel-head">
-              <div><h2>服务与数据</h2><p class="panel-sub">GET /health 与 GET /data/status 的实时结果。</p></div>
+              <div><h2>服务与数据</h2><p class="panel-sub">查看服务连接、行情日期与本地数据健康状态。</p></div>
               <button class="btn btn-ghost btn-sm" id="settings-refresh" type="button">重新检测</button>
             </div>
             <div class="card-grid" id="settings-cards"></div>
@@ -784,7 +748,7 @@
             <div class="panel-head">
               <div>
                 <h2>数据源与定时任务</h2>
-                <p class="panel-sub">保存后立即生效（写入 <code>config/secrets.json</code>，不重启服务）。环境变量 <code>TUSHARE_TOKEN</code> 优先级最高，存在时这里只读。</p>
+                <p class="panel-sub">配置数据服务凭据和工作日自动更新。已有环境配置时会优先使用环境中的凭据。</p>
               </div>
               <span class="badge" id="settings-token-badge" data-tone="muted">未配置</span>
             </div>
@@ -794,7 +758,7 @@
                 <input id="settings-token" type="password" autocomplete="new-password" spellcheck="false"
                        placeholder="粘贴新的 token；留空表示不修改">
               </label>
-              <label class="check"><input type="checkbox" id="settings-scheduler"> 每个交易日 15:10 自动生成信号</label>
+              <label class="check"><input type="checkbox" id="settings-scheduler"> 工作日 18:30 更新本地数据</label>
               <div class="field field-actions">
                 <span>&nbsp;</span>
                 <div class="check-row">
@@ -808,9 +772,51 @@
             <p class="inline-hint" id="settings-scheduler-state">—</p>
             <div class="error-box" id="settings-token-error" role="alert" hidden></div>
           </div>
-
+          <div class="panel" id="settings-engine-environment">
+            <div class="panel-head">
+              <div>
+                <h2>回测引擎默认环境</h2>
+                <p class="panel-sub">保存到独立的引擎环境配置。这里的修改只影响之后的新回测；历史复用与当前回测草稿保持各自环境。</p>
+              </div>
+              <div class="strategy-settings-tools">
+                <span id="settings-env-status" aria-live="polite">正在读取统一默认…</span>
+                <button class="btn btn-sm" id="settings-env-refresh" type="button">重新加载</button>
+              </div>
+            </div>
+            <form id="settings-env-form">
+              <div class="form-row form-wrap">
+                <label class="field"><span>基础佣金（买卖，万分之）</span><input id="settings-env-commission-bps" type="number" min="0" step="any"></label>
+                <label class="field"><span>固定费用（元 / 每次实际成交）</span><input id="settings-env-fixed-fee" type="number" min="0" step="any"></label>
+                <label class="field"><span>最低佣金（元 / 每次实际成交）</span><input id="settings-env-min-commission" type="number" min="0" step="any"></label>
+                <label class="field"><span>卖出印花税（万分之）</span><input id="settings-env-stamp-duty-bps" type="number" min="0" step="any"></label>
+                <label class="field"><span>整手数量</span><input id="settings-env-lot-size" type="number" min="1" step="1"></label>
+                <label class="check"><input id="settings-env-allow-fractional" type="checkbox">允许买入碎股</label>
+              </div>
+              <p class="inline-hint">固定费用按每次实际成交收取；最低佣金是比例佣金的下限，两项会叠加。日期费率表覆盖对应日期的比例费率，固定费用和最低佣金仍适用。</p>
+              <label class="field"><span>费率方式</span><select id="settings-env-fee-mode"><option value="basic">基础费率</option><option value="schedule">按日期费率</option></select></label>
+              <div class="table-scroll" id="settings-env-fee-schedule-wrap" hidden>
+                <table class="fee-schedule-table"><thead><tr><th>生效日期（YYYYMMDD）</th><th>买入费率（万分之）</th><th>卖出费率（万分之）</th><th>操作</th></tr></thead><tbody id="settings-env-fee-schedule-rows"></tbody></table>
+                <div class="form-actions"><button class="btn btn-sm" id="settings-env-fee-add-row" type="button">添加日期费率</button></div>
+              </div>
+              <p class="inline-hint">首条日期前使用基础费率；日期费率替代对应日期的比例佣金和印花税。</p>
+              <div class="form-row form-wrap">
+                <label class="field"><span>资金不足时</span><select id="settings-env-insufficient-cash"><option value="resize">按可用资金缩小买单</option><option value="reject">拒绝买单</option></select></label>
+                <label class="field"><span>买入后可卖时间</span><select id="settings-env-settlement"><option value="T1">下一交易日可卖（T+1）</option><option value="T0">买入当日可卖（T+0）</option></select></label>
+                <label class="field"><span>缺少价格条</span><select id="settings-env-missing-bar"><option value="wait">等待后续交易日</option><option value="reject">拒绝委托</option></select></label>
+                <label class="field"><span>成交量为零</span><select id="settings-env-zero-volume"><option value="block">阻止成交</option><option value="ignore">忽略成交量</option></select></label>
+                <label class="field"><span>成交量缺失</span><select id="settings-env-missing-volume"><option value="allow">允许成交</option><option value="block">阻止成交</option></select></label>
+                <label class="field"><span>回测结束时持仓</span><select id="settings-env-terminal"><option value="mark">按收盘价计值</option><option value="liquidate">尝试清仓</option></select></label>
+              </div>
+              <div class="form-actions"><button class="btn btn-primary" id="settings-env-save" type="button" disabled>保存引擎默认</button></div>
+            </form>
+            <div class="error-box" id="settings-env-error" role="alert" hidden></div>
+          </div>
+          <details class="developer-details">
+            <summary>开发者信息 · 接口契约与运行环境</summary>
+            <div class="developer-details-body">
+              <div class="panel" id="settings-developer-metadata"><div class="panel-head"><div><h3>运行环境</h3><p class="panel-sub">用于排查本机配置问题。</p></div></div><div class="card-grid" id="settings-developer-cards"></div></div>
           <div class="panel">
-            <div class="panel-head"><div><h2>前端依赖的后端契约</h2><p class="panel-sub">下列端点与形状由页面直接使用；后端变更时请保持兼容或同步本表。旧版单标的入口 POST /strategy/run 后端仍保留，页面已统一改走 POST /backtest/run。</p></div></div>
+            <div class="panel-head"><div><h2>后端接口契约</h2><p class="panel-sub">页面依赖的接口路径与字段说明。</p></div></div>
             <div class="table-scroll">
               <table class="contract-table">
                 <thead><tr><th>方法</th><th>路径</th><th>用途</th><th>关键字段</th></tr></thead>
@@ -818,23 +824,24 @@
                   <tr><td><code>GET</code></td><td><code>/health</code></td><td>服务状态</td><td>status, app, env, scheduler</td></tr>
                   <tr><td><code>GET</code></td><td><code>/settings</code></td><td>读取配置（token 只回掩码）</td><td>tushare.token_masked, tushare.source, scheduler</td></tr>
                   <tr><td><code>PUT</code></td><td><code>/settings</code></td><td>保存 token / 定时任务开关</td><td>tushare_token, scheduler_enabled</td></tr>
+                  <tr><td><code>GET / PUT</code></td><td><code>/settings/engine-environment</code></td><td>读取与保存统一引擎默认环境</td><td>environment, source</td></tr>
                   <tr><td><code>POST</code></td><td><code>/settings/tushare/test</code></td><td>校验 token 连通性</td><td>ok, message, rows</td></tr>
                   <tr><td><code>GET</code></td><td><code>/assets/search?q=</code></td><td>标的联想（代码/中文/全拼/首字母）</td><td>items[].label, items[].ref, items[].available</td></tr>
                   <tr><td><code>GET</code></td><td><code>/assets/catalog</code></td><td>全量名称表（前端做代码→名称）</td><td>items[].code, items[].name</td></tr>
                   <tr><td><code>GET</code></td><td><code>/assets/resolve?codes=</code></td><td>批量代码→名称</td><td>items[code].label</td></tr>
-                  <tr><td><code>GET</code></td><td><code>/strategies</code></td><td>策略下拉 + 我的策略列表</td><td>strategies[].name / parameters, user[].key / label / params / error</td></tr>
-                  <tr><td><code>POST</code></td><td><code>/strategy/run</code></td><td>旧版单标的入口（页面已改走 /backtest/run，后端仍保留）</td><td>backtest_id, equity_curve, trades, metrics</td></tr>
-                  <tr><td><code>GET</code></td><td><code>/backtests</code> · <code>/backtests/{id}</code></td><td>历史运行</td><td>backtest_id, status, result</td></tr>
+                  <tr><td><code>GET</code></td><td><code>/strategies</code></td><td>统一策略仓库</td><td>strategies[].key / label / default_params / requirements / editable</td></tr>
+                  <tr><td><code>POST</code></td><td><code>/strategies</code></td><td>新建真实策略源码</td><td>key, source</td></tr>
+                  <tr><td><code>GET</code></td><td><code>/backtests</code> · <code>/backtests/{id}</code></td><td>统一历史、结果和请求快照</td><td>backtest_id, status, result, request_snapshot</td></tr>
                   <tr><td><code>POST</code></td><td><code>/chart/data</code></td><td>K 线 + 指标</td><td>candles, overlays, panes, meta, warnings</td></tr>
                   <tr><td><code>GET</code></td><td><code>/chart/indicators</code></td><td>指标元数据</td><td>id, name, default_params, outputs</td></tr>
                   <tr><td><code>POST</code></td><td><code>/data/history/query</code></td><td>图表降级原始行情</td><td>{asset_key: rows[]}</td></tr>
                   <tr><td><code>POST</code></td><td><code>/backtest/run</code></td><td>合并回测：标的填几个就是几个</td><td>strategy{name|source, params}, universe[], start_date?, end_date?, initial_cash, adjust</td></tr>
-                  <tr><td><code>GET</code></td><td><code>/strategies/{key}</code></td><td>读取我的策略源码</td><td>key, source</td></tr>
-                  <tr><td><code>PUT</code></td><td><code>/strategies/{key}</code></td><td>保存源码（服务端编译校验）</td><td>source → ok, strategy</td></tr>
-                  <tr><td><code>DELETE</code></td><td><code>/strategies/{key}</code></td><td>删除我的策略</td><td>ok, deleted</td></tr>
-                  <tr><td><code>POST</code></td><td><code>/strategies/validate</code></td><td>只校验源码，不落盘</td><td>ok, errors, warnings, preview</td></tr>
-                  <tr><td><code>POST</code></td><td><code>/screener/run</code></td><td>选股</td><td>results[].asset, results[].fields</td></tr>
-                  <tr><td><code>POST</code></td><td><code>/factors/preview</code></td><td>因子矩阵</td><td>fields, rows</td></tr>
+                  <tr><td><code>GET</code></td><td><code>/strategies/{key}</code></td><td>读取仓库策略源码</td><td>key, source</td></tr>
+                  <tr><td><code>GET</code></td><td><code>/strategies/template/source?key=</code></td><td>读取未保存的新策略模板</td><td>key, source</td></tr>
+                  <tr><td><code>PUT</code></td><td><code>/strategies/{key}</code></td><td>更新仓库源码</td><td>source → strategy</td></tr>
+                  <tr><td><code>DELETE</code></td><td><code>/strategies/{key}</code></td><td>删除可删除策略源</td><td>deleted</td></tr>
+          <tr><td><code>POST</code></td><td><code>/strategies/validate</code></td><td>规范化并校验源码，不落盘</td><td>valid, key, label, default_params, source</td></tr>
+                  <tr><td><code>GET</code></td><td><code>/screen/plans</code></td><td>表达式方案与选股历史</td><td>plans[].mode, task.result_ref, selection_snapshot</td></tr>
                   <tr><td><code>GET</code></td><td><code>/data/status</code></td><td>数据状态</td><td>daily_file_count, daily_health, warnings</td></tr>
                   <tr><td><code>GET</code></td><td><code>/data/sync-runs</code></td><td>同步历史</td><td>dataset, status, row_count, created_at</td></tr>
                   <tr><td><code>POST</code></td><td><code>/data/availability</code></td><td>覆盖检查</td><td>{asset_key: covers_requested_range}</td></tr>
@@ -843,12 +850,14 @@
               </table>
             </div>
           </div>
+            </div>
+          </details>
         </section>
       </div>
 
       <footer class="footer">
         <span>qbw · 本地量化回测</span>
-        <span>数据与结果保存在本机 <code>data/</code> / <code>results/</code></span>
+        <span>所有数据与结果保存在本机</span>
       </footer>
     </main>
   </div>

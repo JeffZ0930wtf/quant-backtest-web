@@ -1,14 +1,17 @@
-﻿from __future__ import annotations
+from __future__ import annotations
 
 import json
 from collections.abc import Callable
 
 import click
 
-from app.backtest.runs import BacktestRunStatus, BacktestRunStore
+from app.backtest.commands import ExecutionError, RunCommand
+from app.backtest.execution import BacktestExecutionService
+from app.backtest.runs import BacktestRunStore
 from app.core.config import get_settings
 from app.data.availability import DataAvailabilityService
 from app.data.coverage import DataCoverageService
+from app.data.maintenance import MaintenanceRequest, run_maintenance
 from app.data.providers.tushare_provider import TushareProvider
 from app.data.storage.duckdb_market_data import DuckDBMarketData
 from app.data.storage.parquet_store import MarketDataStore
@@ -30,8 +33,7 @@ from app.data.sync.market_data import (
 from app.data.sync.scope_sync import ScopeSyncService
 from app.market.history import MarketHistoryService
 from app.market.scope import AdjustMode, AssetRef, AssetType, Frequency, MarketScope
-from app.strategy.registry import get_strategy
-from app.strategy.runner import run_strategy
+from app.tasks.service import TaskService
 
 
 @click.group()
@@ -174,8 +176,21 @@ def sync_stock_daily_basic_command(
 @data.command("sync-daily-basic-date")
 @click.argument("trade_date")
 def sync_daily_basic_by_trade_date_command(trade_date: str) -> None:
+    settings = get_settings()
     provider, store = _provider_and_store()
-    _run_sync(lambda: sync_daily_basic_by_trade_date(provider, store, trade_date=trade_date))
+    result = run_maintenance(
+        settings,
+        MaintenanceRequest(
+            kind="daily",
+            workflow="daily_basic_date",
+            options={"trade_date": trade_date},
+        ),
+        provider=provider,
+        store=store,
+    )
+    if result.status != "success":
+        raise click.ClickException("daily-basic date sync failed")
+    _echo_sync_result(result.legacy_payload)
 
 
 @data.command("sync-full-market-daily")
@@ -210,7 +225,29 @@ def sync_full_market_daily_command(
         continue_on_error=continue_on_error,
         sleep_seconds=sleep_seconds,
     )
-    _echo_records(service.dry_run_daily(request) if dry_run else service.sync_daily(request).to_dict())
+    if dry_run:
+        _echo_records(service.dry_run_daily(request))
+    else:
+        settings = get_settings()
+        maintenance = run_maintenance(
+            settings,
+            MaintenanceRequest(
+                kind="full_history",
+                workflow="full_market",
+                options={
+                    "dataset": "daily",
+                    "start_date": start_date,
+                    "end_date": end_date,
+                    "skip_existing": skip_existing,
+                    "coverage_mode": coverage_mode.replace("-", "_"),
+                    "continue_on_error": continue_on_error,
+                    "sleep_seconds": sleep_seconds,
+                },
+            ),
+            provider=provider,
+            store=store,
+        )
+        _echo_records(maintenance.legacy_payload.to_dict())
 
 
 @data.command("sync-daily-basic-range")
@@ -245,7 +282,29 @@ def sync_daily_basic_range_command(
         continue_on_error=continue_on_error,
         sleep_seconds=sleep_seconds,
     )
-    _echo_records(service.dry_run_daily_basic(request) if dry_run else service.sync_daily_basic(request).to_dict())
+    if dry_run:
+        _echo_records(service.dry_run_daily_basic(request))
+    else:
+        settings = get_settings()
+        maintenance = run_maintenance(
+            settings,
+            MaintenanceRequest(
+                kind="full_history",
+                workflow="full_market",
+                options={
+                    "dataset": "daily_basic",
+                    "start_date": start_date,
+                    "end_date": end_date,
+                    "skip_existing": skip_existing,
+                    "coverage_mode": coverage_mode.replace("-", "_"),
+                    "continue_on_error": continue_on_error,
+                    "sleep_seconds": sleep_seconds,
+                },
+            ),
+            provider=provider,
+            store=store,
+        )
+        _echo_records(maintenance.legacy_payload.to_dict())
 
 
 @data.command("sync-index-daily")
@@ -334,28 +393,26 @@ def strategy_run_command(
         frequency=frequency,
         adjust=adjust,
     )
-    run_store = BacktestRunStore(settings.paths.result_dir)
-    run_record = run_store.create(strategy_name, scope.model_dump(mode="json"))
     try:
-        result = run_strategy(
-            get_strategy(strategy_name),
-            scope,
-            MarketHistoryService(DuckDBMarketData(MarketDataStore(settings.paths.data_dir))),
+        outcome = BacktestExecutionService(
+            settings,
+            TaskService(settings.paths.result_dir),
+        ).run(
+            RunCommand(
+                entry="legacy_cli",
+                payload={
+                    "strategy_name": strategy_name,
+                    "scope": scope.model_dump(mode="json"),
+                },
+            )
         )
-    except ValueError as exc:
-        run_store.save_failure(run_record, exc)
-        raise click.ClickException(str(exc)) from exc
-    except Exception as exc:
-        run_store.save_failure(run_record, exc)
-        raise click.ClickException(str(exc)) from exc
+    except ExecutionError as exc:
+        detail = exc.response_body.get("detail") or str(exc)
+        raise click.ClickException(str(detail)) from exc
 
-    result_dict = result.to_dict()
-    saved = run_store.save_success(run_record, result_dict)
-    if saved.status is BacktestRunStatus.FAILED:
-        message = saved.error["message"] if saved.error else "Failed to serialize result"
-        raise click.ClickException(message)
-
-    _echo_records({"backtest_id": saved.backtest_id, **result_dict})
+    if outcome.backtest_id is None:
+        raise click.ClickException("Backtest run was not persisted")
+    _echo_records({"backtest_id": outcome.backtest_id, **outcome.payload})
 
 @data.command("history")
 @click.argument("asset_type", type=click.Choice([item.value for item in AssetType]))
@@ -445,9 +502,24 @@ def ensure_scope_command(
         frequency=frequency,
         adjust=adjust,
     )
+    settings = get_settings()
     provider, store = _provider_and_store()
-    result = ScopeSyncService(provider=provider, store=store).ensure(scope)
-    _echo_records({asset_key: item.model_dump(mode="json") for asset_key, item in result.items()})
+    result = run_maintenance(
+        settings,
+        MaintenanceRequest(
+            kind="ensure_scope",
+            workflow="ensure_scope",
+            scope=scope.model_dump(mode="json"),
+        ),
+        provider=provider,
+        store=store,
+    )
+    if any(error["code"] != "range_not_covered" for error in result.errors):
+        raise click.ClickException("scope data preparation failed")
+    _echo_records({
+        asset_key: item.model_dump(mode="json")
+        for asset_key, item in (result.legacy_payload or {}).items()
+    })
 
 
 def _build_scope(
@@ -503,4 +575,3 @@ def _run_sync(sync_call: Callable[[], SyncResult]) -> None:
 
 if __name__ == "__main__":
     cli()
-

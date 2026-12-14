@@ -1,0 +1,390 @@
+from __future__ import annotations
+
+from fastapi.testclient import TestClient
+
+from app.core.config import PathSettings, Settings
+from app.main import create_app
+from app.screener import workflow as workflow_module
+from app.screener.plans import ScreenPlanStore
+from app.screener.screen import PanelScreener
+from app.screener.workflow import ScreenWorkflow
+from app.strategy import loader
+import pandas as pd
+
+
+class _DictLoader:
+    def __init__(self) -> None:
+        self.frames = {
+            "000001.SZ": pd.DataFrame(
+                {
+                    "trade_date": ["20200119", "20200120"],
+                    "open": [9.0, 10.0],
+                    "high": [10.0, 11.0],
+                    "low": [8.0, 9.0],
+                    "close": [9.0, 10.0],
+                    "volume": [100.0, 110.0],
+                    "amount": [900.0, 1100.0],
+                }
+            )
+        }
+        self.codes = list(self.frames)
+
+    def __call__(self, code: str):
+        frame = self.frames.get(code)
+        return None if frame is None else frame.copy()
+
+
+def _screen_run(client: TestClient):
+    request = {
+        "expression": "close",
+        "preset": None,
+        "as_of": "20200120",
+        "universe": "local",
+        "order_by": "score desc",
+        "limit": None,
+        "params": None,
+        "exclude_st": True,
+        "exclude_suspended": True,
+        "tradable": True,
+        "fields": None,
+        "boards": None,
+        "exclude_boards": None,
+    }
+    plans = ScreenPlanStore(client.app.state.settings.paths.result_dir)
+    plan = plans.save(name="Screen source", mode="expression", request=request)
+    outcome = ScreenWorkflow(client.app.state.settings, client.app.state.task_service).run(
+        "expression", request, plan_id=plan.plan_id, revision=plan.revision
+    )
+    return outcome
+
+
+def _create_body(outcome, source):
+    assets = outcome.selection_snapshot["assets"]
+    return {
+        "label": "Saved screen pool",
+        "base": "buy-and-hold",
+        "params": {},
+        "universe": [f"{asset['asset_type']}:{asset['code']}" for asset in assets],
+        "screen_id": outcome.screen_id,
+        "selection_source": source,
+    }
+
+
+def test_saved_strategy_keeps_fixed_screen_provenance_as_safe_metadata(tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr(loader, "STRATEGY_DIR", tmp_path / "strategies")
+    settings = Settings(paths=PathSettings(data_dir=tmp_path / "data", result_dir=tmp_path / "results"))
+    client = TestClient(create_app(settings))
+    monkeypatch.setattr(workflow_module, "build_screener", lambda _data_dir: PanelScreener(loader=_DictLoader()))
+    outcome = _screen_run(client)
+    source = {
+        "plan_id": outcome.plan_id,
+        "plan_revision": outcome.plan_revision,
+        "as_of": outcome.as_of,
+        "universe_mode": outcome.selection_snapshot["universe_mode"],
+    }
+
+    response = client.post("/strategies", json=_create_body(outcome, source))
+
+    assert response.status_code == 200
+    saved = response.json()["strategy"]
+    assert saved["selection_source"] == source
+    listed = client.get("/strategies").json()["user"]
+    assert listed[0]["selection_source"] == source
+    text = client.get(f"/strategies/{saved['key']}").json()["source"]
+    assert "selection_source" in text
+    assert "plan_revision" in text
+
+    proof_path = tmp_path / "strategies" / ".qbw" / "selection_proofs" / f"{saved['key']}.json"
+    assert proof_path.is_file()
+    restarted_client = TestClient(create_app(settings))
+    restarted_user = restarted_client.get("/strategies").json()["user"]
+    reloaded = next(item for item in restarted_user if item["key"] == saved["key"])
+    assert reloaded["selection_source"] == source
+
+
+def test_saved_strategy_rejects_unrecognized_provenance_fields(tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr(loader, "STRATEGY_DIR", tmp_path / "strategies")
+    client = TestClient(create_app())
+
+    response = client.post(
+        "/strategies",
+        json={
+            "label": "Bad source",
+            "base": "buy-and-hold",
+            "params": {},
+            "universe": ["stock:000001.SZ"],
+            "selection_source": {
+                "plan_id": "sp_0123456789abcdef0123456789abcdef",
+                "plan_revision": "a" * 64,
+                "as_of": "20200120",
+                "universe_mode": "fixed",
+                "strategy_source": "SECRET_SENTINEL",
+            },
+        },
+    )
+
+    assert response.status_code == 422
+    assert not list((tmp_path / "strategies").glob("*.py"))
+
+
+def test_strategy_provenance_must_match_the_persisted_screen_snapshot(tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr(loader, "STRATEGY_DIR", tmp_path / "strategies")
+    settings = Settings(paths=PathSettings(data_dir=tmp_path / "data", result_dir=tmp_path / "results"))
+    client = TestClient(create_app(settings))
+    monkeypatch.setattr(workflow_module, "build_screener", lambda _data_dir: PanelScreener(loader=_DictLoader()))
+    outcome = _screen_run(client)
+    source = {
+        "plan_id": outcome.plan_id,
+        "plan_revision": "b" * 64,
+        "as_of": outcome.as_of,
+        "universe_mode": "fixed",
+    }
+
+    response = client.post("/strategies", json=_create_body(outcome, source))
+
+    assert response.status_code == 400
+    assert not list((tmp_path / "strategies").glob("*.py"))
+
+
+def test_strategy_universe_must_match_the_snapshot_assets_in_order(tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr(loader, "STRATEGY_DIR", tmp_path / "strategies")
+    settings = Settings(paths=PathSettings(data_dir=tmp_path / "data", result_dir=tmp_path / "results"))
+    client = TestClient(create_app(settings))
+    monkeypatch.setattr(workflow_module, "build_screener", lambda _data_dir: PanelScreener(loader=_DictLoader()))
+    outcome = _screen_run(client)
+    source = {
+        "plan_id": outcome.plan_id,
+        "plan_revision": outcome.plan_revision,
+        "as_of": outcome.as_of,
+        "universe_mode": "fixed",
+    }
+    body = _create_body(outcome, source)
+    body["universe"] = ["stock:600000.SH"]
+
+    response = client.post("/strategies", json=body)
+
+    assert response.status_code == 400
+    assert "selection" in response.json()["detail"].lower()
+    assert not list((tmp_path / "strategies").glob("*.py"))
+
+
+def test_strategy_provenance_requires_a_persisted_screen_result(tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr(loader, "STRATEGY_DIR", tmp_path / "strategies")
+    client = TestClient(create_app(Settings(paths=PathSettings(result_dir=tmp_path / "results"))))
+    body = {
+        "label": "Missing screen",
+        "base": "buy-and-hold",
+        "params": {},
+        "universe": ["stock:000001.SZ"],
+        "screen_id": "scr_00000000000000000000000000000000",
+        "selection_source": {
+            "plan_id": "sp_0123456789abcdef0123456789abcdef",
+            "plan_revision": "a" * 64,
+            "as_of": "20200120",
+            "universe_mode": "fixed",
+        },
+    }
+
+    response = client.post("/strategies", json=body)
+
+    assert response.status_code == 404
+    assert not list((tmp_path / "strategies").glob("*.py"))
+
+class _TwoDictLoader:
+    def __init__(self) -> None:
+        dates = ["20200119", "20200120"]
+        self.frames = {
+            "000001.SZ": pd.DataFrame(
+                {
+                    "trade_date": dates,
+                    "open": [9.0, 10.0],
+                    "high": [10.0, 11.0],
+                    "low": [8.0, 9.0],
+                    "close": [9.0, 10.0],
+                    "volume": [100.0, 110.0],
+                    "amount": [900.0, 1100.0],
+                }
+            ),
+            "600000.SH": pd.DataFrame(
+                {
+                    "trade_date": dates,
+                    "open": [11.0, 12.0],
+                    "high": [12.0, 13.0],
+                    "low": [10.0, 11.0],
+                    "close": [11.0, 12.0],
+                    "volume": [100.0, 120.0],
+                    "amount": [1100.0, 1440.0],
+                }
+            ),
+        }
+        self.codes = list(self.frames)
+
+    def __call__(self, code: str):
+        frame = self.frames.get(code)
+        return None if frame is None else frame.copy()
+
+
+def test_screen_provenance_keeps_exact_snapshot_order(tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr(loader, "STRATEGY_DIR", tmp_path / "strategies")
+    settings = Settings(paths=PathSettings(data_dir=tmp_path / "data", result_dir=tmp_path / "results"))
+    client = TestClient(create_app(settings))
+    screen_loader = _TwoDictLoader()
+    monkeypatch.setattr(
+        workflow_module,
+        "build_screener",
+        lambda _data_dir: PanelScreener(loader=screen_loader),
+    )
+    outcome = _screen_run(client)
+    assert [asset["code"] for asset in outcome.selection_snapshot["assets"]] == ["600000.SH", "000001.SZ"]
+    source = {
+        "plan_id": outcome.plan_id,
+        "plan_revision": outcome.plan_revision,
+        "as_of": outcome.as_of,
+        "universe_mode": "fixed",
+    }
+    body = _create_body(outcome, source)
+
+    valid = client.post("/strategies", json=body)
+    assert valid.status_code == 200
+    saved = valid.json()["strategy"]
+    assert saved["universe"] == body["universe"]
+    assert saved["selection_source"] == source
+
+    body["universe"] = list(reversed(body["universe"]))
+    reordered = client.post("/strategies", json=body)
+    assert reordered.status_code == 400
+    assert "selection" in reordered.json()["detail"].lower()
+
+
+def test_legacy_source_put_cannot_forge_selection_provenance(tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr(loader, "STRATEGY_DIR", tmp_path / "strategies")
+    client = TestClient(create_app())
+    created = client.post(
+        "/strategies",
+        json={
+            "label": "Editable legacy strategy",
+            "base": "buy-and-hold",
+            "params": {},
+            "universe": ["stock:000001.SZ"],
+        },
+    )
+    assert created.status_code == 200
+    key = created.json()["strategy"]["key"]
+    source_text = client.get(f"/strategies/{key}").json()["source"]
+    forged_metadata = {
+        "plan_id": "sp_" + "a" * 32,
+        "plan_revision": "b" * 64,
+        "as_of": "20200120",
+        "universe_mode": "fixed",
+    }
+    updated_source = source_text.replace(
+        "    universe = ['stock:000001.SZ']",
+        "    universe = ['stock:000001.SZ']\n    selection_source = " + repr(forged_metadata),
+    )
+    assert updated_source != source_text
+
+    updated = client.put(f"/strategies/{key}", json={"source": updated_source})
+
+    assert updated.status_code == 200
+    assert "selection_source" not in updated.json()["strategy"]
+    listed = next(item for item in client.get("/strategies").json()["user"] if item["key"] == key)
+    assert "selection_source" not in listed
+
+
+def test_editing_verified_strategy_universe_invalidates_projection_but_keeps_crud(tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr(loader, "STRATEGY_DIR", tmp_path / "strategies")
+    settings = Settings(paths=PathSettings(data_dir=tmp_path / "data", result_dir=tmp_path / "results"))
+    client = TestClient(create_app(settings))
+    monkeypatch.setattr(workflow_module, "build_screener", lambda _data_dir: PanelScreener(loader=_DictLoader()))
+    outcome = _screen_run(client)
+    source = {
+        "plan_id": outcome.plan_id,
+        "plan_revision": outcome.plan_revision,
+        "as_of": outcome.as_of,
+        "universe_mode": "fixed",
+    }
+    saved = client.post("/strategies", json=_create_body(outcome, source)).json()["strategy"]
+    original_source = client.get(f"/strategies/{saved['key']}").json()["source"]
+    edited_source = original_source.replace(
+        "    universe = ['stock:000001.SZ']",
+        "    universe = ['stock:600000.SH']",
+    )
+    assert edited_source != original_source
+
+    updated = client.put(f"/strategies/{saved['key']}", json={"source": edited_source})
+
+    assert updated.status_code == 200
+    updated_strategy = updated.json()["strategy"]
+    assert updated_strategy["universe"] == ["stock:600000.SH"]
+    assert "selection_source" not in updated_strategy
+    listed = next(item for item in client.get("/strategies").json()["user"] if item["key"] == saved["key"])
+    assert listed["universe"] == ["stock:600000.SH"]
+    assert "selection_source" not in listed
+
+
+def test_missing_or_corrupt_selection_proof_is_safely_omitted(tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr(loader, "STRATEGY_DIR", tmp_path / "strategies")
+    settings = Settings(paths=PathSettings(data_dir=tmp_path / "data", result_dir=tmp_path / "results"))
+    client = TestClient(create_app(settings))
+    monkeypatch.setattr(workflow_module, "build_screener", lambda _data_dir: PanelScreener(loader=_DictLoader()))
+    outcome = _screen_run(client)
+    source = {
+        "plan_id": outcome.plan_id,
+        "plan_revision": outcome.plan_revision,
+        "as_of": outcome.as_of,
+        "universe_mode": "fixed",
+    }
+    saved = client.post("/strategies", json=_create_body(outcome, source)).json()["strategy"]
+    proof_path = tmp_path / "strategies" / ".qbw" / "selection_proofs" / f"{saved['key']}.json"
+    assert "selection_source" in saved
+
+    proof_path.write_text("{", encoding="utf-8")
+    listed = next(item for item in client.get("/strategies").json()["user"] if item["key"] == saved["key"])
+    assert "selection_source" not in listed
+
+    proof_path.unlink()
+    listed_again = next(item for item in client.get("/strategies").json()["user"] if item["key"] == saved["key"])
+    assert "selection_source" not in listed_again
+
+
+def test_legacy_strategy_without_provenance_keeps_original_response_shape(tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr(loader, "STRATEGY_DIR", tmp_path / "strategies")
+    client = TestClient(create_app())
+
+    response = client.post(
+        "/strategies",
+        json={
+            "label": "Legacy strategy",
+            "base": "buy-and-hold",
+            "params": {},
+            "universe": ["stock:000001.SZ"],
+        },
+    )
+
+    assert response.status_code == 200
+    assert "selection_source" not in response.json()["strategy"]
+
+def test_failed_proof_persistence_never_returns_verified_projection(tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr(loader, "STRATEGY_DIR", tmp_path / "strategies")
+    settings = Settings(paths=PathSettings(data_dir=tmp_path / "data", result_dir=tmp_path / "results"))
+    client = TestClient(create_app(settings), raise_server_exceptions=False)
+    monkeypatch.setattr(workflow_module, "build_screener", lambda _data_dir: PanelScreener(loader=_DictLoader()))
+    outcome = _screen_run(client)
+    source = {
+        "plan_id": outcome.plan_id,
+        "plan_revision": outcome.plan_revision,
+        "as_of": outcome.as_of,
+        "universe_mode": "fixed",
+    }
+
+    def fail_proof_write(_path, _content):
+        raise OSError("PROOF_WRITE_SENTINEL")
+
+    monkeypatch.setattr(loader, "_atomic_write_selection_proof", fail_proof_write)
+    response = client.post("/strategies", json=_create_body(outcome, source))
+
+    assert response.status_code == 500
+    assert "PROOF_WRITE_SENTINEL" not in response.text
+    user_strategies = client.get("/strategies").json()["user"]
+    assert len(user_strategies) == 1
+    assert "selection_source" not in user_strategies[0]

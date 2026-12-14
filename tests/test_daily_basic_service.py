@@ -1,11 +1,19 @@
 from __future__ import annotations
 
+from pathlib import Path
+
 import pandas as pd
 
 from app.data.daily_basic import DailyBasicService
 from app.data.storage.duckdb_market_data import DuckDBMarketData
 from app.data.storage.parquet_store import MarketDataStore
 from app.market.scope import AssetRef, AssetType
+
+
+def test_daily_basic_input_service_does_not_import_retired_factor_types() -> None:
+    source = Path(DailyBasicService.__module__.replace(".", "/") + ".py")
+    text = source.read_text(encoding="utf-8")
+    assert "app.factors" not in text
 
 
 def test_daily_basic_service_loads_exact_trade_date_snapshot(tmp_path) -> None:

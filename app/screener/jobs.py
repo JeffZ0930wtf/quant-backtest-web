@@ -1,93 +1,107 @@
-"""选股任务：把一次截面筛选放到后台线程里跑，前端轮询进度。
-
-为什么需要它：冷启动跑一遍全 A（约 5600 只）要几十秒，同步 HTTP 请求期间浏览器
-既看不到进度也没法取消。这里只做最小可用版本：内存任务表 + 线程 + 进度回调。
-"""
+"""Thread launch helpers for expression screening and legacy result reads."""
 
 from __future__ import annotations
 
 import threading
-import time
 import uuid
-from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, Optional
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Any
 
-#: 任务完成后保留多久（秒），够前端取一次结果即可
-JOB_TTL_SECONDS = 900.0
+from app.core.config import Settings
+from app.screener.requests import validate_screen_request
+from app.screener.workflow import ScreenTaskContext, ScreenWorkflow, load_screen_result
+from app.tasks.models import TaskNotFoundError, TaskValidationError
+from app.tasks.service import TaskService
 
 
-@dataclass
-class ScreenJob:
+@dataclass(frozen=True)
+class ScreenJobLaunch:
     job_id: str
-    status: str = "running"  # running | done | error
-    done: int = 0
-    total: int = 0
-    started_at: float = field(default_factory=time.time)
-    finished_at: Optional[float] = None
-    result: Optional[Dict[str, Any]] = None
-    error: Optional[str] = None
-
-    def advance(self, done: int, total: int) -> None:
-        self.done = int(done)
-        self.total = int(total)
-
-    def snapshot(self) -> Dict[str, Any]:
-        now = self.finished_at or time.time()
-        payload: Dict[str, Any] = {
-            "job_id": self.job_id,
-            "status": self.status,
-            "done": self.done,
-            "total": self.total,
-            "progress": round(self.done / self.total, 4) if self.total else 0.0,
-            "elapsed_ms": int((now - self.started_at) * 1000),
-        }
-        if self.status == "error":
-            payload["error"] = self.error or "选股失败"
-        if self.status == "done" and self.result is not None:
-            payload["result"] = self.result
-        return payload
+    task_id: str
+    screen_id: str
 
 
-class ScreenJobRegistry:
-    def __init__(self, ttl_seconds: float = JOB_TTL_SECONDS) -> None:
-        self._jobs: Dict[str, ScreenJob] = {}
-        self._lock = threading.Lock()
-        self._ttl = ttl_seconds
+def start_screen_job(
+    settings: Settings,
+    tasks: TaskService,
+    *,
+    mode: str,
+    request: dict[str, Any],
+    plan_id: str | None = None,
+    revision: str | None = None,
+) -> ScreenJobLaunch:
+    if mode != "expression":
+        raise ValueError("only expression screening is available")
+    parsed = validate_screen_request(mode, request)
+    effective_request = parsed.model_dump(mode="json")
+    screen_id = f"scr_{uuid.uuid4().hex}"
+    record = tasks.create(
+        "screen",
+        {"mode": mode, "screen_id": screen_id, "as_of": effective_request["as_of"],
+         "plan_id": plan_id, "plan_revision": revision},
+        legacy_ref={"kind": "screen", "id": screen_id},
+    )
+    task = ScreenTaskContext(tasks, record.task_id, screen_id)
+    workflow = ScreenWorkflow(settings, tasks)
 
-    def start(self, runner: Callable[[ScreenJob], Dict[str, Any]]) -> ScreenJob:
-        job = ScreenJob(job_id=uuid.uuid4().hex[:12])
-        self._prune()
-        with self._lock:
-            self._jobs[job.job_id] = job
+    def _work() -> None:
+        try:
+            workflow.run(mode, effective_request, task=task, plan_id=plan_id, revision=revision)
+        except Exception:
+            # Workflow stores a safe terminal task error before re-raising.
+            return
 
-        def _work() -> None:
-            try:
-                job.result = runner(job)
-                job.status = "done"
-            except Exception as exc:  # noqa: BLE001 - 任务线程里的异常要带回前端
-                job.error = str(exc) or exc.__class__.__name__
-                job.status = "error"
-            finally:
-                job.finished_at = time.time()
-
-        threading.Thread(target=_work, name=f"screen-{job.job_id}", daemon=True).start()
-        return job
-
-    def get(self, job_id: str) -> Optional[ScreenJob]:
-        with self._lock:
-            return self._jobs.get(job_id)
-
-    def _prune(self) -> None:
-        now = time.time()
-        with self._lock:
-            stale = [
-                key
-                for key, job in self._jobs.items()
-                if job.finished_at is not None and now - job.finished_at > self._ttl
-            ]
-            for key in stale:
-                self._jobs.pop(key, None)
+    thread = threading.Thread(target=_work, name=f"screen-{record.task_id}", daemon=True)
+    try:
+        thread.start()
+    except Exception as exc:
+        try:
+            tasks.fail(record.task_id, exc)
+        except Exception:
+            pass
+        raise
+    return ScreenJobLaunch(job_id=record.task_id, task_id=record.task_id, screen_id=screen_id)
 
 
-#: 进程内单例（uvicorn 单进程部署）
-screen_jobs = ScreenJobRegistry()
+def legacy_job_snapshot(settings: Settings, tasks: TaskService, job_id: str) -> dict[str, Any] | None:
+    try:
+        record = tasks.get(job_id)
+    except (TaskNotFoundError, TaskValidationError, ValueError):
+        return None
+    if record.kind != "screen" or record.legacy_ref is None or record.legacy_ref.get("kind") != "screen":
+        return None
+    mapped = {
+        "queued": "running",
+        "running": "running",
+        "succeeded": "done",
+        "failed": "error",
+        "interrupted": "error",
+    }[record.status]
+    now = datetime.now().astimezone()
+    start_text = record.started_at or record.created_at
+    end_text = record.finished_at
+    try:
+        started = datetime.fromisoformat(start_text.replace("Z", "+00:00"))
+        ended = datetime.fromisoformat(end_text.replace("Z", "+00:00")) if end_text else now
+        elapsed_ms = max(0, int((ended - started).total_seconds() * 1000))
+    except (TypeError, ValueError):
+        elapsed_ms = 0
+    done = int(record.progress.get("done", 0))
+    total_value = record.progress.get("total")
+    total = int(total_value) if isinstance(total_value, int) else None
+    snapshot: dict[str, Any] = {
+        "job_id": record.task_id,
+        "status": mapped,
+        "done": done,
+        "total": total,
+        "progress": round(done / total, 4) if total else 0.0,
+        "elapsed_ms": elapsed_ms,
+    }
+    if mapped == "error":
+        snapshot["error"] = (record.error or {}).get("message") or "选股失败"
+    if mapped == "done":
+        result = load_screen_result(settings, record.legacy_ref["id"])
+        if result is not None:
+            snapshot["result"] = result["payload"]
+    return snapshot

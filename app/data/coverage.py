@@ -6,6 +6,7 @@ from pathlib import Path
 import pandas as pd
 from pydantic import BaseModel
 
+from app.data.inventory import InventorySnapshot, scan_inventory
 from app.data.storage.duckdb_market_data import DuckDBMarketData
 from app.data.storage.parquet_store import MarketDataStore
 
@@ -54,9 +55,11 @@ class DataCoverageService:
         start_date: str | None = None,
         end_date: str | None = None,
         trade_date: str | None = None,
+        inventory: InventorySnapshot | None = None,
     ) -> StockCoverage:
-        daily_files = self._dataset_files("daily")
-        daily_basic_files = self._dataset_files("daily_basic")
+        inventory = inventory or scan_inventory(self.store.base_dir)
+        daily_files = self._dataset_files("daily", inventory=inventory)
+        daily_basic_files = self._dataset_files("daily_basic", inventory=inventory)
         stock_basic_count = self._stock_basic_count()
         universe = self._load_universe()
 
@@ -69,10 +72,20 @@ class DataCoverageService:
         )
 
         daily_range_ready_count = self._range_ready_count(
-            daily_files, start_date, end_date, universe=universe, trade_date=trade_date
+            daily_files,
+            start_date,
+            end_date,
+            universe=universe,
+            trade_date=trade_date,
+            inventory=inventory,
         )
         daily_basic_range_ready_count = self._range_ready_count(
-            daily_basic_files, start_date, end_date, universe=universe, trade_date=trade_date
+            daily_basic_files,
+            start_date,
+            end_date,
+            universe=universe,
+            trade_date=trade_date,
+            inventory=inventory,
         )
         daily_exact_date_ready_count = self._exact_date_ready_count(
             daily_files, trade_date=trade_date, universe=universe
@@ -201,11 +214,18 @@ class DataCoverageService:
             return ratio, "warning"
         return ratio, "bad"
 
-    def _dataset_files(self, dataset: str) -> list[Path]:
-        root = self.store.base_dir / "stock" / dataset
-        if not root.exists():
-            return []
-        return sorted(root.glob("code=*/data.parquet"))
+    def _dataset_files(
+        self,
+        dataset: str,
+        *,
+        inventory: InventorySnapshot | None = None,
+    ) -> list[Path]:
+        snapshot = inventory or scan_inventory(self.store.base_dir)
+        return sorted(
+            self.store.base_dir.expanduser().resolve() / entry.relative_path
+            for entry in snapshot.entries
+            if entry.asset_type == "stock" and entry.kind == dataset and entry.code is not None
+        )
 
     def _range_ready_count(
         self,
@@ -215,6 +235,7 @@ class DataCoverageService:
         *,
         universe: dict[str, tuple[str | None, str | None]] | None = None,
         trade_date: str | None = None,
+        inventory: InventorySnapshot | None = None,
     ) -> int | None:
         if not start_date and not end_date:
             return None
@@ -224,7 +245,13 @@ class DataCoverageService:
             window = universe.get(code) if universe else None
             if window and not _alive_in_range(window, start_date or "00000000", end_date or "99999999"):
                 continue
-            if self._file_covers_range(path, start_date=start_date, end_date=end_date, window=window):
+            if self._file_covers_range(
+                path,
+                start_date=start_date,
+                end_date=end_date,
+                window=window,
+                inventory=inventory,
+            ):
                 count += 1
         return count
 
@@ -254,12 +281,14 @@ class DataCoverageService:
         start_date: str | None,
         end_date: str | None,
         window: tuple[str | None, str | None] | None = None,
+        inventory: InventorySnapshot | None = None,
     ) -> bool:
-        data = self._read_trade_dates(path)
-        if data.empty:
+        snapshot = inventory or scan_inventory(self.store.base_dir)
+        entry = snapshot.entry_for_path(path)
+        if entry is None or not entry.rows or entry.start_date is None or entry.end_date is None:
             return False
-        min_date = str(data["trade_date"].min())
-        max_date = str(data["trade_date"].max())
+        min_date = entry.start_date
+        max_date = entry.end_date
         expected_start = start_date
         expected_end = end_date
         if window:

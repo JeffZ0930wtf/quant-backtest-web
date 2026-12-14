@@ -1,0 +1,20 @@
+{
+  "cost": {
+    "commission_bps": 0.8,
+    "fixed_fee": 5,
+    "min_commission": 0,
+    "stamp_duty_bps": 0,
+    "slippage_bps": 0,
+    "lot_size": 100,
+    "allow_fractional": false
+  },
+  "fee_schedule": [],
+  "model_id": "daily_ohlc_exact",
+  "model_version": 1,
+  "insufficient_cash": "resize",
+  "settlement": "T1",
+  "missing_bar": "wait",
+  "zero_volume": "block",
+  "missing_volume": "allow",
+  "terminal": "mark"
+}

@@ -1,30 +1,39 @@
-"""B1 选股的逐日名单（预计算面板）。
+"""Build and validate the versioned, per-day B1 candidate panel.
 
-B1 的四个条件里，前三条能写成截面表达式，第四条（过去一个月「放量上涨、缩量下跌」）
-需要对上涨日/下跌日分别取成交量均值，表达式 DSL 无法表达，所以在 pandas 里向量化算。
-
-:func:`build_b1_panel` 把全市场每只股票每一天是否命中 B1 算出来，落盘成
-``data/screen/b1_daily.parquet``（列：``trade_date, code, score``），回测时只查表，
-避免逐日跑 ``PanelScreener``（冷启动每天几十秒，十年不可行）。
-
-口径与网页选股一致：**用不复权收盘/成交量**（``PanelScreener.frame`` 读的就是原始 parquet）。
+The panel is a read-optimized cache for the shared pure rules in
+``app.screener.b1_rules``. Its sidecar records price-data coverage separately
+from signal dates so an empty latest day remains a covered day.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
+import os
+import tempfile
 import time
 from pathlib import Path
-from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
+from typing import Any, Callable
 
+import duckdb
 import numpy as np
 import pandas as pd
 
-#: 与 ``app.screener.presets.PRESETS["b1"].defaults`` 保持一致
-B1_DEFAULTS: Dict[str, Any] = {"window": 20, "ratio": 1.0, "min_days": 3, "j_max": 13.0}
+from app.backtest.data import normalize_daily_date
+from app.data.storage.duckdb_market_data import DuckDBMarketData
+from app.data.storage.parquet_store import MarketDataStore
+from app.market.scope import AdjustMode, AssetType
+from app.screener.b1_rules import B1_DEFAULTS, compute_b1_rows
 
-#: 面板格式版本，算法变了就 +1，旧的缓存会被忽略
-PANEL_VERSION = 3
+
+PANEL_VERSION = 4
+B1_RULES_VERSION = 1
+_B1_READ_FIELDS = [
+    "trade_date", "open", "high", "low", "close", "volume", "vol", "adj_factor",
+]
+_PANEL_COLUMNS = ["trade_date", "code", "score"]
+_PANEL_FRAME_CACHE: dict[tuple[Any, ...], tuple[pd.DataFrame, dict[str, Any]]] = {}
+_PANEL_MAPPING_CACHE: dict[tuple[Any, ...], dict[str, list[tuple[str, float]]]] = {}
 
 
 def panel_path(data_dir: str | Path) -> Path:
@@ -35,17 +44,8 @@ def meta_path(data_dir: str | Path) -> Path:
     return Path(data_dir) / "screen" / "b1_daily.json"
 
 
-def _volume_column(frame: pd.DataFrame) -> str:
-    for name in ("volume", "vol"):
-        if name in frame.columns:
-            return name
-    msg = "行情数据缺少 volume / vol 列"
-    raise ValueError(msg)
-
-
-
 def to_qfq(frame: pd.DataFrame) -> pd.DataFrame:
-    """前复权：OHLC × adj_factor / adj_factor[-1]（与 b1_gate.prepare_bars 同口径）。"""
+    """Compatibility helper for the former standalone qfq implementation."""
     if frame is None or "adj_factor" not in frame.columns:
         return frame
     adj = pd.to_numeric(frame["adj_factor"], errors="coerce")
@@ -63,176 +63,434 @@ def to_qfq(frame: pd.DataFrame) -> pd.DataFrame:
     return out
 
 
-def compute_b1_rows(
-    frame: pd.DataFrame,
+def _source_paths(data_dir: Path) -> list[tuple[str, Path]]:
+    root = data_dir / "stock" / "daily"
+    if not root.exists():
+        raise FileNotFoundError(f"本地没有股票日线目录：{root}")
+    return [
+        (child.name[len("code=") :], child / "data.parquet")
+        for child in sorted(root.iterdir())
+        if child.is_dir()
+        and child.name.startswith("code=")
+        and (child / "data.parquet").is_file()
+    ]
+
+
+def _relative_source_path(data_dir: Path, path: Path) -> str:
+    return path.relative_to(data_dir).as_posix()
+
+
+def _source_stat(data_dir: Path, code: str, path: Path) -> dict[str, Any]:
+    stat = path.stat()
+    return {
+        "path": _relative_source_path(data_dir, path),
+        "size": stat.st_size,
+        "mtime_ns": stat.st_mtime_ns,
+    }
+
+
+def _normalized_bars(frame: pd.DataFrame, code: str) -> pd.DataFrame:
+    if frame.empty:
+        raise ValueError(f"B1行情数据为空：{code}")
+    if "trade_date" not in frame.columns or "close" not in frame.columns:
+        raise ValueError(f"B1行情缺少 trade_date / close：{code}")
+    if "volume" not in frame.columns and "vol" not in frame.columns:
+        raise ValueError(f"B1行情缺少 volume / vol：{code}")
+    if "low" not in frame.columns or "high" not in frame.columns:
+        raise ValueError(f"B1行情缺少 low / high：{code}")
+    data = frame.copy()
+    try:
+        data["trade_date"] = data["trade_date"].map(normalize_daily_date)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"B1行情日期无效：{code}") from exc
+    if data["trade_date"].duplicated().any():
+        raise ValueError(f"B1行情日期重复：{code}")
+    return data.sort_values("trade_date").reset_index(drop=True)
+
+
+def _coverage(
+    dates: pd.Series,
     *,
-    window: int = 20,
-    ratio: float = 1.0,
-    min_days: int = 3,
-    j_max: float = 13.0,
-) -> pd.DataFrame:
-    """单只股票：返回命中 B1 的 ``(trade_date, score)``。
+    start: str | None,
+    end: str | None,
+) -> tuple[str, str]:
+    values = dates.astype(str)
+    if start:
+        values = values.loc[values >= str(start)]
+    if end:
+        values = values.loc[values <= str(end)]
+    if values.empty:
+        return "", ""
+    return str(values.min()), str(values.max())
 
-    score = 过去 ``window`` 个交易日「上涨日均量 / 下跌日均量」，越大越「放量涨、缩量跌」。
-    """
-    if frame is None or len(frame) < 70:
-        return pd.DataFrame(columns=["trade_date", "score"])
-    data = frame
-    if "trade_date" not in data.columns:
-        data = data.reset_index()
-    dates = data["trade_date"].astype(str).str.replace("-", "", regex=False)
-    close = pd.to_numeric(data["close"], errors="coerce")
-    volume = pd.to_numeric(data[_volume_column(data)], errors="coerce")
 
-    ma5 = close.rolling(5, min_periods=5).mean()
-    ma10 = close.rolling(10, min_periods=10).mean()
-    ma20 = close.rolling(20, min_periods=20).mean()
-    ma60 = close.rolling(60, min_periods=60).mean()
-    bull = (ma5 + ma10 + ma20 + ma60) / 4.0
-    trend = close.ewm(span=10, adjust=False).mean().ewm(span=10, adjust=False).mean()
-    vol_ma5 = volume.rolling(5, min_periods=5).mean()
+def _params(
+    *,
+    window: int,
+    ratio: float,
+    min_days: int,
+    j_max: float,
+    pct_min: float,
+    pct_max: float,
+) -> dict[str, Any]:
+    return {
+        "window": int(window),
+        "ratio": float(ratio),
+        "min_days": int(min_days),
+        "j_max": float(j_max),
+        "pct_min": float(pct_min),
+        "pct_max": float(pct_max),
+    }
 
-    pct = close.pct_change() * 100.0
-    up = volume.where(pct > 0)
-    down = volume.where(pct < 0)
-    up_mean = up.rolling(window, min_periods=1).mean()
-    down_mean = down.rolling(window, min_periods=1).mean()
-    up_days = up.notna().rolling(window, min_periods=1).sum()
-    down_days = down.notna().rolling(window, min_periods=1).sum()
-    score = up_mean / down_mean.replace(0.0, np.nan)
 
-    low = pd.to_numeric(data["low"], errors="coerce") if "low" in data.columns else None
-    high = pd.to_numeric(data["high"], errors="coerce") if "high" in data.columns else None
-    if low is not None and high is not None:
-        lowest = low.rolling(9, min_periods=9).min()
-        highest = high.rolling(9, min_periods=9).max()
-        span = (highest - lowest).replace(0.0, np.nan)
-        rsv = (close - lowest) / span * 100.0
-        k_line = rsv.ewm(alpha=1.0 / 3.0, adjust=False).mean()
-        d_line = k_line.ewm(alpha=1.0 / 3.0, adjust=False).mean()
-        j_value = 3.0 * k_line - 2.0 * d_line
-    else:  # 没有高低价就算不出来，按不命中处理
-        j_value = pd.Series(np.nan, index=close.index)
+def _sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for block in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
 
-    hit = (
-        (volume <= vol_ma5)
-        & (trend > bull)
-        & (close > bull)
-        & (up_days >= min_days)
-        & (down_days >= min_days)
-        & (score >= float(ratio))
-        & (j_value < float(j_max))
-        & bull.notna()
-        & vol_ma5.notna()
-        & volume.notna()
-        & (volume > 0)
+
+def _panel_cache_key(path: Path, sidecar: Path, adjust: str, params: dict[str, Any]) -> tuple[Any, ...]:
+    panel_stat = path.stat()
+    meta_stat = sidecar.stat()
+    encoded_params = json.dumps(params, sort_keys=True, separators=(",", ":"))
+    return (
+        str(path.resolve()),
+        panel_stat.st_size,
+        panel_stat.st_mtime_ns,
+        meta_stat.st_size,
+        meta_stat.st_mtime_ns,
+        adjust,
+        encoded_params,
     )
-    out = pd.DataFrame({"trade_date": dates[hit].to_numpy(), "score": score[hit].to_numpy()})
-    out["score"] = pd.to_numeric(out["score"], errors="coerce").round(6)
-    return out.dropna(subset=["score"]).reset_index(drop=True)
+
+
+def read_b1_panel_cache(
+    data_dir: str | Path,
+    *,
+    adjust: str = "qfq",
+    params: dict[str, Any] | None = None,
+) -> tuple[pd.DataFrame, dict[str, Any]] | None:
+    """Read a fully bound cache or return ``None`` when it must be recomputed."""
+    target = panel_path(data_dir)
+    sidecar = meta_path(data_dir)
+    expected_adjust = AdjustMode(adjust).value
+    expected_params = dict(B1_DEFAULTS if params is None else params)
+    expected_params.pop("adjust", None)
+    try:
+        if not target.is_file() or not sidecar.is_file():
+            return None
+        key = _panel_cache_key(target, sidecar, expected_adjust, expected_params)
+        cached = _PANEL_FRAME_CACHE.get(key)
+        if cached is not None:
+            return cached
+        metadata = json.loads(sidecar.read_text(encoding="utf-8"))
+        if not isinstance(metadata, dict):
+            return None
+        identity = metadata.get("panel_identity", {})
+        code_inputs = metadata.get("code_inputs")
+        if (
+            metadata.get("version") != PANEL_VERSION
+            or metadata.get("rules_version") != B1_RULES_VERSION
+            or metadata.get("adjust") != expected_adjust
+            or metadata.get("params") != expected_params
+            or not isinstance(identity, dict)
+            or not isinstance(code_inputs, dict)
+            or any(not isinstance(record, dict) for record in code_inputs.values())
+        ):
+            return None
+        if any(
+            not isinstance(record.get("path"), str)
+            or not isinstance(record.get("size"), int)
+            or not isinstance(record.get("mtime_ns"), int)
+            or not isinstance(record.get("coverage_start"), str)
+            or not isinstance(record.get("coverage_end"), str)
+            for record in code_inputs.values()
+        ):
+            return None
+        stat = target.stat()
+        if identity.get("size") != stat.st_size or identity.get("mtime_ns") != stat.st_mtime_ns:
+            return None
+        if not identity.get("sha256") or identity["sha256"] != _sha256(target):
+            return None
+        frame = pd.read_parquet(target)
+        if set(_PANEL_COLUMNS) - set(frame.columns):
+            return None
+        frame = frame.loc[:, _PANEL_COLUMNS]
+        result = (frame, metadata)
+        _PANEL_FRAME_CACHE[key] = result
+        return result
+    except Exception:
+        return None
+
+
+def b1_panel_is_current(
+    data_dir: str | Path,
+    *,
+    adjust: str = "qfq",
+    params: dict[str, Any] | None = None,
+) -> bool:
+    """Check whether the full-market panel matches current local stock files."""
+    root = Path(data_dir)
+    cached = read_b1_panel_cache(root, adjust=adjust, params=params)
+    if cached is None:
+        return False
+    metadata = cached[1]
+    if metadata.get("requested_start") or metadata.get("requested_end"):
+        return False
+    code_inputs = metadata.get("code_inputs")
+    if not isinstance(code_inputs, dict):
+        return False
+    try:
+        current = {
+            code: _source_stat(root, code, path)
+            for code, path in _source_paths(root)
+        }
+    except OSError:
+        return False
+    if set(current) != set(code_inputs):
+        return False
+    return all(
+        current[code]["path"] == record.get("path")
+        and current[code]["size"] == record.get("size")
+        and current[code]["mtime_ns"] == record.get("mtime_ns")
+        and bool(record.get("coverage_start"))
+        and bool(record.get("coverage_end"))
+        for code, record in code_inputs.items()
+    )
+
+
+def _write_panel_and_meta(panel: pd.DataFrame, metadata: dict[str, Any], data_dir: Path) -> None:
+    target = panel_path(data_dir)
+    sidecar = meta_path(data_dir)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    panel_fd, panel_tmp_name = tempfile.mkstemp(prefix=".b1_daily.", suffix=".parquet.tmp", dir=target.parent)
+    meta_fd, meta_tmp_name = tempfile.mkstemp(prefix=".b1_daily.", suffix=".json.tmp", dir=target.parent)
+    os.close(panel_fd)
+    os.close(meta_fd)
+    panel_tmp = Path(panel_tmp_name)
+    meta_tmp = Path(meta_tmp_name)
+    panel_backup = target.with_name(f".{target.name}.previous")
+    meta_backup = sidecar.with_name(f".{sidecar.name}.previous")
+    panel_moved = meta_moved = panel_published = meta_published = False
+    try:
+        panel.to_parquet(panel_tmp, index=False)
+        panel_stat = panel_tmp.stat()
+        metadata["panel_identity"] = {
+            "size": panel_stat.st_size,
+            "mtime_ns": panel_stat.st_mtime_ns,
+            "sha256": _sha256(panel_tmp),
+        }
+        meta_tmp.write_text(json.dumps(metadata, ensure_ascii=False, indent=2), encoding="utf-8")
+        for code, record in metadata.get("code_inputs", {}).items():
+            source_path = data_dir / record["path"]
+            current = _source_stat(data_dir, code, source_path)
+            if any(current[key] != record.get(key) for key in ("path", "size", "mtime_ns")):
+                raise RuntimeError(f"B1行情源在面板发布前发生变化：{code}")
+        if target.exists():
+            os.replace(target, panel_backup)
+            panel_moved = True
+        if sidecar.exists():
+            os.replace(sidecar, meta_backup)
+            meta_moved = True
+        os.replace(panel_tmp, target)
+        panel_published = True
+        os.replace(meta_tmp, sidecar)
+        meta_published = True
+    except BaseException:
+        if panel_published:
+            target.unlink(missing_ok=True)
+        if meta_published:
+            sidecar.unlink(missing_ok=True)
+        if panel_moved and panel_backup.exists():
+            os.replace(panel_backup, target)
+        if meta_moved and meta_backup.exists():
+            os.replace(meta_backup, sidecar)
+        raise
+    finally:
+        panel_tmp.unlink(missing_ok=True)
+        meta_tmp.unlink(missing_ok=True)
+        if panel_published and meta_published:
+            panel_backup.unlink(missing_ok=True)
+            meta_backup.unlink(missing_ok=True)
+    _PANEL_FRAME_CACHE.clear()
+    _PANEL_MAPPING_CACHE.clear()
 
 
 def build_b1_panel(
     data_dir: str | Path,
     *,
-    start: Optional[str] = None,
-    end: Optional[str] = None,
-    window: int = 20,
-    ratio: float = 1.0,
-    min_days: int = 3,
-    j_max: float = 13.0,
-    max_codes: Optional[int] = None,
+    start: str | None = None,
+    end: str | None = None,
+    window: int = B1_DEFAULTS["window"],
+    ratio: float = B1_DEFAULTS["ratio"],
+    min_days: int = B1_DEFAULTS["min_days"],
+    j_max: float = B1_DEFAULTS["j_max"],
+    pct_min: float = B1_DEFAULTS["pct_min"],
+    pct_max: float = B1_DEFAULTS["pct_max"],
+    max_codes: int | None = None,
     adjust: str = "qfq",
-    progress: Optional[Callable[[int, int], None]] = None,
+    progress: Callable[[int, int], None] | None = None,
 ) -> pd.DataFrame:
-    """扫描本地全部股票日线，生成逐日 B1 名单并写盘。返回长表。
+    """Compute the requested B1 panel from local full-prefix market history."""
+    root = Path(data_dir)
+    adjust_value = AdjustMode(adjust).value
+    start = normalize_daily_date(start) if start else None
+    end = normalize_daily_date(end) if end else None
+    inputs = _source_paths(root)
+    if max_codes is not None:
+        inputs = inputs[: max(0, int(max_codes))]
 
-    ``adjust="qfq"``（默认）先在每只股票内部做前复权再算条件，与回测口径一致。
-    """
-    data_dir = Path(data_dir)
-    root = data_dir / "stock" / "daily"
-    if not root.exists():
-        msg = f"本地没有股票日线目录：{root}"
-        raise FileNotFoundError(msg)
-    codes: List[str] = []
-    for child in sorted(root.iterdir()):
-        if child.is_dir() and child.name.startswith("code=") and (child / "data.parquet").exists():
-            codes.append(child.name[len("code=") :])
-    if max_codes:
-        codes = codes[: int(max_codes)]
-
-    total = len(codes)
-    chunks: List[pd.DataFrame] = []
+    total = len(inputs)
+    chunks: list[pd.DataFrame] = []
+    code_inputs: dict[str, dict[str, Any]] = {}
+    coverage_ranges: list[tuple[str, str]] = []
     started = time.time()
-    for index, code in enumerate(codes, start=1):
-        if progress is not None and (index == 1 or index % 200 == 0 or index == total):
-            progress(index, total)
-        try:
-            raw = pd.read_parquet(root / f"code={code}" / "data.parquet")
-        except Exception:  # noqa: BLE001 - 单只坏文件不该中断整批
-            continue
-        if adjust == "qfq":
-            raw = to_qfq(raw)
-        rows = compute_b1_rows(raw, window=window, ratio=ratio, min_days=min_days, j_max=j_max)
-        if rows.empty:
-            continue
-        if start:
-            rows = rows[rows["trade_date"] >= str(start)]
-        if end:
-            rows = rows[rows["trade_date"] <= str(end)]
-        if rows.empty:
-            continue
-        rows = rows.assign(code=code)
-        chunks.append(rows[["trade_date", "code", "score"]])
+    store = MarketDataStore(root)
+    market_data = DuckDBMarketData(store)
+    with duckdb.connect(":memory:") as connection:
+        for index, (code, source_path) in enumerate(inputs, start=1):
+            if progress is not None and (index == 1 or index % 200 == 0 or index == total):
+                progress(index, total)
+            source_before = _source_stat(root, code, source_path)
+            raw = market_data.history(
+                asset_type=AssetType.STOCK,
+                code=code,
+                end_date=end,
+                projection_fields=_B1_READ_FIELDS,
+                adjust=adjust_value,
+                connection=connection,
+            )
+            if raw.empty and end:
+                source_dates = pd.read_parquet(source_path, columns=["trade_date"])
+                if not source_dates.empty:
+                    first_source_date = min(source_dates["trade_date"].map(normalize_daily_date))
+                    if first_source_date > end:
+                        source = _source_stat(root, code, source_path)
+                        if source != source_before:
+                            raise RuntimeError(f"B1行情源在读取期间发生变化：{code}")
+                        code_inputs[code] = {
+                            **source,
+                            "coverage_start": "",
+                            "coverage_end": "",
+                        }
+                        continue
+            frame = _normalized_bars(raw, code)
+            rows = compute_b1_rows(
+                frame,
+                window=window,
+                ratio=ratio,
+                min_days=min_days,
+                j_max=j_max,
+                pct_min=pct_min,
+                pct_max=pct_max,
+            )
+            if start:
+                rows = rows.loc[rows["trade_date"] >= str(start)]
+            if end:
+                rows = rows.loc[rows["trade_date"] <= str(end)]
+            if not rows.empty:
+                chunks.append(rows.assign(code=code)[_PANEL_COLUMNS])
+            coverage_start, coverage_end = _coverage(frame["trade_date"], start=start, end=end)
+            source = _source_stat(root, code, source_path)
+            if source != source_before:
+                raise RuntimeError(f"B1行情源在读取期间发生变化：{code}")
+            code_inputs[code] = {
+                **source,
+                "coverage_start": coverage_start,
+                "coverage_end": coverage_end,
+            }
+            if coverage_start and coverage_end:
+                coverage_ranges.append((coverage_start, coverage_end))
+
+    for code, source_path in inputs:
+        if _source_stat(root, code, source_path) != {
+            key: code_inputs[code][key] for key in ("path", "size", "mtime_ns")
+        }:
+            raise RuntimeError(f"B1行情源在面板生成期间发生变化：{code}")
+    if progress is not None:
+        progress(total, total)
+
     panel = (
         pd.concat(chunks, ignore_index=True)
         if chunks
-        else pd.DataFrame(columns=["trade_date", "code", "score"])
+        else pd.DataFrame(columns=_PANEL_COLUMNS)
     )
-    panel = panel.sort_values(["trade_date", "code"]).reset_index(drop=True)
-
-    target = panel_path(data_dir)
-    target.parent.mkdir(parents=True, exist_ok=True)
-    panel.to_parquet(target, index=False)
-    meta = {
+    panel = panel.sort_values(["trade_date", "score", "code"], ascending=[True, False, True]).reset_index(drop=True)
+    rule_params = _params(
+        window=window,
+        ratio=ratio,
+        min_days=min_days,
+        j_max=j_max,
+        pct_min=pct_min,
+        pct_max=pct_max,
+    )
+    coverage_start = min((item[0] for item in coverage_ranges), default="")
+    coverage_end = max((item[1] for item in coverage_ranges), default="")
+    metadata: dict[str, Any] = {
         "version": PANEL_VERSION,
+        "rules_version": B1_RULES_VERSION,
         "generated_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
         "elapsed_seconds": round(time.time() - started, 1),
-        "codes_scanned": total,
+        "codes_scanned": len(code_inputs),
         "rows": int(len(panel)),
         "days": int(panel["trade_date"].nunique()) if len(panel) else 0,
-        "params": {"window": window, "ratio": ratio, "min_days": min_days,
-                   "j_max": j_max, "adjust": adjust},
+        "params": rule_params,
+        "adjust": adjust_value,
+        "coverage_start": coverage_start,
+        "coverage_end": coverage_end,
+        "requested_start": str(start or ""),
+        "requested_end": str(end or ""),
+        "code_inputs": code_inputs,
         "first_date": str(panel["trade_date"].min()) if len(panel) else "",
         "last_date": str(panel["trade_date"].max()) if len(panel) else "",
     }
-    meta_path(data_dir).write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
+    _write_panel_and_meta(panel, metadata, root)
     return panel
 
 
-_CACHE: Dict[str, Tuple[float, Dict[str, List[Tuple[str, float]]]]] = {}
-
-
-def load_b1_panel(data_dir: str | Path) -> Dict[str, List[Tuple[str, float]]]:
-    """读取面板 → ``{trade_date: [(code, score), ...]}``（按 score 降序）。
-
-    文件不存在时返回空字典（策略会给出友好提示）。按文件 mtime 缓存。
-    """
-    path = panel_path(data_dir)
-    if not path.exists():
+def load_b1_panel(
+    data_dir: str | Path,
+    *,
+    adjust: str = "qfq",
+    params: dict[str, Any] | None = None,
+) -> dict[str, list[tuple[str, float]]]:
+    """Read a current panel as ``{trade_date: [(code, score), ...]}``."""
+    target = panel_path(data_dir)
+    sidecar = meta_path(data_dir)
+    if not target.is_file() or not sidecar.is_file():
         return {}
-    key = str(path)
-    stamp = path.stat().st_mtime
-    cached = _CACHE.get(key)
-    if cached and cached[0] == stamp:
-        return cached[1]
-    frame = pd.read_parquet(path)
-    mapping: Dict[str, List[Tuple[str, float]]] = {}
+    try:
+        key = _panel_cache_key(target, sidecar, AdjustMode(adjust).value, dict(B1_DEFAULTS if params is None else params))
+    except OSError:
+        return {}
+    cached = _PANEL_MAPPING_CACHE.get(key)
+    if cached is not None:
+        return cached
+    result = read_b1_panel_cache(data_dir, adjust=adjust, params=params)
+    if result is None:
+        return {}
+    frame = result[0]
+    mapping: dict[str, list[tuple[str, float]]] = {}
     for date, group in frame.groupby("trade_date", sort=False):
-        pairs = sorted(
+        mapping[str(date)] = sorted(
             ((str(code), float(score)) for code, score in zip(group["code"], group["score"])),
             key=lambda item: (-item[1], item[0]),
         )
-        mapping[str(date)] = pairs
-    _CACHE[key] = (stamp, mapping)
+    _PANEL_MAPPING_CACHE[key] = mapping
     return mapping
+
+
+__all__ = [
+    "B1_DEFAULTS",
+    "PANEL_VERSION",
+    "b1_panel_is_current",
+    "build_b1_panel",
+    "compute_b1_rows",
+    "load_b1_panel",
+    "meta_path",
+    "panel_path",
+    "read_b1_panel_cache",
+    "to_qfq",
+]

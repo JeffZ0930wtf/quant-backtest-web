@@ -1,0 +1,132 @@
+"use strict";
+
+const assert = require("node:assert/strict");
+const path = require("node:path");
+
+class Element {
+  constructor(id) { this.id = id; this.dataset = {}; this.listeners = {}; this.value = ""; this.hidden = false; this.disabled = false; this.textContent = ""; this._html = ""; this.options = []; this.style = {}; }
+  addEventListener(name, fn) { (this.listeners[name] ||= []).push(fn); }
+  async trigger(name, supplied = {}) { const event = Object.assign({ target: this, preventDefault() {} }, supplied); return Promise.all((this.listeners[name] || []).map((fn) => fn(event))); }
+  set innerHTML(value) { this._html = String(value); this.options = [...this._html.matchAll(/<option value="([^"]*)"([^>]*)>/g)].map((m) => ({ value: m[1], disabled: /\sdisabled(?:\s|$)/.test(m[2]) })); if (!this.options.some((o) => o.value === this.value && !o.disabled)) this.value = (this.options.find((o) => !o.disabled) || {}).value || ""; }
+  get innerHTML() { return this._html; }
+  focus() {}
+  scrollIntoView() {}
+  querySelector() { return null; }
+}
+
+async function clickResult(nodes, kind, id) {
+  const button = { dataset: { conTaskResult: kind, conResultId: id } };
+  const target = { closest(selector) { return selector === "[data-con-task-result]" ? button : null; } };
+  await nodes.get("con-task-body").trigger("click", { target });
+  await new Promise((resolve) => setImmediate(resolve));
+}
+
+async function clickLegacyDetail(nodes, id, kind) {
+  const button = { dataset: { conLegacyDetail: id, conLegacyKind: kind } };
+  const target = { closest(selector) { return selector === "[data-con-legacy-detail]" ? button : null; } };
+  await nodes.get("con-task-body").trigger("click", { target });
+  await new Promise((resolve) => setImmediate(resolve));
+}
+
+async function main() {
+  const ids = [
+    "con-task-kind", "con-task-status", "con-task-refresh", "con-task-empty",
+    "con-task-table", "con-task-body", "con-task-detail", "con-signal-summary",
+    "con-signal-position", "con-signal-explanation", "con-signal-backtest",
+    "con-signal-backtest-status", "con-signal-load-run", "con-maintenance-result",
+    "con-maintenance-status", "con-maintenance-refresh", "con-maintenance-progress",
+    "con-maintenance-progress-bar", "con-maintenance-progress-text",
+  ];
+  const nodes = new Map(ids.map((id) => [id, new Element(id)]));
+  global.document = { getElementById: (id) => nodes.get(id) || null, querySelectorAll: () => [] };
+  global.window = {};
+  const tasks = [
+    { task_id: "task-bt-new", kind: "backtest", status: "succeeded",
+      result_ref: { kind: "backtest", id: "bt-new" }, summary: { strategy_name: "new" } },
+    { task_id: "task-signal", kind: "signal", status: "succeeded",
+      result_ref: { kind: "signal", id: "sig-linked" }, input_snapshot: { as_of: "2026-11-29" } },
+    { task_id: "task-maint", kind: "data_update", status: "succeeded",
+      legacy_ref: { kind: "data_update", id: "maint-linked" } },
+  ];
+  const backtests = [
+    { backtest_id: "bt-old-success", status: "success", strategy_name: "legacy success" },
+    { backtest_id: "bt-new", status: "success", strategy_name: "linked duplicate" },
+    { backtest_id: "bt-old-running", status: "running", strategy_name: "legacy running" },
+    { backtest_id: "bt-old-failed", status: "failed", strategy_name: "legacy failed" },
+  ];
+  const signalDetails = {
+    "2026-11-30": { as_of: "2026-11-30", action: "buy", explanation: { reason: "legacy only" } },
+    "2026-11-29": { as_of: "2026-11-29", signal_run_id: "sig-linked", action: "hold" },
+  };
+  const syncRuns = [
+    { sync_id: "sync-linked", dataset: "daily", status: "success", created_at: "2026-12-07" },
+    { sync_id: "sync-old", dataset: "daily_basic", status: "partial", created_at: "2026-12-06" },
+  ];
+  const calls = [];
+  const api = async (url) => {
+    calls.push(url);
+    if (url.startsWith("/tasks?")) return { tasks };
+    if (url === "/backtests") return backtests;
+    if (url.startsWith("/signals/history")) return { signals: [
+      { as_of: "2026-11-30" }, { as_of: "2026-11-29" },
+    ] };
+    if (url.startsWith("/signals/")) {
+      const asOf = url.split("/").pop();
+      return signalDetails[asOf];
+    }
+    if (url.startsWith("/data/sync-runs")) return syncRuns;
+    if (url === "/data/maintenance/runs/maint-linked") return { sync_ids: ["sync-linked"] };
+    if (url === "/data/maintenance/runs/maint-linked") return { maintenance_id: "maint-linked", sync_ids: ["sync-linked"] };
+    if (url === "/data/maintenance/runs/maint-linked/") return { maintenance_id: "maint-linked", sync_ids: ["sync-linked"] };
+    throw new Error("Unexpected API call " + url);
+  };
+  const source = path.resolve(__dirname, "../app/web/static/consolidation.js");
+  delete require.cache[require.resolve(source)];
+  require(source);
+  let currentWorkspace = "backtest";
+  window.QBWConsolidation.mount({ api, showWorkspace: (workspace) => { currentWorkspace = workspace; } });
+
+  nodes.get("con-task-status").value = "succeeded";
+  await nodes.get("con-task-refresh").trigger("click");
+  assert.ok(calls.includes("/tasks?limit=100"),
+    "fetch the whole task window before applying visible filters");
+  assert.equal(calls.some((url) => url.includes("&status=") || url.includes("&kind=")), false);
+  let rows = nodes.get("con-task-body").innerHTML;
+  assert.ok(rows.includes("bt-old-success"));
+  assert.ok(rows.includes("旧状态 success"), "preserve the source status while filtering as succeeded");
+  assert.ok(!rows.includes("bt-old-running"));
+  assert.equal((rows.match(/data-con-result-id="bt-new"/g) || []).length, 1,
+    "backtest with actual linked ID must not be duplicated");
+  assert.ok(rows.includes("sync-linked") === false,
+    "sync linked through maintenance.sync_ids must be omitted from old projections");
+  assert.ok(!rows.includes("sync-old"), "partial sync is not included in the succeeded filter");
+
+  nodes.get("con-task-status").value = "";
+  await nodes.get("con-task-status").trigger("change");
+  rows = nodes.get("con-task-body").innerHTML;
+  assert.ok(rows.includes("旧状态 running"));
+  assert.ok(rows.includes("sync-old"), "unmapped sync record remains visible");
+  assert.ok(rows.includes("旧状态 partial"), "legacy partial sync keeps its source status");
+  assert.ok(rows.includes("signal_legacy"));
+  assert.ok(rows.includes("2026-11-30"), "ISO-date signal without a run ID must remain visible");
+  assert.ok(calls.includes("/signals/2026-11-30"), "detail lookup must preserve the stored ISO date key");
+  assert.ok(calls.includes("/signals/2026-11-29"), "linked signal lookup must preserve its stored ISO key");
+  assert.equal((rows.match(/data-con-result-id="sig-linked"/g) || []).length, 1,
+    "only an actual signal_run_id may deduplicate a legacy signal date");
+
+  nodes.get("con-task-detail").hidden = true;
+  await clickLegacyDetail(nodes, "sync-old", "sync");
+  assert.equal(currentWorkspace, "backtest", "legacy sync details stay in their visible task workspace");
+  assert.equal(nodes.get("con-task-detail").hidden, false);
+  assert.ok(nodes.get("con-task-detail").textContent.includes("sync-old"));
+  await clickResult(nodes, "sync", "sync-old");
+  assert.equal(currentWorkspace, "backtest", "sync result action stays in its visible task workspace");
+  assert.ok(nodes.get("con-task-detail").textContent.includes("sync-old"),
+    "selected legacy sync record should use its persisted list record");
+  await clickResult(nodes, "signal_legacy", "2026-11-30");
+  assert.ok(nodes.get("con-signal-summary").textContent.includes("2026-11-30"));
+  assert.equal(nodes.get("con-signal-backtest").disabled, true);
+  process.stdout.write("I4 legacy history projection tests passed\n");
+}
+
+main().catch((error) => { process.stderr.write((error && error.stack) || String(error)); process.exitCode = 1; });

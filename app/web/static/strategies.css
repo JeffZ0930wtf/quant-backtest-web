@@ -1,0 +1,124 @@
+#workspace-strategies .grid-strategy {
+  align-items: stretch;
+  grid-template-columns: minmax(245px, 0.7fr) minmax(0, 1.8fr);
+}
+
+#workspace-strategies .panel-list {
+  position: sticky;
+  top: 12px;
+  max-height: calc(100vh - 150px);
+  overflow: auto;
+}
+
+#workspace-strategies .strategy-item-name { grid-column: 1 / -1; flex-wrap: wrap; overflow-wrap: anywhere; }
+#workspace-strategies .strategy-item-sub { color: var(--accent-strong); white-space: normal; }
+.strategy-item-description { grid-column: 1 / -1; font-size: 12px; line-height: 1.55; color: var(--text-2); overflow-wrap: anywhere; }
+
+.strategy-editor-panel {
+  min-width: 0;
+  min-height: calc(100vh - 160px);
+  display: flex;
+  flex-direction: column;
+}
+
+.strategy-editor-panel .form-row { flex: 0 0 auto; }
+.strategy-editor-panel .code-editor { flex: 1 1 auto; min-height: 55vh; }
+.strategy-editor-panel .code-gutter,
+.strategy-editor-panel .code-input { max-height: 68vh; }
+.strategy-editor-panel .code-input { min-height: 55vh; }
+
+.strategy-editor-panel:fullscreen {
+  width: 100%;
+  height: 100%;
+  min-height: 100vh;
+  overflow: auto;
+  padding: 24px;
+  background: var(--panel, #101823);
+}
+
+.strategy-editor-panel:fullscreen .code-editor { min-height: 65vh; }
+.strategy-editor-panel:fullscreen .code-gutter,
+.strategy-editor-panel:fullscreen .code-input { max-height: none; }
+.strategy-editor-panel:fullscreen .code-input { min-height: 65vh; }
+
+.strategy-more { position: relative; align-self: center; }
+.strategy-more > summary {
+  list-style: none;
+  cursor: pointer;
+  color: var(--muted);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 7px 10px;
+  font-size: 11px;
+}
+.strategy-more > summary::-webkit-details-marker { display: none; }
+.strategy-more[open] > summary { border-color: var(--accent); color: var(--text); }
+.strategy-more > button { position: absolute; z-index: 5; right: 0; top: calc(100% + 5px); white-space: nowrap; background: var(--panel-2); }
+
+.strategy-error-jump {
+  color: var(--accent);
+  background: transparent;
+  border: 0;
+  padding: 2px 4px;
+  cursor: pointer;
+  font-size: 11px;
+}
+.strategy-error-jump:hover { text-decoration: underline; }
+
+#bt-params .param-group {
+  grid-column: 1 / -1;
+  min-width: 0;
+  border: 1px solid var(--line-soft);
+  border-radius: 10px;
+  background: rgba(148, 163, 184, 0.025);
+  overflow: hidden;
+}
+#bt-params .param-group > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 12px;
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 650;
+  cursor: pointer;
+  user-select: none;
+}
+#bt-params .param-group > summary span { color: var(--faint); font-size: 10px; font-weight: 400; }
+.param-group-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(205px, 1fr));
+  gap: 10px 12px;
+  padding: 3px 12px 12px;
+}
+.param-field { min-width: 0; }
+.param-description { color: var(--faint); font-size: 10px; line-height: 1.45; }
+.param-input-unit { display: flex; align-items: center; min-width: 0; position: relative; }
+.param-input-unit input { min-width: 0; width: 100%; padding-right: 48px; }
+.param-input-unit em {
+  position: absolute;
+  right: 11px;
+  color: var(--faint);
+  font-size: 10px;
+  font-style: normal;
+  pointer-events: none;
+}
+.param-weight-list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.param-weight-field { min-width: 0; display: grid; gap: 5px; color: var(--muted); font-size: 10px; }
+.param-weight-field .param-input-unit em { color: var(--muted); }
+
+@media (max-width: 1180px) {
+  #workspace-strategies .grid-strategy { grid-template-columns: minmax(0, 1fr); }
+  #workspace-strategies .panel-list { position: static; max-height: 38vh; }
+  .strategy-editor-panel { min-height: 0; }
+  .strategy-editor-panel .code-editor { min-height: 52vh; }
+  .strategy-editor-panel .code-gutter,
+  .strategy-editor-panel .code-input { max-height: 65vh; }
+}
+
+@media (max-width: 650px) {
+  .param-group-grid { grid-template-columns: minmax(0, 1fr); }
+  .param-weight-list { grid-template-columns: minmax(0, 1fr); }
+  .strategy-editor-panel > .panel-head { align-items: flex-start; }
+  .strategy-editor-panel > .panel-head .form-actions { justify-content: flex-start; }
+}

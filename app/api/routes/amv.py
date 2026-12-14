@@ -2,28 +2,35 @@
 
 from __future__ import annotations
 
-from typing import Any, Dict, Optional
+from pathlib import Path
+from typing import Any
 
 import pandas as pd
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query, Request
 
-from app.strategy.amv import load_amv_series, resolve_amv_path
+from app.core.paths import configured_data_dir
+from app.market.amv_data import load_amv_series, resolve_amv_path, resolve_calendar_path
 
 router = APIRouter(prefix="/amv", tags=["amv"])
 
-_CACHE: Dict[str, Any] = {"mtime": None, "series": None}
+_CACHE: dict[str, Any] = {"key": None, "series": None}
 
 
-def _series() -> pd.Series:
-    path = resolve_amv_path(None)
-    mtime = path.stat().st_mtime
-    if _CACHE["series"] is None or _CACHE["mtime"] != mtime:
-        _CACHE["series"] = load_amv_series()
-        _CACHE["mtime"] = mtime
+def _series(data_dir: Path) -> pd.Series:
+    values_path = resolve_amv_path(data_dir=data_dir)
+    calendar_path = resolve_calendar_path(data_dir=data_dir)
+    cache_key = (
+        str(values_path.resolve()),
+        values_path.stat().st_mtime_ns,
+        calendar_path.stat().st_mtime_ns,
+    )
+    if _CACHE["series"] is None or _CACHE["key"] != cache_key:
+        _CACHE["series"] = load_amv_series(values_path, calendar_path)
+        _CACHE["key"] = cache_key
     return _CACHE["series"]
 
 
-def _parse_day(value: Optional[str]) -> Optional[pd.Timestamp]:
+def _parse_day(value: str | None) -> pd.Timestamp | None:
     if not value:
         return None
     text = str(value).replace("-", "").strip()
@@ -37,11 +44,13 @@ def _parse_day(value: Optional[str]) -> Optional[pd.Timestamp]:
 
 @router.get("/series")
 def amv_series(
-    start: Optional[str] = Query(default=None, description="YYYYMMDD，省略表示最早"),
-    end: Optional[str] = Query(default=None, description="YYYYMMDD，省略表示最新"),
+    request: Request,
+    start: str | None = Query(default=None, description="YYYYMMDD，省略表示最早"),
+    end: str | None = Query(default=None, description="YYYYMMDD，省略表示最新"),
     ma: int = Query(default=10, ge=2, le=250, description="均线窗口"),
-) -> Dict[str, Any]:
-    series = _series()
+) -> dict[str, Any]:
+    data_dir = configured_data_dir(request.app.state.settings)
+    series = _series(data_dir)
     begin = _parse_day(start)
     finish = _parse_day(end)
     if start and begin is None:

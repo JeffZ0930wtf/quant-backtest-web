@@ -1,0 +1,70 @@
+from __future__ import annotations
+
+import hashlib
+import re
+from pathlib import Path
+
+import pytest
+
+from app.strategy.catalog import engine_fingerprint_for
+from app.strategy.versions import (
+    ConfigurationNotFoundError,
+    ConfigurationValidationError,
+    StrategyVersionStore,
+)
+
+
+_SOURCE = '''from app.strategy.api import Strategy
+
+
+class SnapshotStrategy(Strategy):
+    key = "snapshot_strategy"
+    label = "Snapshot"
+    params = {}
+
+    def on_bar(self, ctx):
+        return None
+'''
+
+
+def test_strategy_source_snapshot_is_content_addressed_and_uses_task04_engine_fingerprint(tmp_path: Path) -> None:
+    strategy_dir = tmp_path / "strategies"
+    store = StrategyVersionStore(strategy_dir=strategy_dir)
+
+    captured = store.capture_source(_SOURCE, key="snapshot_strategy")
+
+    expected_source_revision = hashlib.sha256(_SOURCE.encode("utf-8")).hexdigest()
+    assert set(captured) == {"source_revision", "source_fingerprint", "engine_fingerprint"}
+    assert captured["source_revision"] == expected_source_revision
+    assert captured["source_fingerprint"] == expected_source_revision
+    assert re.fullmatch(r"[0-9a-f]{64}", captured["engine_fingerprint"])
+    assert captured["engine_fingerprint"] == engine_fingerprint_for("unified")
+    assert store.read_source_snapshot(captured["source_revision"]) == _SOURCE
+
+    repeated = store.capture_source(_SOURCE, key="another_compile_identity")
+    assert repeated == captured
+
+    snapshots = list((strategy_dir / ".qbw" / "versions").rglob(f"{expected_source_revision}.py"))
+    assert len(snapshots) == 1
+    assert snapshots[0].is_relative_to(strategy_dir / ".qbw" / "versions")
+
+
+def test_strategy_source_snapshot_rejects_invalid_identity_and_content_drift(tmp_path: Path) -> None:
+    strategy_dir = tmp_path / "strategies"
+    store = StrategyVersionStore(strategy_dir=strategy_dir)
+
+    with pytest.raises(ValueError):
+        store.capture_source(_SOURCE, key="../outside")
+    assert not (strategy_dir / ".qbw" / "versions").exists()
+
+    with pytest.raises(ConfigurationNotFoundError):
+        store.read_source_snapshot("../outside")
+
+    captured = store.capture_source(_SOURCE, key="snapshot_strategy")
+    snapshot_path = next(
+        (strategy_dir / ".qbw" / "versions").rglob(f"{captured['source_revision']}.py")
+    )
+    snapshot_path.write_bytes(b"changed after capture")
+
+    with pytest.raises(ConfigurationValidationError, match="source"):
+        store.read_source_snapshot(captured["source_revision"])

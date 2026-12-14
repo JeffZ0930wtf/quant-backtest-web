@@ -3,7 +3,7 @@ import statistics
 import urllib.request
 from pathlib import Path
 
-rows = [json.loads(line) for line in Path("/home/ccri_ne/private/workspace/seeds20.jsonl").read_text().splitlines() if line.strip()]
+rows = [json.loads(line) for line in Path("/home/qbw-user/private/workspace/seeds20.jsonl").read_text().splitlines() if line.strip()]
 totals = sorted(row["total_return"] for row in rows)
 median = statistics.median(totals)
 best_seed = min(rows, key=lambda row: abs(row["total_return"] - median))

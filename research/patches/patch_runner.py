@@ -1,6 +1,6 @@
 from pathlib import Path
 
-path = Path("/home/ccri_ne/private/workspace/seed_run.py")
+path = Path("/home/qbw-user/private/workspace/seed_run.py")
 text = path.read_text(encoding="utf-8")
 
 old_arg = '''    parser.add_argument("--stop-loss", type=float, default=10.0)

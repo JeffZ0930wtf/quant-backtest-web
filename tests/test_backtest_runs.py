@@ -4,7 +4,7 @@ import json
 from datetime import datetime
 
 from app.backtest import runs as runs_module
-from app.backtest.runs import BacktestRunStatus, BacktestRunStore
+from app.backtest.runs import BacktestRunRecord, BacktestRunStatus, BacktestRunStore
 
 
 def test_create_writes_running_record_with_utc_timestamps(tmp_path) -> None:
@@ -107,6 +107,25 @@ def test_relative_result_dir_resolves_under_project_root(tmp_path) -> None:
     record = store.create("ma5-cross", {})
 
     assert (project_root / "results" / "backtests" / f"{record.backtest_id}.json").exists()
+
+
+def test_old_backtest_document_without_request_snapshot_remains_readable() -> None:
+    old_document = {
+        "backtest_id": "old-run",
+        "strategy_name": "ma5-cross",
+        "scope": {},
+        "status": "success",
+        "created_at": "2026-12-07T00:00:00+00:00",
+        "started_at": "2026-12-07T00:00:00+00:00",
+        "finished_at": "2026-12-07T00:01:00+00:00",
+        "result": {"metrics": {}},
+        "error": None,
+    }
+
+    record = BacktestRunRecord.from_dict(old_document)
+
+    assert record.request_snapshot is None
+    assert "request_snapshot" not in record.to_dict()
 
 
 def test_save_success_serialization_failure_records_failed_run(tmp_path) -> None:

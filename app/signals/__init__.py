@@ -1,29 +1,5 @@
-"""Daily signal chain for the 0AMV strategy."""
+"""Read-only access to saved legacy signal history and ledger."""
 
-from __future__ import annotations
+from app.signals.history import latest_signal, list_signals, load_signal, load_signal_run, read_ledger, signal_paths
 
-from app.signals.service import (
-    DEFAULT_PARAMS,
-    compute_signal,
-    latest_signal,
-    list_signals,
-    load_signal,
-    read_ledger,
-    run_daily,
-    save_signal,
-    signal_paths,
-    write_ledger,
-)
-
-__all__ = [
-    "DEFAULT_PARAMS",
-    "compute_signal",
-    "latest_signal",
-    "list_signals",
-    "load_signal",
-    "read_ledger",
-    "run_daily",
-    "save_signal",
-    "signal_paths",
-    "write_ledger",
-]
+__all__ = ["latest_signal", "list_signals", "load_signal", "load_signal_run", "read_ledger", "signal_paths"]

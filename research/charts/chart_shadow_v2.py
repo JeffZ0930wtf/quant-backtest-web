@@ -110,5 +110,5 @@ for line in lines:
     d.text((40, y), line, font=font_s, fill=DIM)
     y += 24
 
-img.save(r"C:\Users\赵一洲\Documents\deepseek-harness\default-workspace\private\workspace\chart_shadow_v2.png")
+img.save(r"C:\Users\developer\Documents\deepseek-harness\default-workspace\private\workspace\chart_shadow_v2.png")
 print("saved")

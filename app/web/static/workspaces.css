@@ -1,0 +1,171 @@
+/* Shared polish for the market, screening, data and settings workspaces. */
+/* 将图表内部的透明交互画布限制在下层，只有下拉框接收上层的鼠标事件。 */
+.market-chart-wrap { position: relative; isolation: isolate; }
+#market-price-chart { z-index: 0; height: calc(370px + var(--pane-count, 0) * 164px); }
+#market-pane-count { min-width: 108px; }
+.market-pane-hint { font-size: 12px; padding-bottom: 8px; }
+#market-pane-stack { position: absolute; inset: 0; z-index: 1; pointer-events: none; overflow: hidden; }
+.market-pane-toolbar {
+  position: absolute;
+  left: 8px;
+  right: 10px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.market-pane-toolbar select {
+  pointer-events: auto;
+  width: 138px;
+  max-width: 42%;
+  padding: 3px 6px;
+  height: 26px;
+  border-radius: 5px;
+  background: var(--panel-3);
+  font-size: 12px;
+  font-weight: 600;
+}
+.market-pane-toolbar span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text-2);
+  text-shadow: 0 1px 3px var(--bg);
+}
+/* 支持自定义 select 的浏览器在页面顶层绘制菜单，避免依赖宿主窗口弹出列表。 */
+@supports (appearance: base-select) and selector(select::picker(select)) {
+  :is(#market-pane-count, .market-pane-toolbar select),
+  :is(#market-pane-count, .market-pane-toolbar select)::picker(select) {
+    appearance: base-select;
+  }
+  :is(#market-pane-count, .market-pane-toolbar select)::picker(select) {
+    pointer-events: auto;
+    background: var(--panel-3);
+    color: var(--text);
+    border: 1px solid var(--line-strong);
+    border-radius: 6px;
+    padding: 3px;
+    max-height: min(320px, 48vh);
+    box-shadow: var(--shadow);
+  }
+  :is(#market-pane-count, .market-pane-toolbar select) option {
+    padding: 6px 9px;
+    font-size: 13px;
+    border-radius: 4px;
+    cursor: pointer;
+  }
+  :is(#market-pane-count, .market-pane-toolbar select) option:checked { color: var(--accent-strong); }
+  :is(#market-pane-count, .market-pane-toolbar select) option:is(:hover, :focus) { background: var(--accent-dim); }
+}
+@media (max-width: 700px) {
+  #market-price-chart { height: calc(308px + var(--pane-count, 0) * 144px); }
+  #workspace-market .chart-head { flex-wrap: wrap; gap: 4px; }
+  .market-pane-toolbar { left: 4px; gap: 6px; font-size: 11px; }
+  .market-pane-toolbar select { width: 110px; }
+}
+
+
+.eyebrow { display: none; }
+
+.screen-tabs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: fit-content;
+  max-width: 100%;
+  padding: 4px;
+  border: 1px solid var(--line-soft);
+  border-radius: 10px;
+  background: var(--panel-2);
+}
+
+.screen-tab {
+  min-height: 36px;
+  padding: 7px 14px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  cursor: pointer;
+}
+
+.screen-tab:hover { color: var(--text); background: rgba(148, 163, 184, 0.06); }
+.screen-tab[aria-selected="true"] {
+  color: var(--text);
+  background: var(--accent-dim);
+  border-color: rgba(88, 166, 255, 0.27);
+}
+
+.screen-tab-panel { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.screen-primary-options { align-items: flex-start; }
+.screen-primary-options > .field { min-width: 150px; }
+.screen-primary-options > .field-grow { min-width: 200px; }
+.field-note { margin-top: 2px; color: var(--muted); font-size: 11px; }
+.screen-advanced,
+.maintenance-options,
+.advanced-maintenance,
+.developer-details {
+  border: 1px solid var(--line-soft);
+  border-radius: 9px;
+  background: rgba(13, 20, 29, 0.68);
+}
+
+.screen-advanced > summary,
+.maintenance-options > summary,
+.advanced-maintenance > summary,
+.developer-details > summary {
+  padding: 11px 14px;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  user-select: none;
+}
+
+.screen-advanced[open] > summary,
+.maintenance-options[open] > summary,
+.advanced-maintenance[open] > summary,
+.developer-details[open] > summary { border-bottom: 1px solid var(--line-soft); }
+
+.screen-advanced-body,
+.advanced-maintenance-body,
+.developer-details-body { display: flex; flex-direction: column; gap: 14px; padding: 14px; }
+.screen-advanced-body { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.screen-actions { align-items: center; }
+.screen-actions .hint { margin-left: 4px; }
+.screen-examples { display: flex; flex-wrap: wrap; gap: 7px; }
+.screen-result { display: flex; flex-direction: column; gap: 12px; }
+.advanced-maintenance { margin-top: 2px; }
+.advanced-maintenance-body > .panel { margin: 0; }
+.maintenance-options { padding-bottom: 12px; }
+.maintenance-options > .field { margin: 12px 14px 0; }
+.maintenance-options textarea { min-height: 78px; }
+
+.dataset-status-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.dataset-status-grid .data-card { min-width: 0; }
+.dataset-status-grid .data-value { font-size: 15px; }
+.dataset-status-grid .data-meta { line-height: 1.45; }
+.developer-details { margin-top: 4px; }
+.developer-details .panel { margin: 0; }
+.developer-details .card-grid { grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); }
+.topbar-meta { max-width: 520px; }
+.topbar-meta .badge { white-space: normal; }
+
+@media (max-width: 1180px) {
+  .dataset-status-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+@media (max-width: 760px) {
+  .screen-tabs { width: 100%; }
+  .screen-tab { flex: 1; padding-inline: 8px; font-size: 12px; }
+  .screen-advanced-body { grid-template-columns: 1fr; }
+  .dataset-status-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .topbar-meta { justify-content: flex-start; }
+  .topbar-meta .badge { flex: 1 1 auto; }
+}
+
+@media (max-width: 420px) {
+  .dataset-status-grid { grid-template-columns: 1fr; }
+}

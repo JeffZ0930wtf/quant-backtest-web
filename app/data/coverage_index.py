@@ -2,8 +2,8 @@
 
 为什么需要它：``data/stock/daily/code=*/data.parquet`` 有几千个文件，
 逐个 ``read_parquet`` 加起来要几十秒。这里只读 parquet 的 **元数据**
-（行组统计里的 min/max），一次扫描几百毫秒，并把结果缓存成 JSON，
-目录文件数变化时自动重建。
+（行组统计里的 min/max），一次扫描后按文件大小与修改时间缓存，
+文件更新时自动重建。
 """
 
 from __future__ import annotations
@@ -13,13 +13,14 @@ import os
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Optional, Sequence
+from typing import Any, Dict, List, Optional, Sequence
 
-import pyarrow.parquet as pq
+from app.data.inventory import InventorySnapshot, scan_inventory
+
 
 DEFAULT_ASSET_TYPE = "stock"
 CACHE_NAME = "_coverage_index.json"
-CACHE_VERSION = 1
+CACHE_VERSION = 2
 
 
 def _now() -> str:
@@ -47,67 +48,28 @@ class AssetRange:
         return {"code": self.code, "start": self.start, "end": self.end, "bars": self.bars, "bytes": self.bytes}
 
 
-def _read_range(path: Path) -> Optional[tuple[str, str, int]]:
-    """返回 ``(start, end, bars)``；读不出来返回 ``None``。"""
-    try:
-        parquet = pq.ParquetFile(path)
-        total = parquet.metadata.num_rows
-        if not total:
-            return None
-        names = list(parquet.schema.names)
-        if "trade_date" not in names:
-            return None
-        position = names.index("trade_date")
-        start: Optional[str] = None
-        end: Optional[str] = None
-        for group in range(parquet.metadata.num_row_groups):
-            statistics = parquet.metadata.row_group(group).column(position).statistics
-            if statistics is None or statistics.min is None or statistics.max is None:
-                break
-            low = _clean_date(statistics.min)
-            high = _clean_date(statistics.max)
-            start = low if start is None or low < start else start
-            end = high if end is None or high > end else end
-        if start is None or end is None:
-            return None
-        return start, end, total
-    except Exception:  # 损坏/空文件不该让整个索引失败
-        return None
-
-
-def _fallback_range(path: Path) -> Optional[tuple[str, str, int]]:
-    try:
-        table = pq.read_table(path, columns=["trade_date"])
-        values = [_clean_date(item) for item in table.column("trade_date").to_pylist() if item]
-        if not values:
-            return None
-        return min(values), max(values), len(values)
-    except Exception:
-        return None
+def _asset_ranges(snapshot: InventorySnapshot, asset_type: str) -> List[AssetRange]:
+    return [
+        AssetRange(
+            code=entry.code,
+            start=entry.start_date,
+            end=entry.end_date,
+            bars=entry.rows,
+            bytes=entry.size,
+        )
+        for entry in snapshot.entries
+        if entry.asset_type == asset_type
+        and entry.kind == "daily"
+        and entry.code is not None
+        and entry.rows is not None
+        and entry.start_date is not None
+        and entry.end_date is not None
+    ]
 
 
 def scan_dataset(base_dir: Path, asset_type: str = DEFAULT_ASSET_TYPE) -> List[AssetRange]:
-    root = Path(base_dir) / asset_type / "daily"
-    if not root.exists():
-        return []
-    rows: List[AssetRange] = []
-    for entry in sorted(root.iterdir()):
-        if not entry.is_dir() or not entry.name.startswith("code="):
-            continue
-        code = entry.name.split("=", 1)[1]
-        path = entry / "data.parquet"
-        if not path.exists():
-            continue
-        info = _read_range(path) or _fallback_range(path)
-        if info is None:
-            continue
-        start, end, bars = info
-        try:
-            size = path.stat().st_size
-        except OSError:
-            size = 0
-        rows.append(AssetRange(code=code, start=start, end=end, bars=bars, bytes=size))
-    return rows
+    """Return daily file summaries from the shared Parquet inventory."""
+    return _asset_ranges(scan_inventory(base_dir), asset_type)
 
 
 class CoverageIndex:
@@ -118,19 +80,9 @@ class CoverageIndex:
         self.cache_path = self.data_dir / CACHE_NAME
 
     # ------------------------------------------------------------ 缓存
-    def _signature(self) -> Dict[str, Any]:
-        counts = {}
-        for asset_type in ("stock", "etf", "index"):
-            root = self.data_dir / asset_type / "daily"
-            counts[asset_type] = len([p for p in root.iterdir() if p.is_dir()]) if root.exists() else 0
-        names_file = self.data_dir / "asset_names.json"
-        names_stamp = None
-        try:
-            stat = names_file.stat()
-            names_stamp = [stat.st_size, stat.st_mtime_ns]
-        except OSError:
-            names_stamp = None
-        return {"counts": counts, "names": names_stamp, "version": CACHE_VERSION}
+    def _signature(self, snapshot: InventorySnapshot | None = None) -> Dict[str, Any]:
+        current = snapshot or scan_inventory(self.data_dir)
+        return {"inventory": current.signature, "version": CACHE_VERSION}
 
     def _read_cache(self) -> Optional[Dict[str, Any]]:
         if not self.cache_path.exists():
@@ -150,11 +102,12 @@ class CoverageIndex:
 
     # ------------------------------------------------------------ 索引
     def build(self) -> Dict[str, Any]:
+        snapshot = scan_inventory(self.data_dir, refresh=True)
         names = self._load_names()
         datasets: Dict[str, List[Dict[str, Any]]] = {}
         for asset_type in ("stock", "etf", "index"):
             rows = []
-            for item in scan_dataset(self.data_dir, asset_type):
+            for item in _asset_ranges(snapshot, asset_type):
                 payload = item.to_dict()
                 payload["name"] = names.get(item.code, "")
                 rows.append(payload)
@@ -162,7 +115,7 @@ class CoverageIndex:
         payload = {
             "version": CACHE_VERSION,
             "generated_at": _now(),
-            "signature": self._signature(),
+            "signature": self._signature(snapshot),
             "datasets": datasets,
         }
         try:

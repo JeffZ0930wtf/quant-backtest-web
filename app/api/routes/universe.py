@@ -63,7 +63,7 @@ async def universe_status(request: Request) -> dict[str, object]:
             "ready": bool(coverage.get("has_basic")),
             "next_step": ""
             if coverage.get("has_basic")
-            else "先跑 python scripts/build_universe.py",
+            else "先跑 python scripts/ingestion/build_universe.py",
         }
     )
     return coverage

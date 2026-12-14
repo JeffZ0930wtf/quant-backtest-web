@@ -1,6 +1,6 @@
 """标的目录：中文名称 / 拼音 / 首字母 / 本地是否有数据。
 
-数据文件 ``data/asset_names.json`` 由 ``scripts/build_asset_names.py`` 生成。
+数据文件 ``data/asset_names.json`` 由 ``scripts/ingestion/build_asset_names.py`` 生成。
 运行时只读这份 JSON，并在查询时探测本机是否真的下过这个标的的行情。
 """
 
@@ -64,8 +64,9 @@ def load_catalog(data_dir: Path | None = None) -> dict[str, AssetMeta]:
     assets = payload.get("assets", {})
     out: dict[str, AssetMeta] = {}
     for code, meta in assets.items():
-        out[code.upper()] = AssetMeta(
-            code=code.upper(),
+        normalized_code = normalize_code(str(code))
+        out[normalized_code] = AssetMeta(
+            code=normalized_code,
             name=str(meta.get("name", code)),
             asset_type=str(meta.get("type", "stock")),
             pinyin=str(meta.get("pinyin", "")),
@@ -77,11 +78,18 @@ def load_catalog(data_dir: Path | None = None) -> dict[str, AssetMeta]:
 _cache: dict[str, object] = {"path": None, "mtime": None, "catalog": {}}
 
 
+def invalidate_catalog_cache(data_dir: Path | None = None) -> None:
+    """Clear the cached catalog after a successful metadata write."""
+    path = _catalog_path(data_dir) if data_dir is not None else None
+    if path is None or _cache["path"] == str(path):
+        _cache.update({"path": None, "mtime": None, "catalog": {}})
+
+
 def catalog() -> dict[str, AssetMeta]:
     """按文件 mtime 缓存的目录；重建 JSON 后无需重启。"""
     path = _catalog_path()
     try:
-        mtime = path.stat().st_mtime
+        mtime = path.stat().st_mtime_ns
     except OSError:
         return {}
     if _cache["path"] == str(path) and _cache["mtime"] == mtime:
@@ -100,7 +108,7 @@ def normalize_code(raw: str) -> str:
     text = raw.strip()
     if ":" in text:
         text = text.split(":", 1)[1].strip()
-    text = text.replace("sh.", "").replace("sz.", "").upper()
+    text = re.sub(r"^(sh|sz)\.", "", text, flags=re.IGNORECASE).upper()
     if CODE_RE.match(text):
         return text
     if text.isdigit() and len(text) == 6:

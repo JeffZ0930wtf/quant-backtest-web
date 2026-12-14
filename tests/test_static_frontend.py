@@ -1,8 +1,4 @@
-"""Static frontend contract tests.
-
-These tests keep the browser shell and ``app.js`` wired to the FastAPI routes
-that the UI actually calls.  They intentionally do not need market data.
-"""
+"""Served static-shell contract for the six workspace frontend."""
 
 from __future__ import annotations
 
@@ -11,521 +7,208 @@ from fastapi.testclient import TestClient
 from app.main import create_app
 
 
-def _app_html() -> str:
-    return TestClient(create_app()).get("/app").text
+def _client() -> TestClient:
+    return TestClient(create_app())
 
 
-def test_app_page_serves_static_frontend() -> None:
-    response = TestClient(create_app()).get("/app")
-
-    assert response.status_code == 200
-    assert "text/html" in response.headers["content-type"]
-    assert 'lang="zh-CN"' in response.text
-    assert 'id="workspace-market"' in response.text
+def _page() -> str:
+    return _client().get("/app").text
 
 
-def test_static_assets_are_served() -> None:
-    client = TestClient(create_app())
-
-    js_response = client.get("/static/app.js")
-    css_response = client.get("/static/styles.css")
-
-    assert js_response.status_code == 200
-    assert "javascript" in js_response.headers["content-type"]
-    assert css_response.status_code == 200
-    assert "text/css" in css_response.headers["content-type"]
-
-
-def test_lightweight_charts_vendor_is_served() -> None:
-    client = TestClient(create_app())
-
-    response = client.get("/static/vendor/lightweight-charts/lightweight-charts.standalone.production.js")
-    metadata = client.get("/static/vendor/lightweight-charts/VENDOR.md")
+def test_app_serves_six_workspaces_and_current_static_build() -> None:
+    client = _client()
+    response = client.get("/app")
+    html = response.text
 
     assert response.status_code == 200
-    assert "javascript" in response.headers["content-type"]
-    assert "LightweightCharts" in response.text
-    assert metadata.status_code == 200
-    assert "Version: 5.2.0" in metadata.text
-    assert "Apache-2.0" in metadata.text
-
-
-def test_static_frontend_does_not_break_health() -> None:
-    response = TestClient(create_app()).get("/health")
-
-    assert response.status_code == 200
-    payload = response.json()
-    assert payload["status"] == "ok"
-    assert "app" in payload
-    assert "env" in payload
-
-
-def test_page_has_six_workspaces_and_navigation() -> None:
-    html = _app_html()
-
-    for route in ("market", "backtest", "strategies", "screener", "data", "settings"):
+    assert 'lang="zh-CN"' in html
+    build = html.split('name="qbw-build" content="', 1)[1].split('"', 1)[0]
+    assert build == "20261214u"
+    for asset in ("styles.css", "backtest.css", "experiments.css", "strategies.css", "workspaces.css", "consolidation.js", "app.js"):
+        assert f"/static/{asset}?v={build}" in html
+        assert client.get(f"/static/{asset}").status_code == 200
+    assert f'const BUILD = "{build}";' in client.get("/static/app.js").text
+    assert html.index("/static/consolidation.js") < html.index("/static/app.js")
+    for route in ("market", "backtest", "strategies", "screen", "data", "settings"):
         assert f'data-route="{route}"' in html
         assert f'id="workspace-{route}"' in html
         assert f'data-workspace="{route}"' in html
-
-    for label in ("行情", "回测", "策略", "选股", "数据管理", "设置"):
-        assert label in html
-
-    # 单标的回测与组合回测已合并成一个「回测」入口，独立的策略工作区取而代之
-    assert 'data-route="portfolio"' not in html
     assert 'id="workspace-portfolio"' not in html
-    assert "组合回测" not in html
-    assert "单标的回测" not in html
-    assert 'id="pf-' not in html
 
 
-def test_market_workspace_controls() -> None:
-    html = _app_html()
-
-    for expected in [
-        'id="market-form"',
-        'id="market-asset"',
-        "stock:000001.SZ",
-        "index:000852.SH",
-        "etf:512100.SH",
-        'id="market-start"',
-        'id="market-end"',
-        'id="market-adjust"',
-        'id="market-ma"',
-        'id="market-boll"',
-        'id="market-load"',
-        'id="market-error"',
-        'id="market-loading"',
-        'id="market-price-chart"',
-        'id="market-volume-chart"',
-        'id="market-warnings"',
-        'id="market-range"',
-        'id="market-overlay-panel"',
-        'id="market-pane-panel"',
-        'id="market-custom-count"',
-        "/static/vendor/lightweight-charts/lightweight-charts.standalone.production.js",
-    ]:
-        assert expected in html
-
-
-def test_backtest_workspace_has_contract_result_regions() -> None:
-    html = _app_html()
-
-    for expected in [
-        'id="backtest-form"',
-        'id="bt-strategy"',
-        'id="bt-strategy-source"',
-        'id="bt-strategy-desc"',
-        'id="bt-asset"',
-        'id="bt-start"',
-        'id="bt-end"',
-        'id="bt-adjust"',
-        'id="bt-initial-cash"',
-        'id="bt-params"',
-        'id="bt-params-json"',
-        'id="bt-run"',
-        'id="bt-error"',
-        'id="bt-loading"',
-        'id="bt-summary"',
-        'id="bt-metrics"',
-        'id="bt-missing-note"',
-        'id="bt-curve-range"',
-        'id="bt-equity-chart"',
-        'id="bt-equity-meta"',
-        'id="bt-drawdown-chart"',
-        'id="bt-trades-table"',
-        'id="bt-trades-body"',
-        'id="bt-trade-count"',
-        'id="bt-payload-json"',
-        'id="bt-warnings"',
-        'id="history-table"',
-        'id="history-body"',
-        "净值曲线",
-        "回撤曲线",
-        "成交明细",
-        "平仓盈亏",
-    ]:
-        assert expected in html
-
-    # 合并后的回测入口：一个标的输入框吃多个标的，日期可选（留空走本地全区间）
-    assert 'id="bt-asset"' in html
-    assert "留空取本地起点" in html
-    assert "留空取本地最新" in html
-
-    assert "<details" in html
-    assert "payload" in html.lower()
-
-
-def test_strategies_workspace_controls() -> None:
-    html = _app_html()
-
-    for expected in [
-        'id="workspace-strategies"',
-        'id="strategies-refresh"',
-        'id="strategy-new"',
-        'id="strategies-builtin"',
-        'id="strategies-user"',
-        'id="strategies-empty"',
-        'id="strategies-hint"',
-        'id="strategy-current"',
-        'id="strategy-sub"',
-        'id="strategy-save"',
-        'id="strategy-validate"',
-        'id="strategy-run"',
-        'id="strategy-delete"',
-        'id="strategy-key"',
-        'id="strategy-universe"',
-        'id="strategy-start"',
-        'id="strategy-end"',
-        'id="strategy-editor"',
-        'id="strategy-lines"',
-        'id="strategy-source"',
-        'id="strategy-error"',
-        'id="strategy-warnings"',
-        'id="strategy-preview"',
-        'id="strategy-note"',
-        "内置（只读）",
-        "我的策略",
-        "GET /strategies",
-        "PUT /strategies/{key}",
-        "POST /strategies/validate",
-        "POST /backtest/run",
-    ]:
-        assert expected in html
-
-    # 代码编辑器是 textarea + 行号栏（无第三方编辑器依赖）
-    assert '<textarea class="code-input" id="strategy-source"' in html
-    assert 'class="code-gutter" id="strategy-lines"' in html
-
-
-def test_portfolio_workspace_is_gone() -> None:
-    html = _app_html()
-
-    # 组合回测工作区已合并进「回测」，相关 DOM 必须彻底移除
-    for gone in [
-        'id="portfolio-form"',
-        'id="pf-strategy"',
-        'id="pf-start"',
-        'id="pf-run"',
-        'id="pf-metrics"',
-        'id="pf-equity-chart"',
-        'id="pf-positions-table"',
-        'id="pf-trades-table"',
-        'id="pf-payload-json"',
-        'id="pf-warnings"',
-    ]:
-        assert gone not in html
-    assert 'data-route="portfolio"' not in html
-
-
-def test_screener_workspace_controls() -> None:
-    html = _app_html()
-
-    for expected in [
-        'id="screener-form"',
-        'id="sc-date"',
-        'id="sc-template"',
-        'id="sc-limit"',
-        'id="sc-universe"',
-        'id="sc-run"',
-        'id="sc-preview"',
-        'id="sc-error"',
-        'id="sc-summary"',
-        'id="sc-warnings"',
-        'id="sc-table"',
-        'id="sc-thead"',
-        'id="sc-tbody"',
-        'id="sc-empty"',
-    ]:
-        assert expected in html
-
-
-def test_data_workspace_controls() -> None:
-    html = _app_html()
-
-    for expected in [
-        'id="data-form"',
-        'id="data-start"',
-        'id="data-end"',
-        'id="data-trade-date"',
-        'id="data-assets"',
-        'id="data-refresh"',
-        'id="data-availability"',
-        'id="data-ensure"',
-        'id="data-error"',
-        'id="data-cards"',
-        'id="data-availability-table"',
-        'id="data-sync-table"',
-        'id="data-health-badge"',
-    ]:
-        assert expected in html
-
-
-def test_settings_workspace_controls() -> None:
-    html = _app_html()
-
-    for expected in [
-        'id="settings-refresh"',
-        'id="settings-cards"',
-        'id="settings-error"',
-        "GET /health",
-        "POST /strategy/run",
-        "/data/status",
-    ]:
-        assert expected in html
-
-
-def test_index_uses_local_vendor_only() -> None:
-    html = _app_html()
-
-    assert "https://" not in html
-    assert "http://" not in html
-    assert "/static/vendor/lightweight-charts/lightweight-charts.standalone.production.js" in html
-    assert "/static/app.js" in html
-    assert "/static/styles.css" in html
-
-
-def test_styles_define_dark_theme_and_scrollable_tables() -> None:
-    css = TestClient(create_app()).get("/static/styles.css").text
-
-    for expected in [
-        "--bg:",
-        "--text:",
-        "--accent:",
-        "tabular-nums",
-        ".table-scroll",
-        ".metric-grid",
-        ".chart-lg",
-        "[hidden]",
-        "position: sticky",
-        "@media",
-        ".param-grid",
-        ".strategy-item",
-        ".code-editor",
-        ".code-gutter",
-        ".code-input",
-        "tab-size",
-        ".error-list",
-    ]:
-        assert expected in css
-
-
-def test_js_wires_every_backend_endpoint() -> None:
-    js = TestClient(create_app()).get("/static/app.js").text
-
-    for endpoint in [
-        "/health",
-        "/strategies",
-        "/backtest/run",
-        "/strategies/validate",
-        "/backtests",
-        "/chart/data",
-        "/chart/indicators",
-        "/screener/run",
-        "/factors/preview",
-        "/data/status",
-        "/data/sync-runs",
-        "/data/availability",
-        "/data/ensure-scope",
-        "/data/history/query",
-        "/assets/catalog",
-        "/settings",
-    ]:
-        assert f'"{endpoint}' in js or f"{endpoint}\"" in js
-
-    # 联想接口用模板字符串拼 query，用纯子串断言
-    assert "assets/search?q=" in js
-
-    for method in ("GET", "POST", "PUT", "DELETE"):
-        assert method in js
-
-    # 旧的组合回测接口必须从页面脚本里彻底消失
-    assert "/portfolio-strategies" not in js
-    assert "/portfolio-backtest" not in js
-
-
-def test_js_ships_strategy_editor_and_route_merge() -> None:
-    js = TestClient(create_app()).get("/static/app.js").text
-
-    for expected in [
-        "from app.strategy.api import Strategy",
-        "def on_bar(self, ctx):",
-        'key = "my_strategy"',
-        "ctx.target_weights({asset: 1.0})",
-        "ctx.close_all(reason=",
-        "[a-z][a-z0-9_-]{1,39}",
-        "setRangeText",
-        "readOnly",
-        "window.confirm",
-        "window.prompt",
-        "error-list",
-        "strategy-source",
-        "strategy-lines",
-        "syncEditorScroll",
-        "updateStrategyLines",
-        "bindCodeEditor",
-        "renderStrategyList",
-    ]:
-        assert expected in js
-
-    # 旧 #/portfolio 路由被合并到 #/backtest
-    assert "ROUTE_ALIASES" in js
-    assert 'portfolio: "backtest"' in js
-    assert "history.replaceState" in js
-
-
-def test_js_formats_contract_metrics_and_errors() -> None:
-    js = TestClient(create_app()).get("/static/app.js").text
-
-    for metric in [
-        "total_return",
-        "cagr",
-        "max_drawdown",
-        "sharpe",
-        "sortino",
-        "calmar",
-        "volatility",
-        "exposure",
-        "turnover",
-        "trade_count",
-        "win_rate",
-        "avg_trade_return",
-        "profit_factor",
-    ]:
-        assert metric in js
-
-    assert "equity_curve" in js
-    assert "drawdown" in js
-    assert "fee" in js
-    assert "reason" in js
-    assert "pnl" in js
-    assert "universe" in js
-    assert "detail" in js
-    assert "AbortController" in js
-    assert "LightweightCharts" in js
-    assert "CandlestickSeries" in js
-    assert "HistogramSeries" in js
-
-
-def test_js_has_graceful_degradation_and_clear_states() -> None:
-    js = TestClient(create_app()).get("/static/app.js").text
-
-    for expected in [
-        "asset_type must be stock",
-        "/data/history/query",
-        "adjust must be none",
-        "内置回退",
-        "暂无",
-        "加载失败",
-        "正在加载",
-        "HTTP ",
-    ]:
-        assert expected in js
-
-
-def test_screen_workspace_markup_and_wiring() -> None:
-    client = TestClient(create_app())
-    html = client.get("/app").text
-    js = client.get("/static/app.js").text
-
-    # 导航与工作区容器
-    assert 'id="workspace-screen"' in html
-    assert 'data-workspace="screen"' in html
-    assert 'data-route="screen"' in html
-    assert 'href="#/screen"' in html
-    assert ">选股<" in html
-
-    # 表单、按钮、结果区共 16 个 id
-    for element_id in [
-        "screen-expression",
-        "screen-asof",
-        "screen-universe",
-        "screen-custom",
-        "screen-order",
-        "screen-progress",
-        "screen-progress-bar",
-        "screen-exclude-st",
-        "screen-exclude-suspended",
-        "screen-tradable",
-        "screen-run",
-        "screen-examples",
-        "screen-to-strategy",
-        "screen-summary",
-        "screen-warnings",
-        "screen-table",
-        "screen-empty",
-    ]:
-        assert f'id="{element_id}"' in html
-
-    # 前端函数与接口
-    for function_name in [
-        "screenBody",
-        "loadScreenFields",
-        "renderScreenResult",
-        "runScreen",
-        "applyScreenExample",
-        "toStrategyTemplate",
-    ]:
-        assert f"function {function_name}" in js
-
-    assert "/screen/run" in js
-    assert "/screen/jobs" in js
-    assert "/screen/fields" in js
-    assert 'showRoute("strategies")' in js
-    assert "ctx.screen(" in js
-    assert "ctx.allocate(" in js
-    assert "ctx.target_weights(" in js
-
-def test_screen_preset_selector_present() -> None:
-    client = TestClient(create_app())
-    html = client.get("/app").text
-    for ident in ("screen-preset", "screen-preset-hint"):
-        assert f'id="{ident}"' in html, f"缺少选股规则控件 {ident}"
-    js = client.get("/static/app.js").text
-    for token in ("loadScreenPresets", "applyScreenPreset", "/screen/presets"):
-        assert token in js, f"app.js 缺少 {token}"
-
-
-def test_screen_board_filters_present() -> None:
-    client = TestClient(create_app())
-    html = client.get("/app").text
-    for ident in ("screen-board-main", "screen-board-chinext", "screen-board-star", "screen-board-bse"):
-        assert f'id="{ident}"' in html, f"缺少板块勾选框 {ident}"
-    js = client.get("/static/app.js").text
-    assert "function screenBoards(" in js
-    assert "board_summary" in js
-
-
-def test_data_coverage_panel_and_wiring() -> None:
-    client = TestClient(create_app())
-    html = client.get("/app").text
-    for ident in (
-        "data-cov-panel",
-        "data-cov-table",
-        "data-cov-body",
-        "data-cov-summary",
-        "data-cov-q",
-        "data-cov-type",
-        "data-cov-more",
-        "data-cov-count",
-        "data-cov-search",
-        "data-cov-rebuild",
+def test_static_assets_and_local_chart_library_are_served() -> None:
+    client = _client()
+    for path, content_type in (
+        ("/static/app.js", "javascript"),
+        ("/static/consolidation.js", "javascript"),
+        ("/static/styles.css", "text/css"),
+        ("/static/vendor/lightweight-charts/lightweight-charts.standalone.production.js", "javascript"),
     ):
-        assert f'id="{ident}"' in html, f"缺少入库区间界面元素 {ident}"
+        response = client.get(path)
+        assert response.status_code == 200
+        assert content_type in response.headers["content-type"]
+    vendor = client.get("/static/vendor/lightweight-charts/VENDOR.md")
+    assert vendor.status_code == 200
+    assert "Apache-2.0" in vendor.text
+
+
+def test_market_workspace_keeps_charts_indicators_and_asset_data() -> None:
+    html = _page()
+    for control in (
+        "market-form", "market-asset", "market-start", "market-end", "market-adjust",
+        "market-ma", "market-boll", "market-load", "market-error", "market-price-chart",
+        "market-pane-count", "market-overlay-panel", "market-pane-stack", "market-range",
+    ):
+        assert f'id="{control}"' in html
+    assert "stock:000001.SZ" in html
+    assert 'id="market-volume-chart"' not in html
+    assert 'id="market-pane-volume"' not in html
+    assert 'code: "000852.SH", label: "中证1000"' in _client().get("/static/app.js").text
+    assert "etf:512100.SH" in html
+
+
+def test_backtest_has_one_history_with_result_reuse_compare_and_mark_only_positions() -> None:
+    client = _client()
+    html = client.get("/app").text
     js = client.get("/static/app.js").text
-    for name in ("loadDataCoverage", "renderDataCoverage", "dataCovQuery"):
-        assert f"function {name}(" in js, f"缺少函数 {name}"
-    assert "/data/coverage" in js
+    module = client.get("/static/consolidation.js").text
+    for control in (
+        "backtest-form", "bt-strategy", "bt-asset", "bt-params", "bt-params-json", "bt-run",
+        "bt-general-title", "bt-strategy-title", "bt-engine-title", "bt-engine-settings", "bt-engine-status", "bt-engine-refresh", "bt-engine-load-default",
+        "bt-commission-bps", "bt-fixed-fee", "bt-min-commission", "bt-stamp-duty-bps", "bt-lot-size", "bt-allow-fractional",
+        "bt-fee-mode", "bt-fee-schedule-rows", "bt-fee-add-row", "bt-insufficient-cash", "bt-settlement",
+        "bt-missing-bar", "bt-zero-volume", "bt-missing-volume", "bt-terminal",
+        "bt-summary", "bt-metrics", "bt-equity-chart", "bt-drawdown-chart", "bt-trades-table",
+        "bt-open-positions", "bt-open-positions-body", "history-table", "history-body", "history-hint",
+        "bt-task-progress", "bt-task-progress-status", "bt-task-progress-bar", "bt-task-progress-detail", "bt-task-stop", "bt-task-retry",
+        "consolidation-compare", "con-compare-run", "con-replay-check", "con-replay-run",
+        "bt-panel-run", "bt-panel-history", "bt-panel-result", "bt-panel-compare",
+        "history-sort", "history-strategy", "history-favorites", "history-note-dialog", "history-picked",
+        "history-compare", "con-show-all", "con-settings-table", "con-compare-chart",
+    ):
+        assert f'id="{control}"' in html
+    assert 'id="bt-asset" name="universe" value=""' in html
+    assert 'data-history-reuse=' in js
+    assert 'data-history-task-reuse=' in js
+    assert "snapshot.request || snapshot.effective_request" in js
+    assert "function reuseHistoryRecord(" in js
+    assert 'api("/backtest/prepare"' in js
+    assert "expected_source_hash" in js
+    assert 'id="bt-run" type="submit" disabled>运行回测' in html
+    assert "策略分账由所选源码决定" in html
+    assert "execution_param_keys" not in js
+    assert "strategyExecutionParamKeys" not in js
+    assert "STRATEGY_TEMPLATE" not in js
+    assert 'api("/settings/engine-environment"' in js
+    assert "strategies/template/source?key=" in js
+    assert 'api("/backtests?workspace=true")' in js
+    assert 'api("/tasks?kind=backtest&limit=100")' in js
+    assert 'state.api("/backtests/compare"' in module
+    assert 'state.api(`/backtests/${encodeURIComponent(ids[0])}/replay`' in module
+    assert 'state.callbacks.runBacktestTask' in module
+    assert 'data-task-cancel=' in js
+    assert 'async function waitForBacktestTask(' in js
+    assert "复现的旧记录不能绕过后端限制" in module
+    assert "未实现盈亏" in js
+    assert "未平仓头寸保留" in html
 
 
-def test_data_status_shows_expected_denominator() -> None:
-    """/data/status 的 expected_count 要显示在健康度卡片里，否则分母口径不可见。"""
-    from fastapi.testclient import TestClient
+def test_strategy_repository_is_one_editable_decision_strategy_list() -> None:
+    html = _page()
+    js = _client().get("/static/app.js").text
+    for control in (
+        "strategies-list", "strategies-empty", "strategies-refresh", "strategy-new", "strategy-key",
+        "strategy-label", "strategy-source", "strategy-save",
+        "strategy-save-as-dialog", "strategy-save-as-form", "strategy-save-as-key", "strategy-save-as-label",
+        "strategy-validate", "strategy-go-backtest", "strategy-delete", "strategy-fullscreen",
+    ):
+        assert f'id="{control}"' in html
+    for retired in ("strategies-builtin", "strategies-user", "內置（只讀）", "consolidation-config-create"):
+        assert retired not in html
+    assert 'api(`/strategies/template/source?key=${encodeURIComponent(key)}`' in js
+    assert "from app.backtest.strategy import DecisionStrategy" not in js
+    assert "async function saveStrategy()" in js
+    assert "function goToStrategyBacktest()" in js
+    for retired in ("strategy-run", "strategy-universe", "strategy-start", "strategy-end"):
+        assert f'id="{retired}"' not in html
+    assert "async function submitStrategyClone(event)" in js
+    assert "const body = { source, key }" in js
+    assert "body: { key, source: validated.source }" in js
+    assert "item.requirements" in js
+    assert 'requirements.universe === "all_a"' in js
+    assert "state.universeDrafts[previousUniverseKey] = assetInput.value" in js
+    assert "PresetStrategy" not in js
+    assert "from app.strategy.api import Strategy" not in js
 
-    from app.main import create_app
 
-    client = TestClient(create_app())
-    script = client.get("/static/app.js")
-    assert script.status_code == 200
-    assert "data.expected_count" in script.text
-    assert "应有" in script.text
+def test_screen_is_expression_only_with_saved_plan_history_and_backtest_handoff() -> None:
+    client = _client()
+    html = client.get("/app").text
+    app_js = client.get("/static/app.js").text
+    module = client.get("/static/consolidation.js").text
+    for control in (
+        "screen-expression", "screen-asof", "screen-universe", "screen-custom", "screen-order",
+        "screen-examples", "screen-run", "screen-to-backtest", "screen-table", "screen-body",
+        "con-screen-plan-save", "con-screen-plan-load", "con-screen-plan-run", "con-screen-plan-send-backtest",
+        "con-screen-history-refresh", "con-screen-history-table", "con-screen-history-body",
+        "screen-tab-expression", "screen-tab-plans", "screen-tab-history", "screen-latest-date",
+    ):
+        assert f'id="{control}"' in html
+    for retired in ("screen-preset", "screen-to-strategy", "con-screen-factor-controls", "con-screen-factors", "con-screen-mode"):
+        assert retired not in html
+    assert "function screenBody()" in app_js
+    assert "function renderScreenResult(data)" in app_js
+    assert "function sendScreenCandidatesToBacktest" in app_js
+    assert 'api("/screen/presets"' not in app_js
+    assert "data-preset" not in app_js
+    assert 'state.api("/screen/plans"' in module
+    assert 'state.api("/tasks?kind=screen&limit=100")' in module
+    assert 'state.api(`/screen/results/${encodeURIComponent(screenId)}`)' in module
+    assert "sendScreenCandidatesToBacktest(state.currentScreenAssets.slice())" in module
+    for retired_route in ("/factors", "/signals/", "/strategy-configurations", "/strategy-catalog"):
+        assert retired_route not in module
+
+
+def test_data_management_and_settings_remain_available_without_signal_binding() -> None:
+    html = _page()
+    module = _client().get("/static/consolidation.js").text
+    for control in (
+        "data-form", "data-start", "data-end", "data-assets", "data-availability-table",
+        "data-sync-table", "data-cov-table", "consolidation-maintenance", "con-maintenance-submit",
+        "con-maintenance-refresh", "con-maintenance-result", "settings-refresh", "settings-cards",
+        "settings-config", "settings-save", "settings-test", "settings-engine-environment",
+        "settings-env-status", "settings-env-refresh", "settings-env-save", "settings-env-fixed-fee",
+        "settings-env-min-commission", "settings-env-fee-schedule-rows",
+        "settings-developer-cards",
+    ):
+        assert f'id="{control}"' in html
+    assert 'id="consolidation-signal-binding"' not in html
+    assert 'id="consolidation-signals"' not in html
+    assert 'state.api("/data/maintenance/jobs"' in module
+    assert "data/maintenance/runs/${encodeURIComponent" in module
+    assert 'state.api("/tasks?kind=data_update&limit=10")' in module
+    assert "refreshData()" in module
+    assert "<code>/settings/engine-environment</code>" in html
+    health = _client().get("/health")
+    assert health.status_code == 200
+    assert health.json()["status"] == "ok"
+
+
+def test_static_frontend_has_no_retired_panels_or_dead_styles() -> None:
+    client = _client()
+    html = client.get("/app").text
+    js = client.get("/static/app.js").text
+    module = client.get("/static/consolidation.js").text
+    css = client.get("/static/styles.css").text
+    for retired in (
+        "consolidation-backtest-configuration", "consolidation-tasks", "consolidation-config-create",
+        "consolidation-signals", "consolidation-signal-binding", "con-task-detail", "con-screen-factors",
+    ):
+        assert retired not in html
+    for retired in ("/strategy-configurations", "/signals/", "/screen/presets", "/factors"):
+        assert retired not in js
+        assert retired not in module
+    for dead_selector in (".strategy-group", "#con-screen-factors", "#con-task-detail", "#con-signal-explanation"):
+        assert dead_selector not in css
+    for active_style in ("--bg:", "--accent:", ".table-scroll", ".metric-grid", ".chart-lg", ".strategy-item", ".code-editor", "[hidden]"):
+        assert active_style in css

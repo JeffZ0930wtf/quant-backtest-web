@@ -42,7 +42,7 @@ def test_amv_series_rejects_bad_dates() -> None:
 def test_trade_analysis_reports_holding_days() -> None:
     from app.backtest.analysis import analyze_trades
     from app.market.scope import AssetRef, AssetType
-    from app.strategy.base import TradeRecord
+    from app.backtest.results_models import TradeRecord
 
     asset = AssetRef(asset_type=AssetType.STOCK, code="600000.SH")
     trades = [

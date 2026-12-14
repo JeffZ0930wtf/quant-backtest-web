@@ -67,12 +67,19 @@ class FullMarketSyncResult:
 
 
 class FullMarketSyncService:
-    def __init__(self, provider: object, store: MarketDataStore) -> None:
+    def __init__(
+        self,
+        provider: object,
+        store: MarketDataStore,
+        *,
+        progress_callback: Any | None = None,
+    ) -> None:
         self.provider = provider
         self.store = store
         self.calendar = TradingCalendarService(store)
         self.manifest = DataManifestService(store)
         self.run_store = SyncRunStore(store.base_dir)
+        self.progress_callback = progress_callback
 
     def sync_daily(self, request: FullMarketDailySyncRequest) -> FullMarketSyncResult:
         return self._sync(
@@ -145,29 +152,38 @@ class FullMarketSyncService:
         warnings: list[str] = []
 
         for index, trade_date in enumerate(trade_dates):
+            stop_after_current = False
+            empty_response = False
             try:
                 raw = fetch(trade_date)
                 if raw.empty:
                     empty_count += 1
-                    continue
-                canonical = normalize_validate(raw)
-                write_result = write(canonical)
-                row_count += write_result.rows
-                success_count += 1
-                for path in write_result.paths:
-                    code = path.parent.name.removeprefix("code=")
-                    manifest_batch.update_asset_dataset(code, manifest_dataset, path)
+                    empty_response = True
+                else:
+                    canonical = normalize_validate(raw)
+                    write_result = write(canonical)
+                    row_count += write_result.rows
+                    success_count += 1
+                    for path in write_result.paths:
+                        code = path.parent.name.removeprefix("code=")
+                        manifest_batch.update_asset_dataset(code, manifest_dataset, path)
             except Exception as exc:
                 failed_count += 1
                 errors.append(
                     {
                         "target": trade_date,
                         "error_type": exc.__class__.__name__,
-                        "message": str(exc),
+                        "message": "provider or write step failed",
                     }
                 )
-                if not request.continue_on_error:
-                    break
+                stop_after_current = not request.continue_on_error
+            finally:
+                if self.progress_callback is not None:
+                    self.progress_callback(index + 1, len(trade_dates), "full market sync")
+            if stop_after_current:
+                break
+            if empty_response:
+                continue
             if request.sleep_seconds > 0 and index < len(trade_dates) - 1:
                 time.sleep(request.sleep_seconds)
 

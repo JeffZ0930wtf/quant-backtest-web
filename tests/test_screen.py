@@ -5,12 +5,23 @@ from __future__ import annotations
 import pandas as pd
 import pytest
 
-from app.backtest.unified import UnifiedBacktest
+from app.backtest.data import EngineData
+from app.backtest.engine import BacktestEngine
+from app.backtest.costs import TradeCost
+from app.backtest.orders import ExecutionPolicy
+from app.backtest.strategy import DecisionStrategy
 from app.market.scope import AssetRef, AssetType, MarketScope
 from app.screener.screen import PanelScreener, allocate_weights
-from app.strategy.api import Strategy
 
 DATES = [f"202001{day:02d}" for day in range(1, 21)]
+TEST_POLICY = ExecutionPolicy(cost=TradeCost(
+    commission_bps=0,
+    fixed_fee=0,
+    min_commission=0,
+    stamp_duty_bps=0,
+    lot_size=1,
+    allow_fractional=True,
+))
 
 
 class DictLoader:
@@ -154,12 +165,12 @@ def test_allocate_empty_and_bad_method():
 
 
 # ---------------------------------------------------------------- 引擎接线
-class ScreenTopStrategy(Strategy):
+class ScreenTopStrategy(DecisionStrategy):
     key = "screen-top"
     label = "选股测试"
 
     def on_bar(self, ctx):
-        if ctx.trade_date < "20200110" or ctx.in_position("000001.SZ"):
+        if ctx.trade_date < "20200110" or ctx.position("000001.SZ") is not None:
             return
         rows = ctx.screen(
             "close / REF(close,5) - 1",
@@ -170,8 +181,8 @@ class ScreenTopStrategy(Strategy):
         )
         if not rows:
             return
-        weights = ctx.allocate(rows, method="equal")
-        ctx.target_weights(weights)
+        selected = rows[0].get("asset") or rows[0].get("code")
+        ctx.target_weights({selected: 1.0})
 
 
 def _run_engine(strategy, frames, *, codes, initial_cash=1_000_000.0, screener=None):
@@ -182,8 +193,11 @@ def _run_engine(strategy, frames, *, codes, initial_cash=1_000_000.0, screener=N
         start_date=DATES[0],
         end_date=DATES[-1],
     )
-    engine = UnifiedBacktest(initial_cash=initial_cash, screener=screener)
-    return engine, engine.run(strategy, market_data, scope, assets)
+    data = EngineData(bars=market_data, series={}, features={}, selections={}, provenance={}, screener=screener)
+    engine = BacktestEngine()
+    return engine, engine.run(
+        strategy, data, scope, initial_cash=initial_cash, execution_policy=TEST_POLICY
+    )
 
 
 def test_engine_screen_and_allocate_end_to_end():
@@ -197,8 +211,6 @@ def test_engine_screen_and_allocate_end_to_end():
         codes=["000001.SZ", "000002.SZ"],
         screener=_screener(frames),
     )
-    assert engine.screen_calls, "选股调用应被记录下来（CONTRACT §11.6）"
-    assert engine.screen_calls[-1]["count"] == 2
     bought = [trade for trade in result.trades if trade.side == "buy"]
     assert bought, "选股 + 分配后应该真的买入"
     assert bought[0].asset.code == "000001.SZ"
@@ -207,40 +219,18 @@ def test_engine_screen_and_allocate_end_to_end():
 def test_engine_screen_without_screener_raises():
     frames = {"000001.SZ": _bars([10.0 + 0.2 * i for i in range(20)])}
     # 引擎没有 screener 时，策略里的 ctx.screen 必须直接报错，而不是静默返回空列表
-    engine = UnifiedBacktest()
-    scope = MarketScope(assets=[AssetRef(asset_type=AssetType.STOCK, code="000001.SZ")], start_date=DATES[0], end_date=DATES[-1])
-    with pytest.raises(RuntimeError, match="没有配置选股器"):
+    engine = BacktestEngine()
+    asset = AssetRef(asset_type=AssetType.STOCK, code="000001.SZ")
+    scope = MarketScope(assets=[asset], start_date=DATES[0], end_date=DATES[-1])
+    with pytest.raises(RuntimeError, match="expression screener"):
         engine.run(
             ScreenTopStrategy(),
-            {"stock:000001.SZ": frames["000001.SZ"]},
+            EngineData(bars={"stock:000001.SZ": frames["000001.SZ"]}, series={}, features={}, selections={}, provenance={}),
             scope,
-            {"stock:000001.SZ": AssetRef(asset_type=AssetType.STOCK, code="000001.SZ")},
+            initial_cash=1_000_000.0,
+            execution_policy=TEST_POLICY,
         )
 
-
-class LimitUpChaser(Strategy):
-    key = "limit-up-chaser"
-    params = {"allow": False}
-
-    def on_bar(self, ctx):
-        if ctx.trade_date != "20200103":
-            return
-        ctx.buy("000001.SZ", weight=1.0, allow_limit_up=bool(self.param("allow", False)))
-
-
-def test_limit_up_buy_is_blocked_by_default_and_can_be_opened():
-    # 第 4 根（20200104）是一字涨停：买入单在 20200103 收盘挂出、次日开盘成交
-    frames = {"000001.SZ": _bars([10.0, 10.1, 10.2, 10.2, 11.0, 11.0, 11.0], limit_up_on=3)}
-
-    blocked_engine, blocked = _run_engine(LimitUpChaser({"allow": False}), frames, codes=["000001.SZ"])
-    assert blocked_engine.block_reason(blocked_engine.resolve("000001.SZ"), "20200104") == "limit_up"
-    assert all(trade.trade_date != "20200104" for trade in blocked.trades), "一字涨停当天不该成交"
-
-    open_engine, opened = _run_engine(LimitUpChaser({"allow": True}), frames, codes=["000001.SZ"])
-    buys = [trade for trade in opened.trades if trade.side == "buy"]
-    assert buys, "允许涨停买入时应该成交"
-    assert buys[0].trade_date == "20200104"
-    assert buys[0].reason == "limit_up_open"
 
 # ---------------------------------------------------------------- HTTP 接口
 def _write_parquet(data_dir, code, frame):

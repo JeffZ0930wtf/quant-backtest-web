@@ -52,6 +52,21 @@ def test_data_status_reports_local_dataset_presence(tmp_path) -> None:
         "end_date": None,
         "trade_date": "20260102",
         "warnings": [],
+        "datasets": {
+            "daily": {"exists": True, "status": "ready", "latest_date": "20260105", "files": 1},
+            "daily_basic": {"exists": True, "status": "ready", "latest_date": "20260102", "files": 1},
+            "amv": {"exists": False, "status": "missing", "latest_date": None},
+            "b1_panel": {"exists": False, "status": "missing", "latest_date": None},
+            "financials": {
+                "exists": False,
+                "status": "missing",
+                "latest_date": None,
+                "latest_period": None,
+                "date_basis": "",
+                "files": 0,
+                "error": None,
+            },
+        },
     }
 
 

@@ -1,0 +1,162 @@
+"""Tests for amv-v5-portfolio: fixed index sleeves sharing one 0AMV gate."""
+
+from __future__ import annotations
+
+import pandas as pd
+import pytest
+
+from app.market.scope import AssetRef, AssetType, MarketScope
+from app.strategy.amv import (
+    DEFAULT_PRICE_CODE,
+    load_amv_series,
+    load_price_frame,
+    run_amv_backtest,
+)
+from app.strategy.amv_portfolio import (
+    DEFAULT_SLEEVES,
+    AmvV5PortfolioStrategy,
+    parse_sleeves,
+)
+from app.strategy.base import StrategyContext
+from app.strategy.registry import get_strategy, list_strategies
+
+GOLDEN_V4_TOTAL_RETURN = 3.438551
+GOLDEN_V5_TOTAL_RETURN = 3.475874
+PORTFOLIO_TOTAL_RETURN = 3.843196
+PORTFOLIO_DAILY_TOTAL_RETURN = 3.717889
+PORTFOLIO_MAX_DRAWDOWN = -0.133925
+PORTFOLIO_TRADES = 216
+PORTFOLIO_TWO_DAY_EXITS = 10
+
+
+def _context(start_date: str = "20161104", end_date: str = "20261130") -> StrategyContext:
+    scope = MarketScope(
+        assets=[AssetRef(asset_type=AssetType.INDEX, code="932000.CSI")],
+        start_date=start_date,
+        end_date=end_date,
+        adjust="qfq",
+    )
+    return StrategyContext(scope=scope, market_data={})
+
+
+@pytest.fixture(scope="module")
+def portfolio() -> object:
+    return AmvV5PortfolioStrategy().run(_context())
+
+
+def test_parse_sleeves_normalizes_weights() -> None:
+    pairs = parse_sleeves("idx2000:70, idx500:20,idx300:10")
+    assert [code for code, _ in pairs] == ["idx2000", "idx500", "idx300"]
+    assert [round(weight, 6) for _, weight in pairs] == [0.7, 0.2, 0.1]
+
+    cjk = parse_sleeves("idx2000:0.7，idx500:0.2；idx300:0.1")
+    assert [round(weight, 6) for _, weight in cjk] == [0.7, 0.2, 0.1]
+
+    for bad in ("", "idx2000", "idx2000:0", "idx2000:-1", "idx2000:abc"):
+        with pytest.raises(ValueError):
+            parse_sleeves(bad)
+
+
+def test_two_day_exit_is_opt_in() -> None:
+    px = load_price_frame(DEFAULT_PRICE_CODE)
+    amv = load_amv_series()
+    nav_v4, _, trades_v4 = run_amv_backtest(px, amv)
+    nav_v5, _, trades_v5 = run_amv_backtest(px, amv, two_day_exit=3.4, two_day_floor=1.5)
+
+    assert len(trades_v4) == len(trades_v5) == 75
+    assert "amv2d" not in set(trades_v4["exit_why"])
+    assert "amv2d" in set(trades_v5["exit_why"])
+    assert nav_v4.iloc[-1] - 1.0 == pytest.approx(GOLDEN_V4_TOTAL_RETURN, abs=1e-6)
+    assert nav_v5.iloc[-1] - 1.0 == pytest.approx(GOLDEN_V5_TOTAL_RETURN, abs=1e-6)
+
+
+def test_portfolio_blend_matches_reference(portfolio: object) -> None:
+    result = portfolio
+    payload = result.payload
+
+    assert result.strategy_name == "amv-v5-portfolio"
+    assert [sleeve["code"] for sleeve in payload["sleeves"]] == ["idx2000", "idx500", "idx300"]
+    assert [round(sleeve["weight"], 6) for sleeve in payload["sleeves"]] == [0.7, 0.2, 0.1]
+    assert payload["rebalance"] == "none"
+    assert payload["effective_start"] == "20161104"
+    assert payload["effective_end"] == "20261130"
+    assert payload["trade_count"] == PORTFOLIO_TRADES
+    assert payload["two_day_exit_count"] == PORTFOLIO_TWO_DAY_EXITS
+
+    assert result.metrics.total_return == pytest.approx(PORTFOLIO_TOTAL_RETURN, abs=1e-6)
+    assert result.metrics.max_drawdown == pytest.approx(PORTFOLIO_MAX_DRAWDOWN, abs=1e-6)
+    assert result.metrics.trade_count == PORTFOLIO_TRADES
+
+    assert [asset.code for asset in result.scope.assets] == ["932000.CSI", "000905.SH", "000300.SH"]
+    assert len(result.equity_curve) == 2446
+    assert result.equity_curve[0].value == pytest.approx(1_000_000.0, rel=1e-9)
+    assert result.equity_curve[-1].value == pytest.approx(result.metrics.final_value, rel=1e-9)
+
+    assert len(result.trades) == 2 * PORTFOLIO_TRADES
+    buys = [trade for trade in result.trades if trade.side == "buy"]
+    assert len(buys) == PORTFOLIO_TRADES
+    # the first buy of each sleeve deploys weight * initial_cash (0.7 / 0.2 / 0.1 of 1M);
+    # later buys compound with the sleeve NAV, exactly like the single-asset result
+    first_buys: dict[str, float] = {}
+    for trade in buys:
+        first_buys.setdefault(trade.asset.code, trade.amount)
+    assert first_buys == pytest.approx(
+        {"932000.CSI": 700_000.0, "000905.SH": 200_000.0, "000300.SH": 100_000.0}
+    )
+    assert {trade.reason for trade in result.trades} >= {"signal", "amv_two_day"}
+
+
+def test_daily_rebalance_variant() -> None:
+    result = AmvV5PortfolioStrategy(rebalance="daily").run(_context())
+    assert result.payload["rebalance"] == "daily"
+    assert result.metrics.total_return == pytest.approx(PORTFOLIO_DAILY_TOTAL_RETURN, abs=1e-6)
+    # the daily variant rebalances instead of letting 2000 run away with the book
+    reference = AmvV5PortfolioStrategy().run(_context())
+    assert result.metrics.max_drawdown > reference.metrics.max_drawdown
+
+
+def test_rejects_unknown_rebalance() -> None:
+    with pytest.raises(ValueError, match="rebalance"):
+        AmvV5PortfolioStrategy(rebalance="monthly").run(_context())
+
+
+def test_registry_exposes_portfolio_strategy() -> None:
+    spec = get_strategy("amv-v5-portfolio")
+    assert isinstance(spec.strategy, AmvV5PortfolioStrategy)
+
+    catalog = {item["name"]: item for item in list_strategies()}
+    params = catalog["amv-v5-portfolio"]["parameters"]
+    assert params["sleeves"] == DEFAULT_SLEEVES
+    assert params["two_day_exit"] == 3.4
+    assert params["two_day_floor"] == 1.5
+    assert params["rebalance"] == "none"
+    assert "initial_cash" not in params
+
+    ui = catalog["amv-v5-portfolio"]["ui"]
+    assert ui["universe"]["mode"] == "derived"
+    assert ui["universe"]["source"] == "sleeves"
+    assert ui["universe"]["assets"]["idx2000"] == "index:932000.CSI"
+    rebalance_options = [item["value"] for item in ui["parameters"]["rebalance"]["options"]]
+    assert rebalance_options == ["none", "daily"]
+
+    tuned = get_strategy("amv-v5-portfolio", {"sleeves": "idx500:1", "rebalance": "daily"})
+    assert isinstance(tuned.strategy, AmvV5PortfolioStrategy)
+    assert tuned.strategy.sleeves == "idx500:1"
+    assert tuned.strategy.rebalance == "daily"
+
+    # amv-0amv gains the opt-in switch without changing its defaults
+    amv_params = catalog["amv-0amv"]["parameters"]
+    assert amv_params["two_day_exit"] == 0.0
+    assert amv_params["two_day_floor"] == 0.0
+
+
+def test_missing_sleeve_code_reports_error() -> None:
+    with pytest.raises(ValueError, match="no-such-index"):
+        AmvV5PortfolioStrategy(sleeves="no-such-index:1").run(_context())
+
+
+def test_pandas_alignment_smoke(portfolio: object) -> None:
+    curve = portfolio.equity_curve
+    dates = [point.trade_date for point in curve]
+    assert dates == sorted(dates)
+    assert pd.Series([point.drawdown for point in curve]).min() == pytest.approx(PORTFOLIO_MAX_DRAWDOWN, abs=1e-6)

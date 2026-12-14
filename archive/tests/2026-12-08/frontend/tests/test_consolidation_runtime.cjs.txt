@@ -1,0 +1,205 @@
+"use strict";
+
+const assert = require("node:assert/strict");
+const path = require("node:path");
+
+class FakeElement {
+  constructor(id) {
+    this.id = id;
+    this.dataset = {};
+    this.listeners = {};
+    this.value = "";
+    this.checked = false;
+    this.disabled = false;
+    this.hidden = false;
+    this.textContent = "";
+    this._html = "";
+    this._options = [];
+  }
+  addEventListener(name, handler) {
+    (this.listeners[name] ||= []).push(handler);
+  }
+  async trigger(name) {
+    const event = { target: this, preventDefault() {} };
+    return Promise.all((this.listeners[name] || []).map((handler) => handler(event)));
+  }
+  set innerHTML(value) {
+    this._html = String(value);
+    const options = [...this._html.matchAll(/<option value="([^"]*)"([^>]*)>/g)]
+      .map((match) => ({
+        value: match[1].replace(/&amp;/g, "&").replace(/&quot;/g, '"'),
+        disabled: /\sdisabled(?:\s|$)/.test(match[2]),
+      }));
+    this._options = options;
+    if (!options.some((option) => option.value === this.value && !option.disabled)) {
+      this.value = (options.find((option) => !option.disabled) || {}).value || "";
+    }
+  }
+  get innerHTML() { return this._html; }
+  get options() { return this._options; }
+  focus() {}
+  scrollIntoView() {}
+}
+
+function deferred() {
+  let resolve, reject;
+  const promise = new Promise((yes, no) => { resolve = yes; reject = no; });
+  return { promise, resolve, reject };
+}
+
+function makeRuntime(api) {
+  const nodes = new Map();
+  for (const id of [
+    "con-bt-config", "con-bt-revision", "con-bt-config-summary",
+    "con-bt-allow-source-drift", "con-config-status",
+  ]) nodes.set(id, new FakeElement(id));
+  global.document = {
+    getElementById(id) { return nodes.get(id) || null; },
+    querySelectorAll() { return []; },
+  };
+  global.window = {};
+  const source = path.resolve(__dirname, "../app/web/static/consolidation.js");
+  delete require.cache[require.resolve(source)];
+  require(source);
+  window.QBWConsolidation.mount({ api });
+  return nodes;
+}
+
+function config(id, revision) {
+  return {
+    configuration_id: id,
+    revision,
+    strategy_id: "user:buy_and_hold",
+    params: { ma_window: revision === "revA" ? 5 : 10 },
+    universe: ["stock:000001.SZ"],
+    label: id + "-" + revision,
+  };
+}
+
+async function rejectsGetter() {
+  assert.throws(
+    () => window.QBWConsolidation.getBacktestConfiguration(),
+    /配置|修订|加载|载入/,
+  );
+}
+
+async function testPendingAndOutOfOrderSelection() {
+  const versions = {
+    cfgA: deferred(),
+    cfgB: deferred(),
+  };
+  const detail = {};
+  const requestedDetails = [];
+  const calls = [];
+  const api = async (url, options = {}) => {
+    calls.push({ url, options });
+    const versionMatch = url.match(/^\/strategy-configurations\/([^/]+)\/versions$/);
+    if (versionMatch) return versions[decodeURIComponent(versionMatch[1])].promise;
+    const configMatch = url.match(/^\/strategy-configurations\/([^?]+)\?revision=(.+)$/);
+    if (configMatch) {
+      const id = decodeURIComponent(configMatch[1]);
+      const revision = decodeURIComponent(configMatch[2]);
+      requestedDetails.push({ id, revision });
+      return detail[id + ":" + revision]
+        ? detail[id + ":" + revision].promise
+        : { configuration: config(id, revision) };
+    }
+    if (url === "/backtest/run") return { backtest_id: "unexpected" };
+    throw new Error("Unexpected API call: " + url);
+  };
+  const nodes = makeRuntime(api);
+  const choose = nodes.get("con-bt-config");
+  const revision = nodes.get("con-bt-revision");
+
+  choose.value = "cfgA";
+  const loadA = choose.trigger("change");
+  await rejectsGetter();
+  const selectedConfig = String(choose.value || "");
+  assert.throws(() => {
+    const value = selectedConfig
+      ? window.QBWConsolidation.getBacktestConfiguration()
+      : null;
+    calls.push({ url: "/backtest/run", options: { body: value } });
+  });
+  assert.equal(calls.some((call) => call.url === "/backtest/run"), false,
+    "a selected but pending fixed revision must not reach POST /backtest/run");
+
+  choose.value = "cfgB";
+  const loadB = choose.trigger("change");
+  versions.cfgB.resolve({ versions: [{ revision: "revB", created_at: "now" }] });
+  await loadB;
+  assert.deepEqual(requestedDetails, [{ id: "cfgB", revision: "revB" }]);
+  assert.deepEqual(window.QBWConsolidation.getBacktestConfiguration(), {
+    configuration_id: "cfgB", revision: "revB", allow_source_drift: false,
+  });
+
+  versions.cfgA.resolve({ versions: [{ revision: "revA", created_at: "older" }] });
+  await loadA;
+  assert.equal(choose.value, "cfgB", "late A version response must not replace B selection");
+  assert.equal(revision.value, "revB", "late A version response must not replace B revision");
+  assert.deepEqual(window.QBWConsolidation.getBacktestConfiguration(), {
+    configuration_id: "cfgB", revision: "revB", allow_source_drift: false,
+  });
+}
+
+async function testLateDetailAndFailedLoadRemainClosed() {
+  const lateA = deferred();
+  let failNext = false;
+  let postCalls = 0;
+  const api = async (url) => {
+    if (url.endsWith("/versions")) {
+      const id = decodeURIComponent(url.split("/")[2]);
+      if (failNext && id === "cfgFail") throw new Error("versions unavailable");
+      return { versions: [{ revision: id === "cfgA" ? "revA" : "revB", created_at: "now" }] };
+    }
+    const match = url.match(/^\/strategy-configurations\/([^?]+)\?revision=(.+)$/);
+    if (match) {
+      const id = decodeURIComponent(match[1]);
+      const revision = decodeURIComponent(match[2]);
+      if (id === "cfgA") return lateA.promise;
+      return { configuration: config(id, revision) };
+    }
+    if (url === "/backtest/run") { postCalls += 1; return {}; }
+    throw new Error("Unexpected API call: " + url);
+  };
+  const nodes = makeRuntime(api);
+  const choose = nodes.get("con-bt-config");
+  const revision = nodes.get("con-bt-revision");
+
+  choose.value = "cfgA";
+  const loadA = choose.trigger("change");
+  await Promise.resolve();
+  await rejectsGetter();
+
+  choose.value = "cfgB";
+  await choose.trigger("change");
+  lateA.resolve({ configuration: config("cfgA", "revA") });
+  await loadA;
+  assert.equal(choose.value, "cfgB");
+  assert.equal(revision.value, "revB");
+  assert.equal(window.QBWConsolidation.getBacktestConfiguration().configuration_id, "cfgB");
+
+  revision.value = "revA";
+  await rejectsGetter();
+  revision.value = "revB";
+
+  choose.value = "cfgFail";
+  failNext = true;
+  await choose.trigger("change");
+  await rejectsGetter();
+  assert.equal(postCalls, 0, "failed fixed configuration must not fall back to a normal run");
+
+  choose.value = "";
+  await choose.trigger("change");
+  assert.equal(window.QBWConsolidation.getBacktestConfiguration(), null,
+    "only explicitly clearing the selector opts back into the current form");
+}
+
+(async () => {
+  await testPendingAndOutOfOrderSelection();
+  await testLateDetailAndFailedLoadRemainClosed();
+  process.stdout.write("I1 controlled-Promise tests passed\n");
+})().catch((error) => {
+  process.stderr.write((error && error.stack) || String(error));
+  process.exitCode = 1;
+});

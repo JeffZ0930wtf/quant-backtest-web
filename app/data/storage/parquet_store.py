@@ -1,5 +1,7 @@
 ﻿from __future__ import annotations
 
+import os
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -35,6 +37,9 @@ class MarketDataStore:
 
     def daily_basic_path(self, code: str) -> Path:
         return self.base_dir / "stock" / "daily_basic" / f"code={code}" / "data.parquet"
+
+    def financials_path(self, code: str) -> Path:
+        return self.base_dir / "stock" / "financials" / f"code={code}" / "data.parquet"
 
     def write_stock_basic(self, data: pd.DataFrame) -> Path:
         return self._write(_sort_stock_basic(data), self.stock_basic_path)
@@ -134,7 +139,31 @@ class MarketDataStore:
 
     def _write(self, data: pd.DataFrame, path: Path) -> Path:
         path.parent.mkdir(parents=True, exist_ok=True)
-        data.to_parquet(path, index=False)
+        descriptor = -1
+        temp_path: Path | None = None
+        try:
+            descriptor, name = tempfile.mkstemp(
+                prefix=f".{path.name}.",
+                suffix=".tmp",
+                dir=path.parent,
+            )
+            temp_path = Path(name)
+            os.close(descriptor)
+            descriptor = -1
+            data.to_parquet(temp_path, index=False)
+            os.replace(temp_path, path)
+        except Exception:
+            if descriptor >= 0:
+                os.close(descriptor)
+            if temp_path is not None:
+                try:
+                    temp_path.unlink(missing_ok=True)
+                except OSError:
+                    pass
+            raise
+        from app.data.inventory import invalidate_inventory
+
+        invalidate_inventory(self.base_dir, [path])
         return path
 
 

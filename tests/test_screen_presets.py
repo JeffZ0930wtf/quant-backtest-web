@@ -117,8 +117,11 @@ def test_b1_expression_requires_oversold_j():
     # 默认 j_max = 13，条件表 5 条
     preset = get_preset("b1")
     assert float(preset.defaults["j_max"]) == 13.0
-    assert len(preset.conditions) == 5
+    assert preset.defaults["ratio"] == 1.5
+    assert len(preset.conditions) == 6
     assert any("J" in item for item in preset.conditions)
+    assert any("-2%" in item and "+2%" in item for item in preset.conditions)
+    assert any("1.5 倍" in item for item in preset.conditions)
 
 
 def test_b1_expression_false_when_last_bar_volume_spikes():
@@ -130,7 +133,7 @@ def test_b1_expression_false_when_last_bar_volume_spikes():
 def test_get_preset_and_list():
     preset = get_preset("b1")
     assert preset.name == "B1选股"
-    assert preset.post_filter == "volume_trend"
+    assert preset.post_filter == "b1_rules"
     assert preset.key in [item["key"] for item in list_presets()]
     with pytest.raises(ValueError):
         get_preset("nonexistent")
@@ -169,6 +172,12 @@ def test_screener_runs_b1_end_to_end(tmp_path):
 
     store = MarketDataStore(tmp_path)
     frame = _frame_oversold()
+    # Preserve the exact inclusive -2% endpoint despite the fixture's normal
+    # four-decimal display rounding.
+    frame.loc[frame.index[-1], "close"] = frame.loc[frame.index[-2], "close"] * 0.98
+    frame.loc[frame.index[-1], "open"] = frame.loc[frame.index[-1], "close"] * 0.999
+    frame.loc[frame.index[-1], "high"] = frame.loc[frame.index[-1], "close"] * 1.004
+    frame.loc[frame.index[-1], "low"] = frame.loc[frame.index[-1], "close"] * 0.995
     store.write_daily_bars(frame, code="600000.SH", asset_type=AssetType.STOCK)
 
     screener = PanelScreener(data_dir=tmp_path)

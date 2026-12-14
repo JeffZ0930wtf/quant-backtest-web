@@ -5,7 +5,7 @@
  * FastAPI + 原生 JS · 无构建步骤 · 无外部 CDN
  *
  * 职责：
- *  - 七个工作区（行情 / 回测 / 策略 / 因子选股 / 选股 / 数据管理 / 设置）
+ *  - 六个工作区（行情 / 回测 / 策略 / 选股 / 数据 / 设置）
  *  - 契约 §4/§5 结果渲染：16 项指标、净值与回撤、成交明细、payload
  *  - 所有请求错误都把后端 detail 原样呈现，不做静默吞错
  */
@@ -16,39 +16,34 @@
 
   const ROUTES = {
     market: {
-      index: "01",
+      index: "本机工作区",
       title: "行情",
-      subtitle: "本地日线 K 线与成交量；股票完整支持，指数自动降级，ETF 依赖后端资产类型支持。",
+      subtitle: "查看本地日线、成交量与技术指标。",
     },
     backtest: {
-      index: "02",
+      index: "本机工作区",
       title: "回测",
-      subtitle: "POST /backtest/run · 标的填几个就是几个；指标、净值、回撤、成交明细与 payload 一次看全。",
+      subtitle: "运行策略并查看收益、回撤与交易记录。",
     },
     strategies: {
-      index: "03",
+      index: "本机工作区",
       title: "策略",
-      subtitle: "GET /strategies · 内置策略只读，我的策略可直接在网页编辑、校验并运行。",
-    },
-    screener: {
-      index: "04",
-      title: "因子选股",
-      subtitle: "按因子筛选股票池，或先预览因子矩阵再决定排序字段。",
+      subtitle: "查看、调整并管理策略。",
     },
     screen: {
-      index: "05",
+      index: "本机工作区",
       title: "选股",
-      subtitle: "POST /screen/run · 用表达式在指定交易日做截面筛选，结果可一键生成策略模板。",
+      subtitle: "按交易日筛选股票，保存方案并保留结果。",
     },
     data: {
-      index: "06",
+      index: "本机工作区",
       title: "数据管理",
-      subtitle: "本地 parquet 覆盖度、健康度与同步记录。",
+      subtitle: "查看数据可用日期并管理本地数据。",
     },
     settings: {
-      index: "07",
+      index: "本机工作区",
       title: "设置",
-      subtitle: "服务健康检查、数据状态与前端依赖的后端契约。",
+      subtitle: "配置数据服务与更新任务。",
     },
   };
 
@@ -65,8 +60,8 @@
     { key: "volatility", label: "波动率", format: "pct", sub: "年化 · volatility" },
     { key: "exposure", label: "持仓占比", format: "pct", sub: "平均 exposure" },
     { key: "turnover", label: "换手率", format: "pct", sub: "turnover" },
-    { key: "trade_count", label: "成交笔数", format: "int", sub: "trade_count" },
-    { key: "win_rate", label: "胜率", format: "pct", sub: "win_rate" },
+    { key: "trade_count", label: "已平仓往返", format: "int", sub: "closed round trips" },
+    { key: "win_rate", label: "已平仓胜率", format: "pct", sub: "closed round trips only" },
     { key: "avg_trade_return", label: "单笔均值", format: "pct", signed: true, tone: "auto", sub: "avg_trade_return" },
     { key: "profit_factor", label: "盈亏比", format: "ratio", sub: "profit_factor" },
     { key: "initial_value", label: "初始资金", format: "money", sub: "initial_value" },
@@ -77,61 +72,92 @@
     "buy-and-hold": "买入持有",
     "ma5-cross": "MA5 交叉",
     "amv-0amv": "AMV 0AMV",
+    "amv-scale": "AMV 仓位",
+    "amv-v5-portfolio": "AMV v5 多指数组合",
+    "b1-gate": "B1 闸门",
+    "b1-gate-v5": "B1 闸门 v5",
   };
 
-  const FALLBACK_STRATEGIES = [
-    {
-      name: "buy-and-hold",
-      display_name: "买入持有",
-      description: "首个交易日开盘满仓买入并持有到回测结束。",
-      default_params: {},
-    },
-    {
-      name: "ma5-cross",
-      display_name: "MA5 交叉",
-      description: "收盘价上穿 5 日均线买入、下穿卖出。",
-      default_params: { ma_window: 5 },
-    },
-    {
-      name: "amv-0amv",
-      display_name: "AMV 0AMV",
-      description: "AMV 量价策略，参数由后端默认值提供。",
-      default_params: {},
-    },
+  // 参数 id → 中文含义（展示用；GET /strategies 里没带 label 时按这里兜底）
+  const PARAM_LABELS = {
+    initial_cash: "初始资金",
+    price_code: "价格序列",
+    price_source: "价格来源",
+    entry_threshold: "入场单日阈值 %",
+    entry_floor: "入场当日下限 %",
+    peak_stop: "峰值回撤止损",
+    ma_window: "均线窗口",
+    amv_stop: "0AMV 单日清仓 %",
+    two_day_exit: "两日累计清仓 %",
+    two_day_floor: "两日清仓当日下限 %",
+    tranches: "分批份数",
+    rebound: "反弹加仓方式",
+    sleeves: "指数权重",
+    rebalance: "再平衡方式",
+    max_positions: "最大持仓数",
+    hold_days: "持有期限（交易日）",
+    hold_days_enabled: "启用期限退出",
+    min_gain: "期限内最低涨幅 %",
+    stop_loss: "止损 %",
+    exclude_st: "排除 ST",
+    big_vol_mult: "放量倍数",
+    big_drop: "长阴跌幅 %",
+    white_trim: "白线减仓",
+    readd_on_signal: "信号日补回",
+    shadow_exit: "长阴减仓",
+    shadow_bear_trim: "长阴减仓比例",
+    shadow_vol_mult: "长阴放量倍数",
+    shadow_range_min: "长阴振幅下限 %",
+    shadow_shadow_min: "长阴下影下限 %",
+    shadow_body_ratio: "长阴实体占比",
+    shadow_high_ratio: "长阴高点位置",
+    mv_min: "最小市值",
+    mv_max: "最大市值",
+    seed: "随机种子",
+    amv_liquidate: "0AMV 清仓开关",
+    amv_exit_timing: "0AMV 出场时点",
+    amv_fast_ma: "快速均线",
+    amv_crash_same_day: "暴跌当日清仓",
+    amv_exit_mode: "0AMV 清仓方式",
+    amv_trim_ma: "减仓均线",
+    amv_path: "AMV 数据路径",
+    calendar_path: "交易日历路径",
+    window: "窗口长度",
+  };
+
+  // 净值曲线可叠加的指数（数据来自 /data/history/query 的 index 序列）
+  const EQUITY_OVERLAYS = [
+    { code: "932000.CSI", label: "中证2000" },
+    { code: "000905.SH", label: "中证500" },
+    { code: "000300.SH", label: "沪深300" },
+    { code: "000852.SH", label: "中证1000" },
+    { code: "000001.SH", label: "上证指数" },
+    { code: "399006.SZ", label: "创业板指" },
+    { code: "000016.SH", label: "上证50" },
   ];
+
+  // 回测表单统一维护、不再出现在策略参数里的字段
+  const GLOBAL_PARAM_KEYS = new Set(["initial_cash", "start_date", "end_date", "adjust"]);
+
+  const SLEEVE_LABELS = {
+    idx2000: "中证2000",
+    idx500: "中证500",
+    idx300: "沪深300",
+    etf512100_qfq: "ETF 512100",
+    etf510300: "ETF 510300",
+    etf510500: "ETF 510500",
+  };
 
   const REASON_LABELS = {
     signal: "信号",
     ma_break: "均线突破",
     peak_stop: "峰值止损",
     amv_stop: "AMV 止损",
+    amv_two_day: "两日清仓",
     eod: "日内平仓",
     liquidate: "清仓",
     rebalance: "调仓",
     rank_exit: "排名退出",
-  };
-
-  const SCREENER_TEMPLATES = {
-    amount: {
-      label: "成交额",
-      factors: [{ id: "amount", kind: "market" }],
-      sort: [{ field: "amount", direction: "desc" }],
-    },
-    pct_chg: {
-      label: "涨跌幅",
-      factors: [{ id: "pct_chg", kind: "market" }],
-      sort: [{ field: "pct_chg", direction: "desc" }],
-    },
-    return_pct: {
-      label: "区间收益",
-      factors: [{ id: "return_pct", kind: "window", params: { window: 2 } }],
-      sort: [{ field: "return_pct_2", direction: "desc" }],
-    },
-    ma: {
-      label: "均线",
-      factors: [{ id: "ma", kind: "indicator", params: { windows: [5, 10, 20] } }],
-      sort: [{ field: "ma5", direction: "desc" }],
-    },
   };
 
   const OVERLAY_COLORS = ["#f0b429", "#58a6ff", "#4fd1b5", "#c792ea", "#ff9f7a"];
@@ -139,11 +165,9 @@
   const state = {
     route: "market",
     strategies: [],
-    userStrategies: [],
     strategiesLoaded: false,
-    strategySource: "fallback",
-    strategyParams: Object.create(null),
-    strategyRuntime: { name: null, params: Object.create(null) },
+    strategiesLoadingPromise: null,
+    strategySource: "unavailable",
     historyLoaded: false,
     dataLoaded: false,
     dataCov: { rows: [], total: 0, assetType: "stock", summary: null, generatedAt: "", limit: 200 },
@@ -154,19 +178,52 @@
     ac: { input: null, items: [], index: -1 },
     marketBars: null,
     marketRangeMode: "all",
-    marketCharts: [],
+    marketView: null,
+    marketLayout: null,
     marketLoadedOnce: false,
     marketRequestId: 0,
     customIndicators: [],
     lastBacktestCurve: null,
     lastBacktestRange: "all",
+    equityPoints: null,
+    equityOverlaySeries: null,
+    overlayRequestId: 0,
+    indexCache: Object.create(null),
+    universeDrafts: Object.create(null),
+    universeActiveKey: null,
     selectedStrategy: null,
-    selectedStrategyReadonly: false,
+    strategySelectionVersion: 0,
+    backtestTaskPromise: null,
+    backtestTaskSubmission: null,
+    backtestLatestTask: null,
+    backtestCancelRequestPending: false,
+    backtestCancelRequestPromise: null,
+    backtestCancelTaskId: null,
+    backtestRetryRequestPromise: null,
+    backtestRetryRequestPending: false,
     strategyDirty: false,
+    strategyLabelOriginal: "",
+    strategyLabelDirty: false,
     strategyLoadedKey: null,
     strategyListErrors: Object.create(null),
     screenFields: null,
     screenFieldsLoading: null,
+    latestScreenAssets: [],
+    backtestParamsDrafts: Object.create(null),
+    backtestParamsActiveKey: null,
+    backtestParamValuesDrafts: Object.create(null),
+    backtestEngineDraft: null,
+    backtestEngineTouched: Object.create(null),
+    backtestEngineEnvironmentInvalid: false,
+    backtestEnvironmentCurrent: null,
+    settingsEngineEnvironment: null,
+    settingsEngineEnvironmentSource: "",
+    settingsEngineEnvironmentLoaded: false,
+    backtestPreviewRequestId: 0,
+    backtestPreviewHash: null,
+    backtestPreviewPolicy: null,
+    backtestHistoryTasks: Object.create(null),
+    backtestEngineNotice: "",
   };
 
   const $ = (id) => document.getElementById(id);
@@ -316,9 +373,17 @@
   }
 
   function statusBadge(status) {
-    const text = String(status || "unknown");
-    const tone = text === "success" ? "ok" : text === "failed" ? "bad" : text === "running" ? "info" : "muted";
-    return `<span class="badge" data-tone="${tone}">${escapeHtml(text)}</span>`;
+    const raw = String(status || "unknown");
+    const labels = {
+      success: "成功", succeeded: "成功", failed: "失败", running: "运行中",
+      queued: "排队中", interrupted: "中断", partial: "部分失败",
+      "已停止": "已停止", "运行被中断": "运行被中断",
+    };
+    const tone = ["success", "succeeded"].includes(raw) ? "ok"
+      : raw === "failed" ? "bad"
+        : ["running", "queued"].includes(raw) ? "info"
+          : ["interrupted", "partial", "运行被中断"].includes(raw) ? "warn" : "muted";
+    return `<span class="badge" data-tone="${tone}">${escapeHtml(labels[raw] || raw)}</span>`;
   }
 
   function healthTone(value) {
@@ -579,8 +644,8 @@
   // 标的联想（代码 / 中文名 / 全拼 / 首字母）
   // ==========================================================================
 
-  const AC_INPUTS = ["market-asset", "bt-asset", "strategy-universe", "data-assets"];
-  const AC_MULTI_INPUTS = ["bt-asset", "strategy-universe", "data-assets"];
+  const AC_INPUTS = ["market-asset", "bt-asset", "data-assets"];
+  const AC_MULTI_INPUTS = ["bt-asset", "data-assets"];
 
   function acMulti(input) {
     return AC_MULTI_INPUTS.includes(input.id);
@@ -665,6 +730,10 @@
     let timer = null;
 
     const run = async () => {
+      if (input.disabled || input.dataset.locked === "1") {
+        closeAc();
+        return;
+      }
       const query = acQuery(input);
       if (!query) {
         closeAc();
@@ -672,6 +741,10 @@
       }
       try {
         const data = await api(`/assets/search?q=${encodeURIComponent(query)}&limit=10`);
+        if (input.disabled || input.dataset.locked === "1") {
+          closeAc();
+          return;
+        }
         if (state.ac.input && state.ac.input !== input) return;
         openAc(input, (data && data.items) || []);
       } catch (error) {
@@ -748,8 +821,8 @@
     if (!["stock", "index", "etf", "sector"].includes(assetType)) {
       throw new Error(`不支持的资产类型 ${assetType}；可用 stock / index / etf`);
     }
-    if (!/^[0-9]{6}(\.[A-Za-z]{2})?$/.test(code)) {
-      throw new Error(`资产代码应为 6 位数字（可带 .SH / .SZ 后缀），收到：${code}`);
+    if (!/^[0-9]{6}(\.[A-Za-z]{2,3})?$/.test(code)) {
+      throw new Error(`资产代码应为 6 位数字（可带 .SH / .SZ / .CSI 后缀），收到：${code}`);
     }
     return { asset_type: assetType, code: code.toUpperCase() };
   }
@@ -838,6 +911,9 @@
           barSpacing: 6,
           minBarSpacing: 1.2,
         },
+        // 滚轮缩放（默认滚轮可能是平移）；双指捏合同样缩放
+        handleScroll: { mouseWheel: false, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: false },
+        handleScale: { axisPressedMouseMove: true, axisDoubleClickReset: true, mouseWheel: true, pinch: true },
         crosshair: {
           vertLine: { color: "rgba(148,163,184,0.38)", width: 1, style: 2, labelBackgroundColor: "#223041" },
           horzLine: { color: "rgba(148,163,184,0.38)", width: 1, style: 2, labelBackgroundColor: "#223041" },
@@ -931,6 +1007,10 @@
 
   function renderEquityChart(key, element, curve, options = {}) {
     const points = seriesFromCurve(curve, "value");
+    if (key === "btEquity") {
+      state.equityPoints = points.length ? points : null;
+      state.equityOverlaySeries = null;
+    }
     if (options.metaEl) {
       options.metaEl.textContent = points.length
         ? `${points.length} 个交易日 · 期末 ${fmtMoney(points[points.length - 1].value)}`
@@ -1016,6 +1096,144 @@
     chart.timeScale().fitContent();
   }
 
+  async function loadIndexSeries(code, start, end) {
+    const cacheKey = `${code}|${start}|${end}`;
+    if (state.indexCache[cacheKey]) return state.indexCache[cacheKey];
+    const data = await api("/data/history/query", {
+      method: "POST",
+      body: {
+        assets: [{ asset_type: "index", code }],
+        start_date: start,
+        end_date: end,
+        frequency: "daily",
+      },
+    });
+    const rows = (data && (data[`index:${code}`] || data[Object.keys(data)[0]])) || [];
+    if (!Array.isArray(rows) || !rows.length) {
+      throw new Error(`本地没有 ${code} 在 ${start} ~ ${end} 的行情数据`);
+    }
+    const points = rows
+      .map((row) => ({ time: toTime(row.trade_date), value: num(row.close) }))
+      .filter((row) => row.time && row.value !== null);
+    if (!points.length) throw new Error(`指数 ${code} 没有可用的收盘价`);
+    state.indexCache[cacheKey] = points;
+    return points;
+  }
+
+  function clearEquityOverlay() {
+    state.overlayRequestId += 1;
+    const chart = state.charts.btEquity;
+    const series = state.equityOverlaySeries;
+    if (chart && series) {
+      try {
+        chart.removeSeries(series);
+      } catch {
+        /* 图表可能已重建 */
+      }
+    }
+    state.equityOverlaySeries = null;
+    const legend = $("bt-equity-legend");
+    if (legend) {
+      legend.hidden = true;
+      legend.innerHTML = "";
+    }
+  }
+
+  async function applyEquityOverlay() {
+    const select = $("bt-equity-overlay");
+    if (!select) return;
+    const code = String(select.value || "");
+    const chart = state.charts.btEquity;
+    const points = state.equityPoints;
+    clearEquityOverlay();
+    if (!code || !chart || !points || points.length < 2) return;
+
+    const info = EQUITY_OVERLAYS.find((item) => item.code === code) || { code, label: code };
+    const legend = $("bt-equity-legend");
+    if (legend) {
+      legend.hidden = false;
+      legend.innerHTML = `<span class="swatch" style="background:#f0b429"></span>叠加 ${escapeHtml(info.label)}（${escapeHtml(code)}）· 加载中…`;
+    }
+    const requestId = ++state.overlayRequestId;
+    const start = points[0].time.replace(/-/g, "");
+    const end = points[points.length - 1].time.replace(/-/g, "");
+    try {
+      const rows = await loadIndexSeries(code, start, end);
+      if (
+        requestId !== state.overlayRequestId ||
+        state.charts.btEquity !== chart ||
+        state.equityPoints !== points
+      ) {
+        return;
+      }
+      const closeByTime = new Map(rows.map((row) => [row.time, row.value]));
+      let baseEquity = null;
+      let baseClose = null;
+      const data = [];
+      for (const point of points) {
+        const close = closeByTime.get(point.time);
+        if (close === undefined) continue;
+        if (baseClose === null) {
+          baseClose = close;
+          baseEquity = point.value;
+        }
+        data.push({ time: point.time, value: (baseEquity * close) / baseClose });
+      }
+      if (data.length < 2) throw new Error(`指数 ${code} 与净值曲线的重叠交易日不足`);
+      const lib = chartLib();
+      const series = chart.addSeries(lib.LineSeries, {
+        color: "#f0b429",
+        lineWidth: 2,
+        priceLineVisible: false,
+        lastValueVisible: true,
+        priceFormat: { type: "price", precision: 2, minMove: 0.01 },
+      });
+      series.setData(data);
+      state.equityOverlaySeries = series;
+      if (legend) {
+        legend.innerHTML = `<span class="swatch" style="background:#f0b429"></span>叠加 ${escapeHtml(info.label)}（${escapeHtml(code)}）· 与净值同起点归一`;
+      }
+    } catch (error) {
+      if (requestId !== state.overlayRequestId) return;
+      clearEquityOverlay();
+      select.value = "";
+      toast(`叠加指数加载失败：${errorDetail(error)}`, "bad");
+    }
+  }
+
+  function zoomEquity(factor) {
+    const chart = state.charts.btEquity;
+    if (!chart) return;
+    const timeScale = chart.timeScale();
+    const range = timeScale.getVisibleLogicalRange();
+    if (!range) return;
+    const center = (range.from + range.to) / 2;
+    const span = Math.max(5, (range.to - range.from) * factor);
+    timeScale.setVisibleLogicalRange({ from: center - span / 2, to: center + span / 2 });
+  }
+
+  function resetEquityZoom() {
+    const chart = state.charts.btEquity;
+    if (chart) chart.timeScale().fitContent();
+  }
+
+  function bindEquityTools() {
+    const overlay = $("bt-equity-overlay");
+    if (overlay) {
+      overlay.addEventListener("change", () => {
+        applyEquityOverlay().catch(() => {});
+      });
+    }
+    const zoomIn = $("bt-zoom-in");
+    if (zoomIn) zoomIn.addEventListener("click", () => zoomEquity(0.65));
+    const zoomOut = $("bt-zoom-out");
+    if (zoomOut) zoomOut.addEventListener("click", () => zoomEquity(1.55));
+    const reset = $("bt-zoom-reset");
+    if (reset) reset.addEventListener("click", resetEquityZoom);
+    const element = $("bt-equity-chart");
+    if (element) element.addEventListener("dblclick", resetEquityZoom);
+  }
+
   function syncChartGroup(charts) {
     const list = (charts || []).filter(Boolean);
     if (list.length < 2) return;
@@ -1044,13 +1262,57 @@
     syncChartGroup([first, second]);
   }
 
-  const PANE_TITLES = { volume: "成交量", amount: "成交额", macd: "MACD", kdj: "KDJ", amv: "活跃市值 0AMV" };
+  const MARKET_LAYOUT_KEY = "qbw.marketPanes.v1";
+  const PANE_TITLES = { volume: "成交量", macd: "MACD", kdj: "KDJ", amv: "活跃市值 0AMV", amount: "成交额" };
 
-  function seriesLast(series) {
-    const points = Array.isArray(series && series.points) ? series.points : [];
-    if (!points.length) return null;
-    const value = points[points.length - 1].value;
-    return typeof value === "number" && Number.isFinite(value) ? value : null;
+  function marketPaneChoices() {
+    const choices = new Map(Object.entries(PANE_TITLES));
+    for (const item of state.customIndicators) {
+      if (item.location === "pane") choices.set("custom:" + item.key, item.label);
+    }
+    return choices;
+  }
+
+  function marketLayoutFor(choices, saved) {
+    const keys = [...choices.keys()];
+    // 首次打开时保留原有四张副图，以及此前已经添加的自定义副图。
+    const defaults = keys.filter((id) => id !== "amount");
+    const count = Number.isInteger(saved?.count)
+      ? Math.max(0, Math.min(saved.count, keys.length)) : defaults.length;
+    const slots = Array.isArray(saved?.slots) ? saved.slots.slice(0, keys.length) : defaults;
+    const unused = keys.filter((id) => !slots.includes(id));
+    for (let i = 0; i < count || i < slots.length; i++) {
+      if (!choices.has(slots[i])) slots[i] = unused.shift();
+    }
+    return { count, slots };
+  }
+
+  function initMarketLayout() {
+    let saved;
+    try {
+      saved = JSON.parse(localStorage.getItem(MARKET_LAYOUT_KEY));
+    } catch {
+      // 存储不可用时仍可在当前页调整布局。
+    }
+    state.marketLayout = marketLayoutFor(marketPaneChoices(), saved);
+    renderPaneCount();
+  }
+
+  function renderPaneCount() {
+    const select = $("market-pane-count");
+    const max = marketPaneChoices().size;
+    select.replaceChildren();
+    for (let i = 0; i <= max; i++) select.add(new Option(i ? i + " 张" : "仅主图", String(i)));
+    select.value = String(state.marketLayout.count);
+  }
+
+  function saveMarketLayout() {
+    state.marketLayout = marketLayoutFor(marketPaneChoices(), state.marketLayout);
+    try {
+      localStorage.setItem(MARKET_LAYOUT_KEY, JSON.stringify(state.marketLayout));
+    } catch (error) {
+      console.warn("副图布局保存失败", error);
+    }
   }
 
   function fmtCompact(value) {
@@ -1069,341 +1331,257 @@
     return value.toFixed(3);
   }
 
-  function flattenSeries(items) {
-    const out = [];
-    for (const item of items || []) {
-      if (!item) continue;
-      if (Array.isArray(item.series)) out.push(...item.series);
-      else if (Array.isArray(item.points)) out.push(item);
+  const MARKET_CANDLE_STYLE = {
+    upColor: "#ff6b7f", downColor: "#3ddc97", borderVisible: false,
+    wickUpColor: "#ff6b7f", wickDownColor: "#3ddc97",
+    priceFormat: { type: "price", precision: 2, minMove: 0.01 },
+  };
+
+  // 唯一横轴为标的实际交易日。停牌日不插入额外刻度，指标缺失时不补零。
+  function marketTimeline(candles) {
+    const rows = new Map();
+    for (const raw of candles) {
+      const time = toTime(raw.trade_date);
+      const [open, high, low, close] = [raw.open, raw.high, raw.low, raw.close].map(num);
+      if (!time || [open, high, low, close].includes(null)) continue;
+      rows.set(time, { time, open, high, low, close, volume: num(raw.volume), amount: num(raw.amount) });
     }
-    return out;
+    return [...rows.values()].sort((a, b) => a.time.localeCompare(b.time));
   }
 
-  function seriesDetail(seriesList, options) {
-    const compact = Boolean(options && options.compact);
-    const parts = [];
-    for (const series of seriesList || []) {
-      const value = seriesLast(series);
-      if (value === null) continue;
-      const label = series.label || series.id || "值";
-      parts.push(`${label} ${compact ? fmtCompact(value) : fmtIndicator(value)}`);
-    }
-    return parts.join(" · ");
+  function onMarketDays(days, points) {
+    const byDate = new Map(points.map((point) => [point.time, point]));
+    return days.map((day) => byDate.get(day.time)).filter(Boolean);
   }
 
-  function paneChartKey(slot) {
-    return `marketPane:${slot}`;
-  }
-
-  function ensurePaneSlot(slot, title) {
-    const stack = $("market-pane-stack");
-    if (!stack) return null;
-    let panel = stack.querySelector(`[data-pane-slot="${slot}"]`);
-    if (!panel) {
-      panel = document.createElement("div");
-      panel.className = "chart-panel";
-      panel.dataset.paneSlot = slot;
-      const head = document.createElement("div");
-      head.className = "chart-head";
-      const left = document.createElement("div");
-      const h3 = document.createElement("h3");
-      left.appendChild(h3);
-      const meta = document.createElement("span");
-      meta.className = "muted";
-      head.append(left, meta);
-      const body = document.createElement("div");
-      body.className = "chart chart-sm";
-      body.dataset.paneBody = slot;
-      panel.append(head, body);
-      stack.appendChild(panel);
-    }
-    const heading = panel.querySelector("h3");
-    if (heading) heading.textContent = title;
-    return {
-      panel,
-      body: panel.querySelector(".chart"),
-      meta: panel.querySelector(".chart-head .muted"),
-    };
-  }
-
-  function prunePaneSlots(activeSlots) {
-    const stack = $("market-pane-stack");
-    if (!stack) return;
-    for (const panel of Array.from(stack.querySelectorAll("[data-pane-slot]"))) {
-      const slot = panel.dataset.paneSlot;
-      if (activeSlots.has(slot)) continue;
-      if (slot === "volume") {
-        // 成交量位置固定保留（测试与布局都依赖这个 id），只清掉图表
-        emptyChart(paneChartKey(slot), panel.querySelector(".chart"), "—");
-        const meta = panel.querySelector(".chart-head .muted");
-        if (meta) meta.textContent = "";
-        continue;
-      }
-      destroyChart(paneChartKey(slot));
-      panel.remove();
-    }
-  }
-
-  function renderMarketCharts(candles, overlays, panes, meta, amv) {
-    const priceElement = $("market-price-chart");
-    const lib = chartLib();
-    if (!lib) {
-      emptyChart("marketPrice", priceElement, "图表库未加载：请检查本地 vendor 文件");
-      return;
-    }
-
-    const rawByTime = new Map();
-    const candleData = [];
-    for (const candle of candles || []) {
-      const time = toTime(candle.trade_date);
-      const open = num(candle.open);
-      const high = num(candle.high);
-      const low = num(candle.low);
-      const close = num(candle.close);
-      if (!time || open === null || high === null || low === null || close === null) continue;
-      rawByTime.set(time, candle);
-      candleData.push({ time, open, high, low, close });
-    }
-    candleData.sort((a, b) => a.time.localeCompare(b.time));
-
-    if (!candleData.length) {
-      emptyChart("marketPrice", priceElement, "没有可绘制的 K 线");
-      return;
-    }
-
-    const priceChart = mountChart("marketPrice", priceElement);
-    if (!priceChart) return;
-    const candleSeries = priceChart.addSeries(lib.CandlestickSeries, {
-      upColor: "#ff6b7f",
-      downColor: "#3ddc97",
-      borderVisible: false,
-      wickUpColor: "#ff6b7f",
-      wickDownColor: "#3ddc97",
-      priceFormat: { type: "price", precision: 2, minMove: 0.01 },
+  function indicatorSeries(days, outputs) {
+    return outputs.map((output, index) => {
+      const histogram = output.type === "histogram" || output.type === "bar";
+      const color = output.color || (histogram ? "#528bca" : OVERLAY_COLORS[index % OVERLAY_COLORS.length]);
+      const points = output.points.map((p) => ({ time: toTime(p.trade_date), value: num(p.value) }))
+        .filter((p) => p.value !== null);
+      return {
+        kind: histogram ? "HistogramSeries" : "LineSeries",
+        label: output.label || output.id,
+        options: histogram ? { color } : { color, lineWidth: 1.5, crosshairMarkerRadius: 2.5 },
+        data: onMarketDays(days, points),
+      };
     });
-    candleSeries.setData(candleData);
+  }
 
-    let colorIndex = 0;
-    for (const indicator of overlays || []) {
-      for (const output of indicator.series || []) {
-        const points = [];
-        for (const point of output.points || []) {
-          const time = toTime(point.trade_date);
-          const value = num(point.value);
-          if (time && value !== null) points.push({ time, value });
-        }
-        if (!points.length) continue;
-        const color = output.color || OVERLAY_COLORS[colorIndex % OVERLAY_COLORS.length];
-        colorIndex += 1;
-        const line = priceChart.addSeries(lib.LineSeries, {
-          color,
-          lineWidth: 1.5,
-          priceLineVisible: false,
-          lastValueVisible: false,
-          crosshairMarkerVisible: true,
-          crosshairMarkerRadius: 2.5,
-        });
-        line.setData(points.sort((a, b) => a.time.localeCompare(b.time)));
+  function marketVolumeSeries(days, id) {
+    const data = days.filter((day) => day[id] !== null).map((day) => ({
+      time: day.time, value: day[id],
+      color: day.close >= day.open ? "rgba(255,107,127,0.62)" : "rgba(61,220,151,0.62)",
+    }));
+    return [{ kind: "HistogramSeries", label: "", options: { priceFormat: { type: "volume" } }, data }];
+  }
+
+  function marketAmvSeries(days, amv) {
+    const bars = [];
+    const averages = [];
+    let prev = null;
+    // 先按完整 0AMV 序列取前收，再投影到标的交易日，保留停牌前后的正确开值。
+    for (const point of amv.points) {
+      const time = toTime(point.trade_date);
+      if (!time) continue;
+      const value = num(point.value);
+      if (value !== null) {
+        const close = Number((value / 1e12).toFixed(6));
+        const open = prev ?? close;
+        bars.push({ time, open, high: Math.max(open, close), low: Math.min(open, close), close, pct: num(point.pct) });
+        prev = close;
       }
+      const ma = num(point.ma);
+      if (ma !== null) averages.push({ time, value: Number((ma / 1e12).toFixed(6)) });
     }
-    priceChart.timeScale().fitContent();
+    return [
+      { kind: "CandlestickSeries", label: "", options: MARKET_CANDLE_STYLE, data: onMarketDays(days, bars) },
+      { kind: "LineSeries", label: "MA" + (amv.ma || 10), options: { color: "#8a93a6", lineWidth: 1 },
+        data: onMarketDays(days, averages) },
+    ];
+  }
 
-    const charts = [priceChart];
-    const slots = new Set(["volume"]);
-    const paneList = Array.isArray(panes) ? panes : [];
+  function paneSeries(view, id) {
+    if (id === "volume" || id === "amount") return marketVolumeSeries(view.days, id);
+    if (id === "amv") return view.amv || [];
+    return indicatorSeries(view.days, view.indicators.get(id) || []);
+  }
 
-    // 成交量兜底：后端若没给 volume，就用 K 线自带的 volume 字段画
-    const hasVolumePane = paneList.some((item) => item && item.id === "volume");
-    if (!hasVolumePane) {
-      const slot = ensurePaneSlot("volume", PANE_TITLES.volume);
-      if (slot) {
-        const data = [];
-        for (const candle of candleData) {
-          const source = rawByTime.get(candle.time);
-          const value = num(source && source.volume);
-          if (value === null) continue;
-          data.push({
-            time: candle.time,
-            value,
-            color: candle.close >= candle.open ? "rgba(255,107,127,0.55)" : "rgba(61,220,151,0.55)",
-          });
+  function showMarketValues(view, index) {
+    const day = view.days[index] || view.days[view.visibleEnd] || view.days.at(-1);
+    for (const slot of view.slots) {
+      if (!slot.lines.length) continue;
+      const values = slot.lines.map(({ label, points }) => {
+        const point = points.get(day.time);
+        if (!point) return (label ? label + " " : "") + "—";
+        if (slot.id === "volume" || slot.id === "amount") return fmtCompact(point.value);
+        if (point.close != null) {
+          const change = point.pct === null ? "" : ` · ${point.pct >= 0 ? "+" : ""}${point.pct.toFixed(2)}%`;
+          return point.close.toFixed(2) + " 万亿" + change;
         }
-        const chart = mountChart(paneChartKey("volume"), slot.body);
-        if (chart && data.length) {
-          const series = chart.addSeries(lib.HistogramSeries, {
-            priceFormat: { type: "volume" },
-            priceLineVisible: false,
-            lastValueVisible: false,
-          });
-          series.setData(data);
-          try {
-            chart.priceScale("right").applyOptions({ scaleMargins: { top: 0.12, bottom: 0 } });
-          } catch {
-            /* 兼容不同图表版本 */
-          }
-          chart.timeScale().fitContent();
-          charts.push(chart);
-          if (slot.meta) {
-            const lastVolume = data.length ? data[data.length - 1].value : null;
-            slot.meta.textContent = `成交量 ${fmtCompact(lastVolume)}`;
-          }
-        }
-      }
+        return `${label} ${fmtIndicator(point.value)}`;
+      });
+      slot.meta.textContent = [day.time, ...values].join("  ·  ");
     }
+  }
 
-    for (const pane of paneList) {
-      if (!pane || !pane.id) continue;
-      const slotId = pane.id;
-      slots.add(slotId);
-      const title = PANE_TITLES[slotId] || pane.name || slotId;
-      const slot = ensurePaneSlot(slotId, title);
-      if (!slot) continue;
-
-      const seriesSpecs = Array.isArray(pane.series) ? pane.series : [];
-      const drawable = seriesSpecs
-        .map((output, index) => {
-          const points = [];
-          for (const point of output.points || []) {
-            const time = toTime(point.trade_date);
-            const value = num(point.value);
-            if (!time || value === null) continue;
-            const item = { time, value };
-            if (slotId === "volume") {
-              // 成交量柱子跟着当日 K 线涨跌上色（红涨绿跌）
-              const raw = rawByTime.get(time);
-              const open = num(raw && raw.open);
-              const close = num(raw && raw.close);
-              if (open !== null && close !== null) {
-                item.color =
-                  close >= open ? "rgba(255,107,127,0.55)" : "rgba(61,220,151,0.55)";
-              }
-            }
-            points.push(item);
-          }
-          return { output, index, points: points.sort((a, b) => a.time.localeCompare(b.time)) };
-        })
-        .filter((item) => item.points.length);
-
-      if (!drawable.length) {
-        emptyChart(paneChartKey(slotId), slot.body, `「${title}」没有数据`);
-        continue;
-      }
-
-      const chart = mountChart(paneChartKey(slotId), slot.body);
-      if (!chart) continue;
-      let paneColorIndex = 0;
-      for (const item of drawable) {
-        const output = item.output;
-        const color =
-          output.color || OVERLAY_COLORS[paneColorIndex % OVERLAY_COLORS.length];
-        paneColorIndex += 1;
-        const isHistogram =
-          output.type === "histogram" || output.type === "bar" || slotId === "volume";
-        let series;
-        if (isHistogram) {
-          series = chart.addSeries(lib.HistogramSeries, {
-            color: "rgba(88,166,255,0.55)",
-            priceLineVisible: false,
-            lastValueVisible: false,
-            priceFormat:
-              slotId === "volume"
-                ? { type: "volume" }
-                : { type: "price", precision: 2, minMove: 0.01 },
-          });
-        } else {
-          series = chart.addSeries(lib.LineSeries, {
-            color,
-            lineWidth: 1.4,
-            priceLineVisible: false,
-            lastValueVisible: false,
-            priceFormat:
-              slotId === "volume"
-                ? { type: "volume" }
-                : { type: "price", precision: 2, minMove: 0.01 },
-          });
-        }
-        series.setData(item.points);
-      }
-      try {
-        chart.priceScale("right").applyOptions({ scaleMargins: { top: 0.12, bottom: 0 } });
-      } catch {
-        /* 兼容不同图表版本 */
-      }
-      chart.timeScale().fitContent();
-      charts.push(chart);
-      if (slot.meta) {
-        const compactPane = slotId === "volume" || slotId === "amount";
-        const detail = seriesDetail(seriesSpecs, { compact: compactPane });
-        slot.meta.textContent = detail;
-        if (slotId === "volume") {
-          const volumeMeta = $("market-volume-meta");
-          if (volumeMeta && detail) volumeMeta.textContent = detail;
-        }
-      }
+  function drawMarketPane(view, slot, id) {
+    for (const line of slot.lines) view.chart.removeSeries(line.handle);
+    slot.lines = [];
+    slot.id = id;
+    slot.select.value = id;
+    slot.select.title = id === "amv" ? "0AMV 日线，开为前收，收为当日值，无影线" : slot.select.selectedOptions[0].text;
+    for (const spec of paneSeries(view, id)) {
+      if (!spec.data.length) continue;
+      const handle = slot.pane.addSeries(view.lib[spec.kind], {
+        ...spec.options, priceLineVisible: false, lastValueVisible: false,
+      });
+      handle.setData(spec.data);
+      slot.lines.push({ handle, label: spec.label, points: new Map(spec.data.map((p) => [p.time, p])) });
     }
+    view.chart.priceScale("right", slot.pane.paneIndex()).applyOptions({
+      autoScale: true, scaleMargins: { top: 0.26, bottom: 0.06 },
+    });
+    if (!slot.lines.length) {
+      slot.meta.textContent = id === "amv" && !view.amv ? "正在加载 0AMV…" : "当前区间暂无数据";
+    }
+  }
 
-    if (amv && Array.isArray(amv.points) && amv.points.length) {
-      const slot = ensurePaneSlot("amv", PANE_TITLES.amv);
-      if (slot) {
-        const valuePoints = [];
-        const maPoints = [];
-        for (const point of amv.points) {
-          const time = toTime(point.trade_date);
-          if (!time) continue;
-          const value = num(point.value);
-          if (value !== null) valuePoints.push({ time, value: Number((value / 1e12).toFixed(6)) });
-          const maValue = num(point.ma);
-          if (maValue !== null) maPoints.push({ time, value: Number((maValue / 1e12).toFixed(6)) });
-        }
-        if (valuePoints.length) {
-          slots.add("amv");
-          const chart = mountChart(paneChartKey("amv"), slot.body);
-          if (chart) {
-            const main = chart.addSeries(lib.LineSeries, {
-              color: "#f5c542",
-              lineWidth: 1.6,
-              priceLineVisible: false,
-              lastValueVisible: false,
-              priceFormat: { type: "price", precision: 2, minMove: 0.01 },
-            });
-            main.setData(valuePoints);
-            if (maPoints.length) {
-              const maSeries = chart.addSeries(lib.LineSeries, {
-                color: "#8a93a6",
-                lineWidth: 1.0,
-                priceLineVisible: false,
-                lastValueVisible: false,
-                priceFormat: { type: "price", precision: 2, minMove: 0.01 },
-              });
-              maSeries.setData(maPoints);
-            }
-            try {
-              chart.priceScale("right").applyOptions({ scaleMargins: { top: 0.18, bottom: 0.02 } });
-            } catch {
-              /* 兼容不同图表版本 */
-            }
-            chart.timeScale().fitContent();
-            charts.push(chart);
-            if (slot.meta) {
-              const tail = amv.points[amv.points.length - 1] || {};
-              const level = num(tail.value);
-              const change = num(tail.pct);
-              slot.meta.textContent =
-                `0AMV ${level === null ? "—" : (level / 1e12).toFixed(2) + " 万亿"}` +
-                ` · MA${amv.ma || 10}` +
-                (change === null ? "" : ` · 当日 ${change >= 0 ? "+" : ""}${change.toFixed(2)}%`);
-            }
-          }
-        }
+  async function ensureMarketAmv(view) {
+    if (view.amv || view.loadingAmv || !view.slots.some((slot) => slot.id === "amv")) return;
+    view.loadingAmv = true;
+    const date = (day) => day.time.replaceAll("-", "");
+    try {
+      const data = await api(`/amv/series?start=${date(view.days[0])}&end=${date(view.days.at(-1))}`);
+      if (state.marketView !== view) return;
+      view.amv = marketAmvSeries(view.days, data);
+      for (const slot of view.slots) {
+        if (slot.id === "amv") drawMarketPane(view, slot, slot.id);
       }
+      showMarketValues(view, view.cursor);
+    } catch (error) {
+      for (const slot of view.slots) {
+        if (slot.id === "amv") slot.meta.textContent = "0AMV 加载失败，请刷新行情";
+      }
+      console.warn("0AMV 序列加载失败", error);
+    } finally {
+      view.loadingAmv = false;
+    }
+  }
+
+  function addMarketPane(view, index) {
+    const pane = view.chart.addPane(true);
+    pane.setStretchFactor(1);
+    const toolbar = document.createElement("div");
+    toolbar.className = "market-pane-toolbar";
+    const select = document.createElement("select");
+    select.setAttribute("aria-label", `副图 ${index + 1} 指标`);
+    for (const [id, label] of marketPaneChoices()) select.add(new Option(label, id));
+    const meta = document.createElement("span");
+    toolbar.append(select, meta);
+    $("market-pane-stack").append(toolbar);
+    const slot = { pane, toolbar, select, meta, lines: [] };
+    view.slots.push(slot);
+    select.addEventListener("change", () => {
+      state.marketLayout.slots[index] = select.value;
+      saveMarketLayout();
+      updateMarketPanes();
+    });
+    return slot;
+  }
+
+  function positionMarketTools(view) {
+    const top = view.element.getBoundingClientRect().top;
+    for (const slot of view.slots) {
+      const row = slot.pane.getHTMLElement();
+      if (!row) continue;
+      view.observer.observe(row);
+      slot.toolbar.style.top = Math.round(row.getBoundingClientRect().top - top + 5) + "px";
+    }
+  }
+
+  function updateMarketPanes() {
+    const view = state.marketView;
+    if (!view) return;
+    const { count, slots } = state.marketLayout;
+    view.element.style.setProperty("--pane-count", count);
+    while (view.slots.length > count) {
+      const slot = view.slots.pop();
+      const row = slot.pane.getHTMLElement();
+      if (row) view.observer.unobserve(row);
+      for (const line of slot.lines) view.chart.removeSeries(line.handle);
+      view.chart.removePane(slot.pane.paneIndex());
+      slot.toolbar.remove();
+    }
+    for (let i = 0; i < count; i++) {
+      const slot = view.slots[i] || addMarketPane(view, i);
+      if (slot.id !== slots[i]) drawMarketPane(view, slot, slots[i]);
+    }
+    showMarketValues(view, view.cursor);
+    ensureMarketAmv(view);
+    requestAnimationFrame(() => {
+      if (state.marketView === view) positionMarketTools(view);
+    });
+  }
+
+  function renderMarketCharts(candles, overlays, panes) {
+    state.marketView?.observer.disconnect();
+    state.marketView = null;
+    $("market-pane-stack").replaceChildren();
+    const element = $("market-price-chart");
+    const days = marketTimeline(candles);
+    if (!days.length) {
+      element.style.setProperty("--pane-count", 0);
+      emptyChart("marketPrice", element, "没有可绘制的 K 线");
+      return;
     }
 
-    prunePaneSlots(slots);
-    syncChartGroup(charts);
-    state.marketCharts = charts;
-    if (meta && meta.panes) {
-      $("market-volume-meta").textContent = meta.volumeText || $("market-volume-meta").textContent;
+    // 同一图表的原生 pane 共用时间轴、十字线和右侧刻度栏宽度。
+    element.style.setProperty("--pane-count", state.marketLayout.count);
+    const defaults = baseChartOptions();
+    const chart = mountChart("marketPrice", element, {
+      // 切换量额等不同刻度宽度的副图时，维持用户缩放后的日期范围。
+      timeScale: { ...defaults.timeScale, minBarSpacing: 0.04, lockVisibleTimeRangeOnResize: true },
+      layout: { ...defaults.layout, panes: {
+        separatorColor: "#223041", separatorHoverColor: "#456588", enableResize: true,
+      } },
+    });
+    if (!chart) return;
+    const lib = chartLib();
+    const price = chart.addSeries(lib.CandlestickSeries, MARKET_CANDLE_STYLE);
+    price.setData(days);
+    chart.panes()[0].setStretchFactor(2.1);
+    const lines = indicatorSeries(days, (overlays || []).flatMap((item) => item.series));
+    for (const line of lines) {
+      if (!line.data.length) continue;
+      chart.addSeries(lib[line.kind], {
+        ...line.options, priceLineVisible: false, lastValueVisible: false,
+      }).setData(line.data);
     }
+    const view = {
+      chart, lib, days, element, slots: [],
+      indicators: new Map((panes || []).map((pane) => [pane.id, pane.series])),
+      observer: new ResizeObserver(() => positionMarketTools(view)),
+    };
+    state.marketView = view;
+    view.observer.observe(element);
+    chart.subscribeCrosshairMove((event) => {
+      if (event.logical === view.cursor) return;
+      view.cursor = event.logical;
+      showMarketValues(view, view.cursor);
+    });
+    chart.timeScale().subscribeVisibleLogicalRangeChange((range) => {
+      if (!range || state.marketView !== view) return;
+      const start = Math.max(0, Math.ceil(range.from));
+      const end = Math.min(days.length - 1, Math.floor(range.to));
+      if (start > end) return;
+      view.visibleEnd = end;
+      showMarketValues(view, view.cursor);
+      $("market-price-meta").textContent = `${days[start].time} ~ ${days[end].time} · ${fmtInt(end - start + 1)} 根 K 线`;
+    });
+    updateMarketPanes();
+    chart.timeScale().fitContent();
   }
 
   // ==========================================================================
@@ -1454,7 +1632,9 @@
   function renderMetrics(container, metrics) {
     container.innerHTML = METRIC_DEFS.map((definition) => {
       const raw = metrics[definition.key];
-      const value = formatMetricValue(definition, raw);
+      const value = definition.key === "win_rate"
+        ? completedWinRateLabel(metrics)
+        : formatMetricValue(definition, raw);
       const tone = metricTone(definition, raw);
       return `<div class="metric-card"${tone ? ` data-tone="${tone}"` : ""}>
         <div class="metric-label">${escapeHtml(definition.label)}</div>
@@ -1501,9 +1681,6 @@
     if (!isNum(metrics.total_return) && isNum(metrics.initial_value) && isNum(metrics.final_value) && metrics.initial_value > 0) {
       metrics.total_return = metrics.final_value / metrics.initial_value - 1;
     }
-    if (!isNum(metrics.trade_count) && Array.isArray(data && data.trades)) {
-      metrics.trade_count = data.trades.length;
-    }
     if (!isNum(metrics.max_drawdown) || (metrics.max_drawdown === 0 && curve.length > 1)) {
       const derived = deriveMaxDrawdown(curve);
       if (derived !== null && (metrics.max_drawdown === undefined || derived < 0)) {
@@ -1527,18 +1704,18 @@
     return seen ? worst : null;
   }
 
-  function renderMissingMetrics(id, metrics, context) {
+  function renderMissingMetrics(id, metrics) {
     const el = $(id);
     if (!el) return;
     const required = METRIC_DEFS.filter((definition) => definition.key !== "initial_value" && definition.key !== "final_value");
-    const missing = required.filter((definition) => !isNum(metrics[definition.key])).map((definition) => definition.key);
+    const missing = required.filter((definition) => !isNum(metrics[definition.key])).map((definition) => definition.label);
     if (!missing.length) {
       el.hidden = true;
       el.textContent = "";
       return;
     }
     el.hidden = false;
-    el.textContent = `${context || "接口"}返回的 metrics 缺少 ${missing.length} 项：${missing.join("、")}。对应卡片以 — 占位，可能是后端仍在使用旧版结果结构。`;
+    el.textContent = `这次回测未记录${missing.join("、")}，相应指标显示为 —。`;
   }
 
   // ==========================================================================
@@ -1590,6 +1767,8 @@
   }
 
   function persistCustomIndicators() {
+    saveMarketLayout();
+    renderPaneCount();
     try {
       window.localStorage.setItem(CUSTOM_STORAGE_KEY, JSON.stringify(state.customIndicators));
     } catch (error) {
@@ -1651,6 +1830,9 @@
     });
     persistCustomIndicators();
     renderCustomChips();
+    if ($("custom-location").value === "pane") {
+      toast("已添加，可在副图左上角的下拉框中选择");
+    }
     $("custom-expression").value = "";
     $("custom-label").value = "";
     loadMarket();
@@ -1679,16 +1861,12 @@
     const overlays = ["market-ma", "market-boll", "market-zx-bull", "market-zx-trend"].filter(
       (id) => $(id) && $(id).checked,
     ).length;
-    const panes =
-      1 +
-      ["market-pane-amount", "market-pane-macd", "market-pane-kdj"].filter((id) => $(id) && $(id).checked).length;
     const customs = (state.customIndicators || []).length;
     const set = (id, value) => {
       const node = $(id);
       if (node) node.textContent = String(value);
     };
     set("market-overlay-count", overlays);
-    set("market-pane-count", panes);
     set("market-custom-count", customs);
   }
 
@@ -1727,16 +1905,8 @@
   }
 
   function marketPaneRequests() {
-    const panes = [{ id: "volume", params: {} }];
-    for (const [id, elementId] of [
-      ["amount", "market-pane-amount"],
-      ["macd", "market-pane-macd"],
-      ["kdj", "market-pane-kdj"],
-    ]) {
-      const element = $(elementId);
-      if (element && element.checked) panes.push({ id, params: {} });
-    }
-    return panes;
+    // 量额已随 K 线返回。技术指标随行情计算一次，切换副图时复用。
+    return ["macd", "kdj"].map((id) => ({ id, params: {} }));
   }
 
   function marketOverlayRequests() {
@@ -1749,13 +1919,7 @@
   }
 
   function fitMarketCharts() {
-    for (const chart of state.marketCharts || []) {
-      try {
-        chart.timeScale().fitContent();
-      } catch {
-        /* 图表可能已销毁 */
-      }
-    }
+    state.marketView?.chart.timeScale().fitContent();
   }
 
   function scheduleMarketLoad(delay = 260) {
@@ -1787,15 +1951,11 @@
         loadMarket();
       });
     }
-    for (const id of ["market-pane-amount", "market-pane-macd", "market-pane-kdj"]) {
-      const element = $(id);
-      if (element) {
-        element.addEventListener("change", () => {
-          updateMarketCounts();
-          loadMarket();
-        });
-      }
-    }
+    $("market-pane-count").addEventListener("change", (event) => {
+      state.marketLayout.count = Number(event.target.value);
+      saveMarketLayout();
+      updateMarketPanes();
+    });
     for (const id of ["market-adjust", "market-ma", "market-boll", "market-zx-bull", "market-zx-trend"]) {
       const element = $(id);
       if (element) {
@@ -1887,15 +2047,10 @@
     }
 
     const adjust = scopeAdjust("market-adjust");
-    const overlays = [];
-    if ($("market-ma").checked) overlays.push({ id: "ma", params: {} });
-    if ($("market-boll").checked) overlays.push({ id: "boll", params: {} });
-    if ($("market-zx-bull") && $("market-zx-bull").checked) overlays.push({ id: "zhixing-bull", params: {} });
-    if ($("market-zx-trend") && $("market-zx-trend").checked) overlays.push({ id: "zhixing-trend", params: {} });
     const request = {
       asset,
       frequency: "daily",
-      overlays,
+      overlays: marketOverlayRequests(),
       panes: marketPaneRequests(),
       custom: state.customIndicators.map((item) => ({
         key: item.key,
@@ -1918,7 +2073,7 @@
     try {
       const data = await api("/chart/data", { method: "POST", body: request });
       if (requestId !== state.marketRequestId) return; // 已有更新的请求
-      await renderMarketWithAmv(data);
+      renderMarket(data);
     } catch (error) {
       if (requestId !== state.marketRequestId) return;
       const adjustRejected =
@@ -1935,7 +2090,7 @@
             ...(Array.isArray(data.warnings) ? data.warnings : []),
             `后端图表接口暂不支持 ${adjustLabel(request.adjust)}，已按${adjustLabel(data.adjust)}显示。`,
           ];
-          if (requestId === state.marketRequestId) await renderMarketWithAmv(data);
+          if (requestId === state.marketRequestId) renderMarket(data);
           return;
         } catch (retryError) {
           showError("market-error", retryError, "行情加载失败（复权参数不兼容）");
@@ -1952,6 +2107,7 @@
       if (blockedByAssetType) {
         try {
           const rows = await loadRawHistory(asset, dates.start, dates.end);
+          if (requestId !== state.marketRequestId) return;
           renderMarketFallback(rows, asset, dates.start, dates.end, error);
         } catch (fallbackError) {
           const combined = new Error(
@@ -2002,22 +2158,7 @@
       .filter((row) => row.trade_date && [row.open, row.high, row.low, row.close].every((value) => value !== null));
   }
 
-  async function renderMarketWithAmv(data) {
-    if ($("market-pane-amv") && $("market-pane-amv").checked) {
-      const query = [];
-      if (data.start_date) query.push(`start=${encodeURIComponent(data.start_date)}`);
-      if (data.end_date) query.push(`end=${encodeURIComponent(data.end_date)}`);
-      try {
-        data.amv = await api(`/amv/series${query.length ? "?" + query.join("&") : ""}`);
-      } catch (error) {
-        data.amv = null;
-        console.warn("0AMV 序列加载失败", error);
-      }
-    } else {
-      data.amv = null;
-    }
-    renderMarket(data);
-  }
+
 
   function renderMarket(data) {
     const candles = Array.isArray(data.candles) ? data.candles : [];
@@ -2044,9 +2185,7 @@
     ]);
 
     renderWarnings("market-warnings", data.warnings);
-    const meta = data.meta || {};
-    const paneCount = Array.isArray(data.panes) ? data.panes.length : 0;
-    renderMarketCharts(candles, data.overlays, data.panes, { panes: paneCount }, data.amv);
+    renderMarketCharts(candles, data.overlays, data.panes);
     state.marketLoadedOnce = true;
   }
 
@@ -2076,12 +2215,13 @@
     renderEquityChart("btEquity", $("bt-equity-chart"), curve, {
       metaEl: $("bt-equity-meta"),
       rangeEl: $("bt-equity-range"),
-      emptyText: "equity_curve 为空",
+      emptyText: "未记录净值曲线",
     });
+    applyEquityOverlay().catch(() => {});
     renderDrawdownChart("btDrawdown", $("bt-drawdown-chart"), curve, {
       metaEl: $("bt-dd-meta"),
       rangeEl: $("bt-dd-range"),
-      emptyText: "equity_curve 为空",
+      emptyText: "未记录回撤曲线",
     });
     syncChartGroup([state.charts.btEquity, state.charts.btDrawdown]);
   }
@@ -2131,12 +2271,7 @@
         message: "复权选择在降级模式下不生效；如需复权 K 线请等待 /chart/data 开放 index/etf。",
       },
     ]);
-    const lastCandle = candles.length ? candles[candles.length - 1] : null;
-    $("market-volume-meta").textContent =
-      lastCandle && lastCandle.volume !== undefined && lastCandle.volume !== null
-        ? `成交量 ${fmtCompact(lastCandle.volume)}`
-        : "成交量";
-    renderMarketCharts(candles, [], [], { panes: 1 });
+    renderMarketCharts(candles, [], []);
     state.marketLoadedOnce = true;
   }
 
@@ -2144,54 +2279,241 @@
   // 回测页（单标的 + 组合，统一入口 POST /backtest/run）
   // ==========================================================================
 
-  const STRATEGY_KEY_PATTERN = /^[a-z][a-z0-9_-]{1,39}$/;
+  const STRATEGY_KEY_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$/;
   const STRATEGY_SOURCE_LIMIT = 200000;
 
-  const STRATEGY_TEMPLATE = `from app.strategy.api import Strategy
+  function selectBacktestResultView(view = "overview") {
+    const available = new Set(["overview", "analysis", "trades", "positions", "config"]);
+    const selected = available.has(view) ? view : "overview";
+    document.querySelectorAll("#bt-result [data-result-view]").forEach((button) => {
+      const active = button.dataset.resultView === selected;
+      button.classList.toggle("is-active", active);
+      button.setAttribute("aria-selected", String(active));
+    });
+    document.querySelectorAll("#bt-result [data-result-panel]").forEach((panel) => {
+      panel.hidden = panel.dataset.resultPanel !== selected;
+    });
+    if (selected === "overview" && typeof window.requestAnimationFrame === "function") {
+      window.requestAnimationFrame(() => {
+        for (const chart of [state.charts.btEquity, state.charts.btDrawdown]) {
+          try { chart && chart.timeScale().fitContent(); } catch { /* chart may have been replaced */ }
+        }
+      });
+    }
+  }
 
+  function showBacktestTab(name) {
+    const names = new Set(["run", "history", "compare", "result"]);
+    const selected = names.has(name) ? name : "run";
+    const hasResult = Boolean($("bt-result") && !$("bt-result").hidden);
+    if (selected === "result" && !hasResult) return false;
+    const active = selected === "result" ? "bt-tab-result" : `bt-tab-${selected}`;
+    document.querySelectorAll("#workspace-backtest [data-backtest-tab]").forEach((button) => {
+      const isActive = button.id === active;
+      button.classList.toggle("is-active", isActive);
+      button.setAttribute("aria-selected", String(isActive));
+      if (button.dataset.backtestTab === "result") button.hidden = !hasResult;
+    });
+    document.querySelectorAll("#workspace-backtest [data-backtest-tab-panel]").forEach((panel) => {
+      panel.hidden = panel.dataset.backtestTabPanel !== selected;
+    });
+    const workspace = $("workspace-backtest");
+    if (workspace && !workspace.hidden) {
+      if (typeof workspace.scrollIntoView === "function") {
+        const scrollToWorkspace = () => workspace.scrollIntoView({ behavior: "smooth", block: "start" });
+        if (typeof window.requestAnimationFrame === "function") window.requestAnimationFrame(scrollToWorkspace);
+        else scrollToWorkspace();
+      }
+    }
+    return true;
+  }
 
-class MyStrategy(Strategy):
-    key = "my_strategy"
-    label = "我的策略"
-    params = {"window": 20}
-
-    def on_bar(self, ctx):
-        asset = ctx.assets[0]
-        window = int(self.param("window", 20))
-        history = ctx.history(asset, window + 1)
-        if len(history) < window + 1:
-            return
-        closes = history["close"].to_numpy()
-        ma_now = closes[-window:].mean()
-        ma_prev = closes[-window - 1 : -1].mean()
-        price, prev = closes[-1], closes[-2]
-        if not ctx.in_position(asset):
-            if price > ma_now and prev <= ma_prev:
-                ctx.target_weights({asset: 1.0})
-        elif price < ma_now:
-            ctx.close_all(reason="ma_break")
-`;
+  window.showBacktestTab = showBacktestTab;
 
   function bindBacktest() {
     $("backtest-form").addEventListener("submit", (event) => {
       event.preventDefault();
+      showBacktestTab("run");
       runBacktest();
     });
+    const workspaceTabs = $("workspace-backtest").querySelector(".bt-workspace-tabs");
+    if (workspaceTabs) workspaceTabs.addEventListener("click", (event) => {
+      const button = event.target.closest("[data-backtest-tab]");
+      if (button) showBacktestTab(button.dataset.backtestTab);
+    });
+    const resultTabs = $("bt-result").querySelector(".bt-result-tabs");
+    if (resultTabs) resultTabs.addEventListener("click", (event) => {
+      const button = event.target.closest("[data-result-view]");
+      if (button) selectBacktestResultView(button.dataset.resultView);
+    });
+    const reuseResult = $("bt-result-reuse");
+    if (reuseResult) reuseResult.addEventListener("click", () => {
+      try {
+        rehydrateBacktestSnapshot(state.lastBacktestResult, shortId(state.lastBacktestResult && state.lastBacktestResult.backtest_id));
+        showBacktestTab("run");
+      } catch (error) {
+        showError("bt-error", error, "复用本次配置失败");
+        showBacktestTab("run");
+      }
+    });
+    showBacktestTab("run");
     $("history-refresh").addEventListener("click", () => loadHistory({ force: true }));
-    const filter = $("history-filter");
-    if (filter) {
-      filter.addEventListener("input", () => loadHistory({ force: true, silent: true }));
+    const taskStop = $("bt-task-stop");
+    if (taskStop) taskStop.addEventListener("click", () => cancelBacktestTask().catch(() => {}));
+    const taskRetry = $("bt-task-retry");
+    if (taskRetry) taskRetry.addEventListener("click", () => retryUnconfirmedBacktestSubmission().catch(() => {}));
+    const engineRefresh = $("bt-engine-refresh");
+    if (engineRefresh) engineRefresh.addEventListener("click", () => refreshBacktestPreview({ force: true }).catch(() => {}));
+    const engineLoadDefault = $("bt-engine-load-default");
+    if (engineLoadDefault) engineLoadDefault.addEventListener("click", () => loadBacktestDefaultEnvironment().catch((error) => {
+      const status = $("bt-engine-status");
+      if (status) status.textContent = "读取统一默认失败：" + errorDetail(error);
+    }));
+    const engineHost = $("bt-engine-settings");
+    if (engineHost) {
+      engineHost.addEventListener("input", (event) => {
+        scheduleBacktestPreview();
+        try { saveBacktestEngineDraft(true, null, event.target); }
+        catch (error) { const status = $("bt-engine-status"); if (status) status.textContent = `请检查执行设置：${errorDetail(error)}`; }
+        updateBacktestEngineBrief();
+      });
+      engineHost.addEventListener("change", (event) => {
+        updateBacktestFeeScheduleVisibility();
+        scheduleBacktestPreview();
+        try { saveBacktestEngineDraft(true, null, event.target); }
+        catch (error) { const status = $("bt-engine-status"); if (status) status.textContent = `请检查执行设置：${errorDetail(error)}`; }
+        updateBacktestEngineBrief();
+      });
+      const addFeeRow = $("bt-fee-add-row");
+      if (addFeeRow) addFeeRow.addEventListener("click", (event) => {
+        addBacktestFeeScheduleRow();
+        saveBacktestEngineDraft(true, null, event.target);
+        scheduleBacktestPreview();
+      });
+      engineHost.addEventListener("click", (event) => {
+        const remove = event.target.closest("[data-fee-remove]");
+        if (!remove) return;
+        const row = remove.closest("[data-fee-row]");
+        if (row) row.remove();
+        saveBacktestEngineDraft(true, null, event.target);
+        scheduleBacktestPreview();
+      });
+    }
+    const applyJson = $("bt-params-apply-json");
+    if (applyJson) applyJson.addEventListener("click", () => {
+      try { applyBacktestJsonParams(); hideError("bt-error"); }
+      catch (error) { showError("bt-error", error, "参数 JSON 无法应用"); }
+    });
+    bindExperimentHistory();
+    const initialStrategy = currentStrategy();
+    if (initialStrategy && !state.backtestParamsActiveKey) {
+      state.backtestParamsActiveKey = universeDraftKey(initialStrategy);
     }
     $("bt-strategy").addEventListener("change", () => {
+      const previousKey = state.backtestParamsActiveKey || state.universeActiveKey;
+      saveBacktestParamsDraft(previousKey);
+      saveBacktestEngineDraft(false, previousKey);
+      const assetInput = $("bt-asset");
+      const previousUniverseKey = state.universeActiveKey;
+      if (previousUniverseKey && assetInput && !assetInput.disabled && assetInput.dataset.universeSummary !== "1") {
+        state.universeDrafts[previousUniverseKey] = assetInput.value;
+      }
+      const strategy = currentStrategy();
+      state.universeActiveKey = universeDraftKey(strategy);
+      activateBacktestParams(state.universeActiveKey);
       renderStrategyParams();
       updateStrategyDescription();
+      activateBacktestEngineDraft();
+      state.backtestPreviewHash = null;
+      state.backtestPreviewPolicy = null;
+      refreshBacktestPreview().catch(() => {});
     });
+    const saveAs = $("bt-save-as");
+    if (saveAs) saveAs.addEventListener("click", cloneStrategySource);
+    const paramsHost = $("bt-params");
+    if (paramsHost) {
+      paramsHost.addEventListener("input", () => {
+        applyUniverseMode();
+        scheduleBacktestPreview();
+        try { saveBacktestParamsDraft(); syncAdvancedParamsJson(); hideError("bt-error"); }
+        catch (error) { showError("bt-error", error, "参数无效"); }
+      });
+      paramsHost.addEventListener("change", () => {
+        applyUniverseMode();
+        scheduleBacktestPreview();
+        try { saveBacktestParamsDraft(); syncAdvancedParamsJson(); hideError("bt-error"); }
+        catch (error) { showError("bt-error", error, "参数无效"); }
+      });
+    }
+    const assetInput = $("bt-asset");
+    if (assetInput) {
+      assetInput.addEventListener("focus", () => {
+        if (assetInput.dataset.universeSummary === "1" && !assetInput.disabled) assetInput.select();
+      });
+      assetInput.addEventListener("input", () => {
+        if (assetInput.disabled) return;
+        const strategy = currentStrategy();
+        state.universeDrafts[universeDraftKey(strategy)] = assetInput.value;
+        assetInput.dataset.universeRaw = assetInput.value;
+        assetInput.dataset.universeSummary = "";
+        scheduleBacktestPreview();
+      });
+    }
+    for (const id of ["bt-start", "bt-end", "bt-initial-cash", "bt-adjust"]) {
+      const input = $(id);
+      if (!input) continue;
+      input.addEventListener("input", scheduleBacktestPreview);
+      input.addEventListener("change", scheduleBacktestPreview);
+    }
     $("history-body").addEventListener("click", (event) => {
+      const annotation = event.target.closest("[data-history-star], [data-history-note]");
+      if (annotation) {
+        editHistoryAnnotation(annotation);
+        return;
+      }
+      const stop = event.target.closest("[data-task-cancel]");
+      if (stop) {
+        event.preventDefault();
+        event.stopPropagation();
+        cancelBacktestTask(stop.dataset.taskCancel).catch(() => {});
+        return;
+      }
+      const taskReuse = event.target.closest("[data-history-task-reuse]");
+      if (taskReuse) {
+        event.preventDefault();
+        event.stopPropagation();
+        reuseHistoryTask(taskReuse.dataset.historyTaskReuse);
+        return;
+      }
+      const reuse = event.target.closest("[data-history-reuse]");
+      if (reuse) {
+        event.stopPropagation();
+        reuseHistoryRecord(reuse.dataset.historyReuse);
+        return;
+      }
+      if (event.target.closest(".history-compare-check")) return;
       const row = event.target.closest("tr[data-backtest-id]");
       if (row) openHistoryRecord(row.dataset.backtestId);
     });
     $("history-body").addEventListener("keydown", (event) => {
       if (event.key !== "Enter" && event.key !== " ") return;
+      if (event.target.closest("button, input")) return;
+      if (event.target.closest("[data-task-cancel]")) {
+        event.stopPropagation();
+        return;
+      }
+      if (event.target.closest("[data-history-task-reuse]")) {
+        event.stopPropagation();
+        return;
+      }
+      if (event.target.closest("[data-history-reuse]")) {
+        event.stopPropagation();
+        return;
+      }
+      if (event.target.matches(".history-compare-check")) {
+        event.stopPropagation();
+        return;
+      }
       const row = event.target.closest("tr[data-backtest-id]");
       if (!row) return;
       event.preventDefault();
@@ -2199,129 +2521,203 @@ class MyStrategy(Strategy):
     });
   }
 
-  // parameters 是「参数名 → 标量」的扁平字典；也兼容 {name: {default, ...}} 写法
-  function strategyParamFields(parameters) {
+  // parameters 是「参数名 → 标量」的扁平字典；也兼容 {name: {default, ...}} 写法。
+  // ui.parameters 可以给某个参数指定下拉选项，例如 rebalance: none/daily。
+  function strategyParamDefaultValue(raw) {
+    return raw && typeof raw === "object" && !Array.isArray(raw) && Object.prototype.hasOwnProperty.call(raw, "default")
+      ? raw.default : raw;
+  }
+
+  function strategyParamFields(parameters, ui, strategy, values) {
     const source = parameters && typeof parameters === "object" ? parameters : {};
-    return Object.keys(source).map((key) => {
-      const raw = source[key];
-      const spec = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : { default: raw };
-      const value = spec.default !== undefined ? spec.default : raw;
-      const numeric = typeof value === "number";
-      return {
-        key,
-        label: typeof spec.label === "string" ? spec.label : key,
-        value: value === null || value === undefined ? "" : value,
-        type: numeric ? "number" : "text",
-        step: numeric && !Number.isInteger(value) ? "0.001" : "1",
-      };
-    });
+    const metas = ui && ui.parameters && typeof ui.parameters === "object" ? ui.parameters : {};
+    return Object.keys(source)
+      .filter((key) => !GLOBAL_PARAM_KEYS.has(key))
+      .filter((key) => !(metas[key] && metas[key].hidden))
+      .map((key) => {
+        const raw = values && Object.prototype.hasOwnProperty.call(values, key) ? values[key] : source[key];
+        const spec = source[key] && typeof source[key] === "object" && !Array.isArray(source[key]) ? source[key] : { default: source[key] };
+        const meta = metas[key] && typeof metas[key] === "object" ? metas[key] : {};
+        const hasDraftValue = !!values && Object.prototype.hasOwnProperty.call(values, key);
+        const sourceDefault = !hasDraftValue || raw === source[key];
+        const value = raw === source[key] ? (spec.default !== undefined ? spec.default : raw) : raw;
+        const defaultValue = strategyParamDefaultValue(source[key]);
+        const label =
+          (typeof meta.label === "string" && meta.label.trim()) ||
+          (typeof spec.label === "string" && spec.label.trim()) ||
+          PARAM_LABELS[key] ||
+          key;
+        const type = String(meta.type || (typeof defaultValue === "boolean" ? "boolean" : typeof defaultValue === "number" ? "number" : "text"));
+        const numeric = ["number", "integer", "percent", "ratio_percent", "money_yi"].includes(type);
+        const scale = Number(meta.scale) > 0 ? Number(meta.scale) : 1;
+        let displayValue = value === null || value === undefined ? "" : value;
+        if (meta.blank_value !== undefined && Number(value) === Number(meta.blank_value)) displayValue = "";
+        else if (type === "weights") displayValue = strategyWeightValues(value, meta, sourceDefault);
+        else if (numeric && Number.isFinite(Number(value))) displayValue = Number(value) * scale;
+        let options = Array.isArray(meta.options)
+          ? meta.options
+              .filter((option) => option !== null && option !== undefined)
+              .map((option) =>
+                option && typeof option === "object"
+                  ? {
+                      value: String(option.value ?? ""),
+                      label: String(option.label ?? option.value ?? ""),
+                    }
+                  : { value: String(option), label: String(option) },
+              )
+          : null;
+        let optionValue = value === null || value === undefined ? "" : String(value);
+        if (!options && (type === "boolean" || typeof defaultValue === "boolean")) {
+          options = [
+            { value: "true", label: "是" },
+            { value: "false", label: "否" },
+          ];
+        }
+        if (options && options.length && type !== "weights") {
+          if (!options.some((option) => option.value === optionValue)) {
+            options.push({ value: optionValue, label: optionValue || "（空）" });
+          }
+        } else if (!options || !options.length) {
+          options = null;
+        }
+        return {
+          key,
+          label,
+          showKey: !meta.label && label !== key,
+          value: type === "weights" ? displayValue : numeric ? String(displayValue) : optionValue,
+          type: options ? "select" : numeric ? "number" : type,
+          paramType: type,
+          group: String(meta.group || "基础参数"),
+          unit: String(meta.unit || ""),
+          description: String(meta.description || ""),
+          scale,
+          step: meta.step === undefined ? (type === "integer" ? "1" : "any") : String(meta.step),
+          min: meta.min === undefined ? null : String(meta.min),
+          max: meta.max === undefined ? null : String(meta.max),
+          blankValue: meta.blank_value,
+          options,
+        };
+      });
+  }
+
+  function strategyWeightValues(value, meta = {}, sourceDefault = true) {
+    const options = Array.isArray(meta.options) ? meta.options : [];
+    const keys = options.map((option) => String(option && typeof option === "object" ? option.value : option));
+    const weights = Object.create(null);
+    for (const key of keys) weights[key] = 0;
+    if (value && typeof value === "object" && !Array.isArray(value)) {
+      for (const key of keys) if (Number.isFinite(Number(value[key]))) weights[key] = Number(value[key]);
+    } else {
+      const raw = String(value ?? "").replace(/[，；;]/g, ",");
+      for (const part of raw.split(",")) {
+        const [key, amount] = part.split(":").map((item) => String(item || "").trim());
+        if (key && keys.includes(key) && Number.isFinite(Number(amount))) weights[key] = Number(amount);
+      }
+    }
+    const total = Object.values(weights).reduce((sum, item) => sum + item, 0);
+    const scale = Number(meta.scale) > 0 ? Number(meta.scale) : 100;
+    const sourceFractions = sourceDefault && total <= 1.000000001;
+    for (const key of keys) weights[key] = Number((weights[key] * (sourceFractions ? scale : 1)).toFixed(6));
+    return weights;
   }
 
   function normalizeStrategyList(data) {
     const payload = data && typeof data === "object" ? data : {};
-    const builtinRaw = Array.isArray(payload.strategies) ? payload.strategies : [];
-    const userRaw = Array.isArray(payload.user) ? payload.user : [];
-    const builtin = builtinRaw
-      .filter((item) => item && typeof item.name === "string")
+    const rows = Array.isArray(payload.strategies) ? payload.strategies : [];
+    return rows
+      .filter((item) => item && typeof (item.key || item.name) === "string")
       .map((item) => ({
-        name: item.name,
-        label: STRATEGY_LABELS[item.name] || item.name,
+        name: String(item.key || item.name),
+        label: String(item.label || item.display_name || item.key || item.name),
         description: typeof item.description === "string" ? item.description : "",
-        strategy_type: item.strategy_type || "",
-        params: item.parameters && typeof item.parameters === "object" ? item.parameters : {},
-        builtin: true,
-      }));
-    const user = userRaw
-      .filter((item) => item && typeof item.key === "string")
-      .map((item) => ({
-        name: item.key,
-        label: item.label || item.key,
-        description: typeof item.description === "string" ? item.description : "",
-        params: item.params && typeof item.params === "object" ? item.params : {},
-        error: typeof item.error === "string" ? item.error : "",
+        params: item.default_params || item.parameters || item.params || {},
+        requirements: item.requirements && typeof item.requirements === "object" ? item.requirements : {},
+        ui: item.ui && typeof item.ui === "object" ? item.ui : {},
         source_bytes: Number(item.source_bytes) || 0,
-        builtin: false,
+        source_hash: String(item.source_hash || ""),
+        editable: item.editable !== false,
       }));
-    return { builtin, user };
   }
 
   async function loadStrategies() {
+    if (state.strategiesLoadingPromise) return state.strategiesLoadingPromise;
+    const pending = loadStrategiesCatalog();
+    state.strategiesLoadingPromise = pending;
+    try {
+      return await pending;
+    } finally {
+      if (state.strategiesLoadingPromise === pending) state.strategiesLoadingPromise = null;
+    }
+  }
+
+  async function loadStrategiesCatalog() {
     const badge = $("bt-strategy-source");
-    let builtin = [];
-    let user = [];
+    const select = $("bt-strategy");
+    const previous = select ? select.value : "";
     let online = false;
     let lastError = null;
     try {
       const data = await api("/strategies");
-      const normalized = normalizeStrategyList(data);
-      builtin = normalized.builtin;
-      user = normalized.user;
+      state.strategies = normalizeStrategyList(data);
       online = true;
     } catch (error) {
       lastError = error;
       console.warn("策略列表接口失败", errorDetail(error));
+      state.strategies = [];
     }
-    if (!builtin.length) {
-      builtin = FALLBACK_STRATEGIES.map((item) => ({
-        name: item.name,
-        label: STRATEGY_LABELS[item.name] || item.display_name || item.name,
-        description: item.description || "",
-        params: item.default_params || {},
-        builtin: true,
-      }));
-    }
-    state.strategies = builtin;
-    state.userStrategies = user;
     state.strategiesLoaded = true;
-    state.strategySource = online ? "online" : "fallback";
+    state.strategySource = online ? "online" : "unavailable";
 
     if (badge) {
       if (online) {
-        badge.textContent = `GET /strategies · 我的 ${user.length} 个`;
+        badge.textContent = `${state.strategies.length} 个可编辑策略源`;
         badge.dataset.tone = "ok";
         badge.title = "";
       } else {
-        badge.textContent = "内置回退";
-        badge.dataset.tone = "warn";
+        badge.textContent = "策略源暂不可用";
+        badge.dataset.tone = "bad";
         badge.title = lastError ? `列表接口不可用：${errorDetail(lastError)}` : "";
       }
     }
 
-    const select = $("bt-strategy");
-    const previous = select.value;
-    const options = builtin
-      .map((item) => `<option value="${escapeHtml(item.name)}">${escapeHtml(item.label)}</option>`)
-      .concat(
-        user.map(
-          (item) =>
-            `<option value="user:${escapeHtml(item.name)}">我的 · ${escapeHtml(item.label)}</option>`,
-        ),
-      );
-    select.innerHTML = options.join("");
-    if (previous && Array.from(select.options).some((item) => item.value === previous)) {
-      select.value = previous;
+    if (select) {
+      const selectedAtCompletion = select.value || previous;
+      select.innerHTML = state.strategies.map((item) =>
+        `<option value="${escapeHtml(item.name)}">${escapeHtml(item.label)}</option>`).join("");
+      if (state.strategies.some((item) => item.name === selectedAtCompletion)) select.value = selectedAtCompletion;
+      else if (state.strategies.some((item) => item.name === previous)) select.value = previous;
+      else if (state.strategies.length) select.value = state.strategies[0].name;
+      else select.value = "";
+      state.universeActiveKey = universeDraftKey(currentStrategy());
+      activateBacktestParams(state.universeActiveKey);
     }
-    if (!select.value && select.options.length) select.value = select.options[0].value;
 
     renderStrategyParams();
     updateStrategyDescription();
     renderStrategyList();
+    if ($("bt-engine-settings") && !state.backtestPreviewHash) refreshBacktestPreview().catch(() => {});
 
-    // 首次进入策略页时自动选中第一个可编辑策略（没有自定义策略就选第一个内置）
-    if (state.route === "strategies" && !state.selectedStrategy) {
-      const first = state.userStrategies[0] || state.strategies[0];
-      if (first) selectStrategy(first.name, !state.userStrategies.length).catch(() => {});
+    if (state.route === "strategies" && !state.selectedStrategy && state.strategies.length) {
+      selectStrategy(state.strategies[0].name).catch(() => {});
     }
   }
 
   function currentStrategy() {
-    const value = String($("bt-strategy").value || "");
-    const name = value.startsWith("user:") ? value.slice(5) : value;
-    return (
-      state.strategies.find((item) => item.name === name) ||
-      state.userStrategies.find((item) => item.name === name) ||
-      null
-    );
+    const name = String($("bt-strategy").value || "");
+    return state.strategies.find((item) => item.name === name) || null;
+  }
+
+  function activateBacktestParams(strategyKey) {
+    const input = $("bt-params-json");
+    const key = String(strategyKey || "__default");
+    const drafts = state.backtestParamsDrafts || (state.backtestParamsDrafts = Object.create(null));
+    const previousKey = state.backtestParamsActiveKey;
+    if (input && previousKey && previousKey !== key) drafts[previousKey] = input.value;
+    if (input && previousKey !== key) {
+      if (!previousKey && input.value) drafts[key] = input.value;
+      input.value = Object.prototype.hasOwnProperty.call(drafts, key) ? drafts[key] : "";
+    }
+    state.backtestParamsActiveKey = key;
   }
 
   function scopeLabel(scope) {
@@ -2340,53 +2736,371 @@ class MyStrategy(Strategy):
 
   function strategyLabel(name) {
     const key = String(name || "");
-    const strategy =
-      state.strategies.find((item) => item.name === key) ||
-      state.userStrategies.find((item) => item.name === key);
+    const strategy = state.strategies.find((item) => item.name === key);
     return strategy ? strategy.label : STRATEGY_LABELS[key] || key || "—";
+  }
+
+  function syncStrategyActions(strategy) {
+    const save = $("bt-save-as");
+    if (save) save.hidden = !strategy;
+  }
+
+  async function cloneStrategySource() {
+    const strategy = currentStrategy();
+    if (!strategy) return;
+    const dialog = $("strategy-save-as-dialog");
+    if (!dialog) return;
+    $("strategy-save-as-key").value = "my_strategy_copy";
+    $("strategy-save-as-label").value = `${strategy.label || strategy.name} 副本`;
+    const error = $("strategy-save-as-error");
+    if (error) {
+      error.hidden = true;
+      error.textContent = "";
+    }
+    dialog.showModal();
+  }
+
+  async function submitStrategyClone(event) {
+    if (event && event.preventDefault) event.preventDefault();
+    const strategy = currentStrategy();
+    if (!strategy) return;
+    const key = String($("strategy-save-as-key").value || "").trim();
+    const label = String($("strategy-save-as-label").value || "").trim();
+    const errorBox = $("strategy-save-as-error");
+    const reportError = (message) => {
+      if (errorBox) {
+        errorBox.textContent = message;
+        errorBox.hidden = false;
+      }
+    };
+    if (!STRATEGY_KEY_PATTERN.test(key) || key === "." || key === "..") {
+      reportError("策略 key 格式不正确；需以字母或数字开头，可含 . _ -，最多 80 字。");
+      return;
+    }
+    if (state.strategies.some((item) => item.name === key)) {
+      reportError(`策略 KEY ${key} 已存在，请换一个新 KEY。`);
+      return;
+    }
+    if (!label) {
+      reportError("策略名称不能为空。");
+      return;
+    }
+
+    await withButton($("strategy-save-as-submit"), "另存中…", async () => {
+      try {
+        // Capture exactly the effective UI and JSON override values before any catalog refresh.
+        const params = collectParams();
+        const data = await api(`/strategies/${encodeURIComponent(strategy.name)}`);
+        const source = String(data && data.source || "");
+        if (!source.trim()) throw new Error("策略源码为空，无法另存。");
+        const validated = await api("/strategies/validate", {
+          method: "POST",
+          body: { source, key, label, params },
+          timeout: 60000,
+        });
+        if (!(validated && (validated.valid === true || validated.ok === true))) {
+          const errors = Array.isArray(validated && validated.errors) ? validated.errors.join("；") : "源码校验未通过";
+          throw new Error(errors);
+        }
+        if (typeof validated.source !== "string") throw new Error("校验响应没有规范化源码。");
+        const created = await api("/strategies", {
+          method: "POST",
+          body: { key, source: validated.source },
+          timeout: 60000,
+        });
+        const createdKey = created && created.strategy && created.strategy.key || key;
+        $("strategy-save-as-dialog").close();
+        delete state.backtestParamsDrafts[createdKey];
+        delete state.universeDrafts[createdKey];
+        if (errorBox) {
+          errorBox.hidden = true;
+          errorBox.textContent = "";
+        }
+        await loadStrategies();
+        const select = $("bt-strategy");
+        if (select && state.strategies.some((item) => item.name === createdKey)) {
+          select.value = createdKey;
+          select.dispatchEvent(new Event("change", { bubbles: true }));
+        }
+        toast(`已另存策略源码 ${createdKey}`, "ok");
+      } catch (error) {
+        reportError(errorDetail(error));
+      }
+    });
+  }
+
+  function bindStrategyCloneDialog() {
+    const form = $("strategy-save-as-form");
+    const dialog = $("strategy-save-as-dialog");
+    if (!form || !dialog || form.dataset.cloneBound === "1") return;
+    form.dataset.cloneBound = "1";
+    form.addEventListener("submit", submitStrategyClone);
+    const cancel = $("strategy-save-as-cancel");
+    if (cancel) cancel.addEventListener("click", () => dialog.close());
   }
 
   function renderStrategyParams() {
     const host = $("bt-params");
     if (!host) return;
     const strategy = currentStrategy();
-    const fields = strategy ? strategyParamFields(strategy.params) : [];
+    syncStrategyActions(strategy);
+    const values = strategy && state.backtestParamValuesDrafts && state.backtestParamValuesDrafts[strategy.name];
+    const fields = strategy ? strategyParamFields(strategy.params, strategy.ui, strategy, values) : [];
     if (!fields.length) {
       host.innerHTML = '<p class="inline-hint">该策略没有声明参数，将使用默认值。</p>';
+      applyUniverseMode();
       return;
     }
-    host.innerHTML = fields
-      .map(
-        (field) => `<label class="field param-field">
-        <span>${escapeHtml(field.label)}</span>
-        <input data-param="${escapeHtml(field.key)}" type="${field.type}" step="${field.step}" value="${escapeHtml(String(field.value))}" spellcheck="false" autocomplete="off">
-      </label>`,
-      )
-      .join("");
+    const groups = new Map();
+    for (const field of fields) {
+      if (!groups.has(field.group)) groups.set(field.group, []);
+      groups.get(field.group).push(field);
+    }
+    host.innerHTML = Array.from(groups, ([group, groupFields]) => `
+      <details class="param-group" open>
+        <summary>${escapeHtml(group)} <span>${groupFields.length} 项</span></summary>
+        <div class="param-group-grid">${groupFields.map((field) => {
+          let control;
+          if (field.paramType === "weights") {
+            control = `<div class="param-weight-list">${field.options.map((option) => {
+              const weightKey = option.value;
+              const weightValue = field.value && field.value[weightKey] !== undefined ? field.value[weightKey] : 0;
+              return `<label class="param-weight-field"><span>${escapeHtml(option.label)}</span><span class="param-input-unit"><input data-param="${escapeHtml(field.key)}" data-param-type="weights" data-weight-key="${escapeHtml(weightKey)}" type="number" min="0" max="100" step="0.1" value="${escapeHtml(String(weightValue))}" inputmode="decimal"><em>%</em></span></label>`;
+            }).join("")}</div>`;
+          } else if (field.options) {
+            control = `<select data-param="${escapeHtml(field.key)}" data-param-type="${escapeHtml(field.paramType)}">${field.options
+              .map((option) => `<option value="${escapeHtml(option.value)}"${option.value === field.value ? " selected" : ""}>${escapeHtml(option.label)}</option>`)
+              .join("")}</select>`;
+          } else {
+            const min = field.min === null ? "" : ` min="${escapeHtml(field.min)}"`;
+            const max = field.max === null ? "" : ` max="${escapeHtml(field.max)}"`;
+            control = `<span class="param-input-unit"><input data-param="${escapeHtml(field.key)}" data-param-type="${escapeHtml(field.paramType)}" data-param-scale="${field.scale}" type="${field.type}" step="${escapeHtml(field.step)}"${min}${max} value="${escapeHtml(String(field.value))}" spellcheck="false" autocomplete="off"${field.type === "number" ? ' inputmode="decimal"' : ""}>${field.unit ? `<em>${escapeHtml(field.unit)}</em>` : ""}</span>`;
+          }
+          return `<label class="field param-field">
+            <span>${escapeHtml(field.label)}${field.showKey ? ` <span class="param-key">（${escapeHtml(field.key)}）</span>` : ""}</span>
+            ${control}
+            ${field.description ? `<small class="param-description">${escapeHtml(field.description)}</small>` : ""}
+          </label>`;
+        }).join("")}</div>
+      </details>`).join("");
+    applyUniverseMode();
   }
 
-  function collectParams() {
+  // Universe behavior comes from the same DecisionStrategy.requirements() declaration as the API.
+  function strategyUniverseConfig(strategy) {
+    const requirements = strategy && strategy.requirements || {};
+    const assets = Array.isArray(requirements.assets)
+      ? requirements.assets.filter((asset) => typeof asset === "string" && asset.trim())
+      : [];
+    if (assets.length) {
+      return {
+        mode: "fixed", assets,
+        hint: `使用源码固定的 ${assets.length} 个标的；回测范围仍会保留完整代码。`,
+      };
+    }
+    if (requirements.universe === "all_a") {
+      return {
+        mode: "input",
+        required: false,
+        placeholder: "留空使用本地全 A；输入代码可限定回测子集",
+        hint: "留空时使用源码声明的本地全 A；输入代码会只回测该子集。",
+      };
+    }
+    return {
+      mode: "input",
+      required: true,
+      placeholder: "输入代码，可用逗号分隔多个",
+      hint: "当前源码声明需要显式标的。",
+    };
+  }
+
+  function universeDraftKey(strategy) {
+    return strategy && strategy.name ? strategy.name : "__default";
+  }
+
+  function universeDefault(config) {
+    return typeof config.default === "string"
+      ? config.default
+      : "";
+  }
+
+  function applyUniverseMode() {
+    const input = $("bt-asset");
+    if (!input) return;
+    const label = $("bt-universe-label");
+    const hint = $("bt-asset-hint");
+    const strategy = currentStrategy();
+    const config = strategyUniverseConfig(strategy);
+    const key = universeDraftKey(strategy);
+    input.disabled = config.mode === "fixed";
+    input.required = config.mode !== "fixed" && config.required !== false;
+    input.placeholder = config.mode === "fixed" ? "源码固定范围" : config.placeholder;
+    const hasDraft = Object.prototype.hasOwnProperty.call(state.universeDrafts, key);
+    const raw = hasDraft ? state.universeDrafts[key] : universeDefault(config);
+    const rawText = Array.isArray(raw) ? raw.join(",") : String(raw || "");
+    input.dataset.universeRaw = config.mode === "fixed" && !rawText ? config.assets.join(",") : rawText;
+    input.dataset.universeSummary = "";
+    if (config.mode === "fixed") {
+      input.value = `固定组合 · ${config.assets.length} 个标的`;
+      input.dataset.universeSummary = "1";
+    } else if (rawText.length > 180) {
+      const count = rawText.split(",").filter(Boolean).length;
+      input.value = `已指定 ${count} 只 · 聚焦后调整`;
+      input.dataset.universeSummary = "1";
+    } else {
+      input.value = rawText;
+    }
+    if (label) label.textContent = config.mode === "fixed" ? "固定范围" : "标的范围";
+    if (hint) {
+      const summaryHint = input.dataset.universeSummary === "1" && config.mode !== "fixed"
+        ? "已保留历史完整标的；聚焦输入框后可调整，清空后按策略默认范围运行。"
+        : config.hint;
+      hint.textContent = summaryHint || "";
+      hint.hidden = !summaryHint;
+    }
+  }
+
+  function backtestUniverse(strategy, typedValue) {
+    const config = strategyUniverseConfig(strategy);
+    const key = universeDraftKey(strategy);
+    const draft = state.universeDrafts && state.universeDrafts[key];
+    if (config.mode === "fixed") {
+      const raw = draft === undefined || draft === null || draft === "" ? config.assets : draft;
+      return parseUniverse(Array.isArray(raw) ? raw.join(",") : raw);
+    }
+    if (draft !== undefined && draft !== null && typedValue && /^已指定 \d+ 只/.test(typedValue)) {
+      return parseUniverse(Array.isArray(draft) ? draft.join(",") : draft);
+    }
+    return parseUniverse(typedValue);
+  }
+
+  function compatibleStrategyParams(params, strategy) {
+    const result = { ...params };
+    const declared = (strategy && strategy.params) || {};
+    // 旧历史中的服务器数据路径已由引擎统一管理，不再作为策略参数复用。
+    for (const key of ["amv_path", "calendar_path"]) {
+      if (!Object.prototype.hasOwnProperty.call(declared, key)) delete result[key];
+    }
+    return result;
+  }
+
+  function saveBacktestParamsDraft(strategyKey) {
+    const key = String(strategyKey || state.backtestParamsActiveKey || currentStrategy() && currentStrategy().name || "");
+    const strategy = state.strategies.find((item) => item.name === key) || currentStrategy();
+    if (!strategy) return;
+    const values = collectParams(strategy);
+    state.backtestParamValuesDrafts = state.backtestParamValuesDrafts || Object.create(null);
+    state.backtestParamValuesDrafts[key] = values;
+    state.backtestParamsDrafts[key] = JSON.stringify(values, null, 2);
+  }
+
+  function syncAdvancedParamsJson() {
+    const input = $("bt-params-json");
+    if (!input) return;
+    const params = collectParams();
+    input.value = JSON.stringify(params, null, 2);
+  }
+
+  function applyBacktestJsonParams() {
+    const strategy = currentStrategy();
+    if (!strategy) throw new Error("请选择策略后再应用参数。");
+    const input = $("bt-params-json");
+    const extra = readJsonParams(input ? input.value : "") || {};
+    const params = Object.assign({}, collectParams(), extra);
+    const host = $("bt-params");
+    if (host) {
+      for (const [key, value] of Object.entries(params)) setStrategyParamControlValue(key, value, strategy);
+    }
+    const visible = new Set(Array.from(host ? host.querySelectorAll("input[data-param], select[data-param]") : []).map((control) => control.dataset.param));
+    const remainder = Object.fromEntries(Object.entries(params).filter(([key]) => !visible.has(key)));
+    if (input) input.value = JSON.stringify(remainder, null, 2);
+    saveBacktestParamsDraft(strategy.name);
+    scheduleBacktestPreview();
+  }
+
+  function setStrategyParamControlValue(key, value, strategy = currentStrategy()) {
+    const host = $("bt-params");
+    if (!host) return;
+    const controls = Array.from(host.querySelectorAll("input[data-param], select[data-param]")).filter((control) => control.dataset.param === key);
+    if (!controls.length) return;
+    const field = strategyParamFields(strategy && strategy.params, strategy && strategy.ui, strategy)
+      .find((item) => item.key === key);
+    if (field && field.paramType === "weights") {
+      const display = strategyWeightValues(value, (strategy.ui && strategy.ui.parameters || {})[key] || {}, true);
+      for (const control of controls) {
+        if (control.dataset.weightKey) control.value = String(display[control.dataset.weightKey] ?? 0);
+      }
+      return;
+    }
+    if (field && field.options && !field.options.some((option) => option.value === String(value))) {
+      throw new Error(`参数 ${key} 的选项无效：${value}`);
+    }
+    const raw = value === null || value === undefined ? "" : String(value);
+    for (const control of controls) {
+      if (field && field.blankValue !== undefined && Number(value) === Number(field.blankValue)) control.value = "";
+      else if (field && field.scale !== 1 && Number.isFinite(Number(value))) control.value = String(Number(value) * field.scale);
+      else control.value = raw;
+    }
+  }
+
+  function collectParams(strategyOverride) {
     const host = $("bt-params");
     const params = Object.create(null);
-    const strategy = currentStrategy();
+    const visibleParamKeys = new Set();
+    const strategy = strategyOverride || currentStrategy();
+    const uiParams = strategy && strategy.ui && strategy.ui.parameters || {};
+    const weightValues = Object.create(null);
     if (host) {
-      for (const input of host.querySelectorAll("input[data-param]")) {
-        const key = input.dataset.param;
-        const raw = String(input.value || "").trim();
+      for (const control of host.querySelectorAll("input[data-param], select[data-param]")) {
+        const key = control.dataset.param;
+        visibleParamKeys.add(key);
+        const raw = String(control.value ?? "").trim();
+        const meta = uiParams[key] && typeof uiParams[key] === "object" ? uiParams[key] : {};
+        const type = String(control.dataset.paramType || meta.type || "");
+        if (type === "weights" && control.dataset.weightKey) {
+          const amount = raw === "" ? 0 : Number(raw);
+          if (!Number.isFinite(amount) || amount < 0) throw new Error(`参数 ${key} 中的权重必须是非负数字，收到：${raw}`);
+          (weightValues[key] || (weightValues[key] = Object.create(null)))[control.dataset.weightKey] = amount;
+          continue;
+        }
         if (!raw) continue;
-        const original = strategy && strategy.params ? strategy.params[key] : undefined;
-        if (typeof original === "number") {
-          const value = Number(raw);
+        const rawOriginal = strategy && strategy.params ? strategy.params[key] : undefined;
+        const original = strategyParamDefaultValue(rawOriginal);
+        if (meta.blank_value !== undefined && Number(raw) === Number(meta.blank_value)) continue;
+        if (type === "boolean" || typeof original === "boolean") {
+          params[key] = raw === "true";
+        } else if (["number", "integer", "percent", "ratio_percent", "money_yi"].includes(type) || typeof original === "number") {
+          const entered = Number(raw);
+          const scale = Number(meta.scale) > 0 ? Number(meta.scale) : 1;
+          const value = entered / scale;
           if (!Number.isFinite(value)) throw new Error(`参数 ${key} 必须是数字，收到：${raw}`);
+          if (type === "integer" && !Number.isInteger(value)) throw new Error(`参数 ${key} 必须是整数，收到：${raw}`);
+          if (meta.min !== undefined && entered < Number(meta.min)) throw new Error(`参数 ${key} 不能小于 ${meta.min}`);
+          if (meta.max !== undefined && entered > Number(meta.max)) throw new Error(`参数 ${key} 不能大于 ${meta.max}`);
           params[key] = value;
         } else {
           params[key] = raw;
         }
       }
     }
+    for (const [key, values] of Object.entries(weightValues)) {
+      const meta = uiParams[key] || {};
+      const options = Array.isArray(meta.options) ? meta.options : [];
+      params[key] = options.map((option) => {
+        const weightKey = String(option && typeof option === "object" ? option.value : option);
+        const value = Number(values[weightKey] || 0);
+        return `${weightKey}:${value}`;
+      }).join(",");
+    }
     const extra = readJsonParams($("bt-params-json").value);
-    if (extra) Object.assign(params, extra);
-    return params;
+    if (extra) {
+      for (const [key, value] of Object.entries(extra)) {
+        if (!Object.prototype.hasOwnProperty.call(params, key) && !visibleParamKeys.has(key)) params[key] = value;
+      }
+    }
+    // 全局字段只认表单，避免高级 JSON 又塞一份 initial_cash 进来
+    for (const key of GLOBAL_PARAM_KEYS) delete params[key];
+    return compatibleStrategyParams(params, strategy);
   }
 
   function updateStrategyDescription() {
@@ -2397,22 +3111,27 @@ class MyStrategy(Strategy):
       el.textContent = "暂无可用策略";
       return;
     }
-    if (strategy.builtin) {
-      el.textContent =
-        strategy.description || `内置策略 ${strategy.label} · 参数来自 GET /strategies 的 parameters。`;
-      return;
-    }
-    const bytes = strategy.source_bytes ? `${strategy.source_bytes} 字节` : "未记录字节数";
-    el.textContent = `${strategy.description || "我的策略"} · ${bytes}${strategy.error ? ` · 校验错误：${strategy.error}` : ""}`;
+    const fields = Object.keys(strategy.params || {}).length;
+    const scope = strategyScopeSummary(strategy);
+    el.textContent = [strategy.description || strategy.label, scope, `${fields} 个参数`].filter(Boolean).join(" · ");
+  }
+
+  function strategyScopeSummary(strategy) {
+    const requirements = strategy && strategy.requirements || {};
+    const assets = Array.isArray(requirements.assets) ? requirements.assets.filter(Boolean) : [];
+    if (assets.length) return "组合范围由策略确定";
+    if (requirements.universe === "all_a") return "全 A · 可选自选范围";
+    return "需指定标的";
   }
 
   function parseUniverse(raw) {
+    if (!String(raw || "").trim()) return [];
     return parseAssetList(raw).map((asset) => `${asset.asset_type}:${asset.code}`);
   }
 
-  // 共享的表单 → POST /backtest/run body 组装（回测页与策略页共用）
-  function backtestBody(strategyRef, form) {
-    const body = { strategy: strategyRef, universe: parseUniverse(form.universe) };
+  // 由回测页统一组装三块配置。
+  function backtestGlobalBody(form) {
+    const body = {};
     const start = String(form.start || "").trim();
     const end = String(form.end || "").trim();
     if (start) body.start_date = requireDate(start, "开始日期");
@@ -2428,34 +3147,612 @@ class MyStrategy(Strategy):
     return body;
   }
 
+  function backtestBody(strategyRef, form) {
+    const strategy = strategyRef && state.strategies && state.strategies.find((item) => item.name === strategyRef.name);
+    return Object.assign(
+      { strategy: strategyRef, universe: backtestUniverse(strategy, form.universe) },
+      backtestGlobalBody(form),
+    );
+  }
+
+  function normalizeEngineEnvironment(value) {
+    const source = value && typeof value === "object" ? value : {};
+    const rawCost = source.cost && typeof source.cost === "object" ? source.cost : {};
+    const number = (name, candidate) => {
+      if (typeof candidate !== "number" || !Number.isFinite(candidate) || candidate < 0) {
+        throw new Error(`${name} 必须是非负有限数`);
+      }
+      return candidate;
+    };
+    const cost = {
+      commission_bps: number("基础佣金", rawCost.commission_bps),
+      fixed_fee: number("固定费用", rawCost.fixed_fee),
+      min_commission: number("最低佣金", rawCost.min_commission),
+      stamp_duty_bps: number("印花税", rawCost.stamp_duty_bps),
+      slippage_bps: number("价格滑点", rawCost.slippage_bps),
+      lot_size: number("整手数量", rawCost.lot_size),
+      allow_fractional: rawCost.allow_fractional,
+    };
+    if (!Number.isInteger(cost.lot_size) || cost.lot_size < 1) throw new Error("整手数量必须是正整数");
+    if (typeof cost.allow_fractional !== "boolean") throw new Error("碎股设置必须是布尔值");
+    if (cost.slippage_bps !== 0) throw new Error("当前成交模型只支持零价格滑点");
+    const modelId = source.model_id;
+    const modelVersion = source.model_version;
+    if (modelId !== "daily_ohlc_exact" || modelVersion !== 1) throw new Error("当前只支持 daily_ohlc_exact v1 成交模型");
+    const feeSchedule = Array.isArray(source.fee_schedule) ? source.fee_schedule.map((entry, index) => {
+      const row = entry && typeof entry === "object" ? entry : {};
+      const effectiveDate = String(row.effective_date || "");
+      if (!/^\d{8}$/.test(effectiveDate)) throw new Error(`费率行 ${index + 1} 的生效日期必须是 YYYYMMDD`);
+      return {
+        effective_date: effectiveDate,
+        buy_bps: number(`费率行 ${index + 1} 买入费率`, row.buy_bps),
+        sell_bps: number(`费率行 ${index + 1} 卖出费率`, row.sell_bps),
+      };
+    }) : null;
+    if (!feeSchedule) throw new Error("费率表格式无效");
+    const choices = {
+      insufficient_cash: ["resize", "reject"],
+      settlement: ["T0", "T1"],
+      missing_bar: ["wait", "reject"],
+      zero_volume: ["block", "ignore"],
+      missing_volume: ["allow", "block"],
+      terminal: ["mark", "liquidate"],
+    };
+    const environment = {
+      cost, fee_schedule: feeSchedule, model_id: modelId, model_version: modelVersion,
+    };
+    for (const [key, values] of Object.entries(choices)) {
+      if (!values.includes(source[key])) throw new Error(`${key} 设置无效`);
+      environment[key] = source[key];
+    }
+    return environment;
+  }
+
+  function serializeEngineEnvironment(environment) {
+    const value = normalizeEngineEnvironment(environment);
+    return {
+      cost: {
+        commission_bps: value.cost.commission_bps,
+        fixed_fee: value.cost.fixed_fee,
+        min_commission: value.cost.min_commission,
+        stamp_duty_bps: value.cost.stamp_duty_bps,
+        slippage_bps: value.cost.slippage_bps,
+        lot_size: value.cost.lot_size,
+        allow_fractional: value.cost.allow_fractional,
+      },
+      fee_schedule: value.fee_schedule.map((entry) => ({ ...entry })),
+      model_id: value.model_id,
+      model_version: value.model_version,
+      insufficient_cash: value.insufficient_cash,
+      settlement: value.settlement,
+      missing_bar: value.missing_bar,
+      zero_volume: value.zero_volume,
+      missing_volume: value.missing_volume,
+      terminal: value.terminal,
+    };
+  }
+
+  function engineEnvironmentFromPolicy(policy) {
+    const source = policy && typeof policy === "object" ? policy : {};
+    const rawCost = source.cost && typeof source.cost === "object" ? source.cost : {};
+    const cost = { ...rawCost };
+    // Canonical schema-v2 records written before fixed_fee existed mean zero.
+    if (!Object.prototype.hasOwnProperty.call(cost, "fixed_fee")) cost.fixed_fee = 0;
+    return normalizeEngineEnvironment({
+      cost,
+      fee_schedule: source.fee_schedule,
+      model_id: source.model_id,
+      model_version: source.model_version,
+      insufficient_cash: source.insufficient_cash,
+      settlement: source.settlement,
+      missing_bar: source.missing_bar,
+      zero_volume: source.zero_volume,
+      missing_volume: source.missing_volume,
+      terminal: source.terminal,
+    });
+  }
+
+  function engineOverridesFromPolicy(policy) {
+    const environment = engineEnvironmentFromPolicy(policy);
+    const { model_id, model_version, ...overrides } = environment;
+    const { slippage_bps, ...cost } = overrides.cost;
+    return { ...overrides, cost };
+  }
+
+  function readEngineEnvironmentForm(prefix, baseline) {
+    const source = normalizeEngineEnvironment(baseline);
+    const input = (name) => $(`${prefix}-${name}`);
+    const number = (name, fallback) => {
+      const node = input(name);
+      const raw = String(node && node.value !== undefined ? node.value : "").trim();
+      if (!raw) throw new Error(`${name} 不能为空`);
+      const value = Number(raw);
+      if (!Number.isFinite(value)) throw new Error(`${name} 必须是数字`);
+      return value;
+    };
+    const mode = input("fee-mode");
+    const rows = input("fee-schedule-rows");
+    const schedule = mode && mode.value === "schedule" && rows
+      ? Array.from(rows.querySelectorAll("[data-fee-row]")).map((row) => ({
+        effective_date: String(row.querySelector("[data-fee-date]")?.value || "").trim(),
+        buy_bps: Number(row.querySelector("[data-fee-buy]")?.value || 0),
+        sell_bps: Number(row.querySelector("[data-fee-sell]")?.value || 0),
+      }))
+      : [];
+    const fractional = input("allow-fractional");
+    const environment = {
+      ...source,
+      cost: {
+        ...source.cost,
+        commission_bps: number("commission-bps", source.cost.commission_bps),
+        fixed_fee: number("fixed-fee", source.cost.fixed_fee),
+        min_commission: number("min-commission", source.cost.min_commission),
+        stamp_duty_bps: number("stamp-duty-bps", source.cost.stamp_duty_bps),
+        lot_size: number("lot-size", source.cost.lot_size),
+        allow_fractional: Boolean(fractional && fractional.checked),
+      },
+      fee_schedule: schedule,
+    };
+    for (const key of ["insufficient_cash", "settlement", "missing_bar", "zero_volume", "missing_volume", "terminal"]) {
+      const node = input(key.replaceAll("_", "-"));
+      if (node && node.value) environment[key] = String(node.value);
+    }
+    return normalizeEngineEnvironment(environment);
+  }
+
+  function engineOverridesForTouchedFields(overrides, touched) {
+    const source = overrides && typeof overrides === "object" ? overrides : {};
+    const keys = new Set(Array.isArray(touched) ? touched : Object.keys(touched || {}).filter((key) => touched[key]));
+    const all = keys.has("*");
+    const result = {};
+    const cost = {};
+    for (const key of ["commission_bps", "fixed_fee", "min_commission", "stamp_duty_bps", "lot_size", "allow_fractional"]) {
+      if (all || keys.has("cost") || keys.has(`cost.${key}`)) {
+        if (source.cost && Object.prototype.hasOwnProperty.call(source.cost, key)) cost[key] = source.cost[key];
+      }
+    }
+    if (Object.keys(cost).length) result.cost = cost;
+    if (all || keys.has("fee_schedule")) result.fee_schedule = Array.isArray(source.fee_schedule) ? source.fee_schedule : [];
+    for (const key of ["insufficient_cash", "settlement", "missing_bar", "zero_volume", "missing_volume", "terminal"]) {
+      if ((all || keys.has(key)) && Object.prototype.hasOwnProperty.call(source, key)) result[key] = source[key];
+    }
+    return result;
+  }
+
+  function mergeEngineOverrides(base, draft, touched) {
+    const original = base && typeof base === "object" ? base : {};
+    const merged = Object.assign({}, original, { cost: Object.assign({}, original.cost || {}) });
+    const partial = engineOverridesForTouchedFields(draft, touched);
+    if (partial.cost) Object.assign(merged.cost, partial.cost);
+    if (Object.prototype.hasOwnProperty.call(partial, "fee_schedule")) merged.fee_schedule = partial.fee_schedule;
+    for (const key of ["insufficient_cash", "settlement", "missing_bar", "zero_volume", "missing_volume", "terminal"]) {
+      if (Object.prototype.hasOwnProperty.call(partial, key)) merged[key] = partial[key];
+    }
+    return merged;
+  }
+
+  function engineOverrideFieldFromTarget(target) {
+    if (!target) return "*";
+    if (target.id === "bt-fee-mode" || target.id === "bt-fee-add-row" || target.closest && target.closest("[data-fee-row]")) return "fee_schedule";
+    const fields = {
+      "bt-commission-bps": "cost.commission_bps", "bt-fixed-fee": "cost.fixed_fee", "bt-min-commission": "cost.min_commission",
+      "bt-stamp-duty-bps": "cost.stamp_duty_bps", "bt-lot-size": "cost.lot_size",
+      "bt-allow-fractional": "cost.allow_fractional", "bt-insufficient-cash": "insufficient_cash",
+      "bt-settlement": "settlement", "bt-missing-bar": "missing_bar", "bt-zero-volume": "zero_volume",
+      "bt-missing-volume": "missing_volume", "bt-terminal": "terminal",
+    };
+    return fields[target.id] || "*";
+  }
+
+  function engineOverridesFromForm() {
+    if (!state.backtestEnvironmentCurrent) throw new Error("请先加载完整的引擎环境。");
+    return engineOverridesFromPolicy(readEngineEnvironmentForm("bt", state.backtestEnvironmentCurrent));
+  }
+  function setBacktestEngineForm(overrides, explicitFeeMode, prefix = "bt") {
+    const value = overrides && typeof overrides === "object" ? overrides : {};
+    const cost = value.cost && typeof value.cost === "object" ? value.cost : {};
+    for (const [id, key] of [
+      ["commission-bps", "commission_bps"], ["fixed-fee", "fixed_fee"], ["min-commission", "min_commission"],
+      ["stamp-duty-bps", "stamp_duty_bps"], ["lot-size", "lot_size"],
+    ]) {
+      const input = $(prefix + "-" + id);
+      if (input && Object.prototype.hasOwnProperty.call(cost, key)) input.value = String(cost[key]);
+    }
+    const fractional = $(prefix + "-allow-fractional");
+    if (fractional && Object.prototype.hasOwnProperty.call(cost, "allow_fractional")) fractional.checked = cost.allow_fractional === true;
+    for (const [id, key] of [
+      ["insufficient-cash", "insufficient_cash"], ["settlement", "settlement"], ["missing-bar", "missing_bar"],
+      ["zero-volume", "zero_volume"], ["missing-volume", "missing_volume"], ["terminal", "terminal"],
+    ]) {
+      const input = $(prefix + "-" + id);
+      if (input && value[key] !== undefined) input.value = String(value[key]);
+    }
+    const schedule = Array.isArray(value.fee_schedule) ? value.fee_schedule : [];
+    const mode = $(prefix + "-fee-mode");
+    if (mode) mode.value = explicitFeeMode === "schedule" || explicitFeeMode === "basic"
+      ? explicitFeeMode : schedule.length ? "schedule" : "basic";
+    const rows = $(prefix + "-fee-schedule-rows");
+    if (rows) {
+      renderBacktestFeeScheduleRows(rows, schedule);
+    }
+    updateBacktestFeeScheduleVisibility(prefix);
+    if (prefix === "bt") updateBacktestEngineBrief(overrides);
+  }
+
+  function backtestFeeScheduleRowHtml(entry = {}) {
+    const date = escapeHtml(String(entry.effective_date || ""));
+    const buy = escapeHtml(String(entry.buy_bps ?? ""));
+    const sell = escapeHtml(String(entry.sell_bps ?? ""));
+    return `<tr data-fee-row><td><input data-fee-date inputmode="numeric" pattern="\\d{8}" maxlength="8" value="${date}" aria-label="生效日期"></td><td><input data-fee-buy type="number" min="0" step="any" value="${buy}" aria-label="买入费率，万分之"></td><td><input data-fee-sell type="number" min="0" step="any" value="${sell}" aria-label="卖出费率，万分之"></td><td><button class="btn btn-ghost btn-sm" type="button" data-fee-remove aria-label="删除费率行">删除</button></td></tr>`;
+  }
+
+  function renderBacktestFeeScheduleRows(rowsHost, schedule) {
+    const entries = Array.isArray(schedule) ? schedule : [];
+    const currentRows = Array.from(rowsHost.querySelectorAll("[data-fee-row]"));
+    if (currentRows.length === entries.length) {
+      let compatible = true;
+      const assign = (input, value, numeric) => {
+        if (!input) { compatible = false; return; }
+        const current = String(input.value ?? "");
+        const next = String(value ?? "");
+        const same = numeric
+          ? current === next || (current !== "" && next !== "" && Number(current) === Number(next))
+          : current === next;
+        if (!same) input.value = next;
+      };
+      entries.forEach((entry, index) => {
+        const row = currentRows[index];
+        assign(row.querySelector("[data-fee-date]"), entry.effective_date, false);
+        assign(row.querySelector("[data-fee-buy]"), entry.buy_bps, true);
+        assign(row.querySelector("[data-fee-sell]"), entry.sell_bps, true);
+      });
+      if (compatible) return;
+    }
+    rowsHost.innerHTML = entries.map((entry) => backtestFeeScheduleRowHtml(entry)).join("");
+  }
+
+  function addBacktestFeeScheduleRow(entry = {}, prefix = "bt") {
+    const rows = $(prefix + "-fee-schedule-rows");
+    if (!rows) return;
+    rows.insertAdjacentHTML("beforeend", backtestFeeScheduleRowHtml(entry));
+    const mode = $(prefix + "-fee-mode");
+    if (mode) mode.value = "schedule";
+    updateBacktestFeeScheduleVisibility(prefix);
+  }
+
+  function updateBacktestFeeScheduleVisibility(prefix = "bt") {
+    const rows = $(prefix + "-fee-schedule-wrap");
+    if (rows) rows.hidden = !($(prefix + "-fee-mode") && $(prefix + "-fee-mode").value === "schedule");
+  }
+
+  function clearEngineEnvironmentForm(prefix = "bt") {
+    for (const name of ["commission-bps", "fixed-fee", "min-commission", "stamp-duty-bps", "lot-size"]) {
+      const input = $(prefix + "-" + name);
+      if (input) input.value = "";
+    }
+    const fractional = $(prefix + "-allow-fractional");
+    if (fractional) fractional.checked = false;
+    for (const name of ["insufficient-cash", "settlement", "missing-bar", "zero-volume", "missing-volume", "terminal"]) {
+      const input = $(prefix + "-" + name);
+      if (input) input.value = "";
+    }
+    const mode = $(prefix + "-fee-mode");
+    if (mode) mode.value = "basic";
+    const rows = $(prefix + "-fee-schedule-rows");
+    if (rows) renderBacktestFeeScheduleRows(rows, []);
+    updateBacktestFeeScheduleVisibility(prefix);
+  }
+
+  function saveBacktestEngineDraft(markDirty = true, strategyKey, target) {
+    if (!$("bt-engine-settings")) return;
+    if (!state.backtestEnvironmentCurrent) return;
+    state.backtestEngineDraft = engineOverridesFromForm();
+    if (markDirty) {
+      state.backtestEngineTouched = state.backtestEngineTouched || Object.create(null);
+      const touchedField = engineOverrideFieldFromTarget(target);
+      state.backtestEngineTouched[touchedField] = true;
+      if (touchedField === "fee_schedule") {
+        const mode = $("bt-fee-mode");
+        state.backtestFeeModeDraft = mode && mode.value === "schedule" ? "schedule" : "basic";
+      }
+      state.backtestEngineNotice = "";
+    }
+  }
+
+  function activateBacktestEngineDraft() {
+    if (!state.backtestEngineDraft) return;
+    setBacktestEngineForm(state.backtestEngineDraft, state.backtestFeeModeDraft);
+  }
+
+  function updateBacktestEngineBrief(source) {
+    const brief = $("bt-engine-brief");
+    if (!brief) return;
+    const policy = source && typeof source === "object" ? source
+      : state.backtestEngineDraft || state.backtestEnvironmentCurrent || {};
+    const cost = policy.cost && typeof policy.cost === "object" ? policy.cost : {};
+    const fieldValue = (id, fallback) => {
+      const input = $(id);
+      const raw = input && String(input.value || "").trim();
+      const parsed = raw === "" ? Number.NaN : Number(raw);
+      return Number.isFinite(parsed) ? parsed : Number.isFinite(Number(fallback)) ? Number(fallback) : null;
+    };
+    const formatNumber = (value) => value === null ? "—" : Number(value).toLocaleString("zh-CN", { maximumFractionDigits: 4 });
+    const settlement = $("bt-settlement")?.value || policy.settlement;
+    const settlementText = settlement === "T0" ? "T+0" : settlement === "T1" ? "T+1" : "结算未载入";
+    const fractional = $("bt-allow-fractional") ? $("bt-allow-fractional").checked : cost.allow_fractional === true;
+    const lotSize = fieldValue("bt-lot-size", cost.lot_size);
+    const commission = fieldValue("bt-commission-bps", cost.commission_bps);
+    const fixedFee = fieldValue("bt-fixed-fee", cost.fixed_fee);
+    const minFee = fieldValue("bt-min-commission", cost.min_commission);
+    const stamp = fieldValue("bt-stamp-duty-bps", cost.stamp_duty_bps);
+    const mode = $("bt-fee-mode")?.value || "basic";
+    const feeRows = Array.isArray(policy.fee_schedule) ? policy.fee_schedule.length
+      : document.querySelectorAll("#bt-fee-schedule-rows [data-fee-row]").length;
+    const feeMode = mode === "schedule" ? `按日期费率 ${fmtInt(feeRows)} 段`
+      : `买卖佣金万分之 ${formatNumber(commission)}`;
+    const parts = [settlementText, fractional ? "允许碎股" : `整手 ${formatNumber(lotSize)} 股`];
+    if (fixedFee !== null) parts.push(`固定 ${formatNumber(fixedFee)} 元`);
+    parts.push(feeMode);
+    if (minFee !== null && minFee > 0) parts.push(`最低佣金 ${formatNumber(minFee)} 元`);
+    if (stamp !== null) parts.push(`卖出印花税万分之 ${formatNumber(stamp)}`);
+    brief.textContent = parts.join(" · ");
+  }
+
+  function renderBacktestPolicySummary(policy) {
+    const node = $("bt-engine-model");
+    const booksNode = $("bt-engine-books");
+    if (node) {
+      const identity = policy && policy.model_id ? `${policy.model_id}${policy.model_version ? ` v${policy.model_version}` : ""}` : "";
+      node.textContent = "日线开盘/收盘价成交 · 零价格滑点 · 暂不支持真实日内撮合";
+      node.title = [identity, policy && policy.assumptions ? JSON.stringify(policy.assumptions) : ""].filter(Boolean).join(" · ");
+    }
+    if (booksNode) {
+      const books = policy && Array.isArray(policy.books) ? policy.books : [];
+      booksNode.textContent = books.length
+        ? `策略分账 · ${books.map((book) => `${SLEEVE_LABELS[book.book_id] || (book.book_id === "main" ? "主账户" : book.book_id)} ${fmtPct(book.weight, { signed: false })}`).join("、")}`
+        : "策略分账由所选源码决定。";
+    }
+    updateBacktestEngineBrief(state.backtestEngineDraft || policy);
+  }
+
+  function applyPreparedBacktest(prepared, options = {}) {
+    if (!prepared || !prepared.strategy) return;
+    const key = String(options.strategyKey || $("bt-strategy") && $("bt-strategy").value || "");
+    const policy = prepared.execution_policy;
+    if (key && key === String($("bt-strategy") && $("bt-strategy").value || "")) {
+      state.backtestPreviewHash = prepared.strategy.source_hash || null;
+      state.backtestPreviewPolicy = policy || null;
+      state.backtestPreviewStrategyKey = key;
+      state.backtestPreviewRequest = prepared.request || null;
+      const scopeInput = $("bt-asset");
+      const fixed = prepared.requirements?.assets;
+      if (scopeInput?.disabled && Array.isArray(fixed) && fixed.length) {
+        scopeInput.value = fixed.length <= 5 ? fixed.map(fmtAsset).join("、") : `本轮 ${fmtInt(fixed.length)} 个标的`;
+        const hint = $("bt-asset-hint");
+        if (hint) hint.textContent = "本次范围按当前策略参数确定。";
+      }
+      const touched = state.backtestEngineTouched || {};
+      if (policy) {
+        const fullBase = engineEnvironmentFromPolicy(policy);
+        const base = engineOverridesFromPolicy(policy);
+        const draft = state.backtestEngineDraft || base;
+        const overrides = mergeEngineOverrides(base, draft, touched);
+        state.backtestEnvironmentCurrent = {
+          ...fullBase,
+          ...overrides,
+          cost: { ...fullBase.cost, ...overrides.cost },
+        };
+        state.backtestEngineDraft = state.backtestEnvironmentCurrent;
+        setBacktestEngineForm(state.backtestEngineDraft, state.backtestFeeModeDraft);
+      }
+      renderBacktestPolicySummary(policy);
+      const status = $("bt-engine-status");
+      if (status) {
+        const notices = Array.isArray(prepared.notices) ? prepared.notices.map((notice) => notice && notice.message).filter(Boolean) : [];
+        status.textContent = notices.length ? notices.join("。") : state.backtestEngineNotice || "运行时将保存通用、策略和引擎设置。";
+        status.title = prepared.strategy.source_hash ? `当前源码身份 ${prepared.strategy.source_hash}` : "";
+      }
+      const run = $("bt-run");
+      if (run) run.disabled = !prepared.strategy.source_hash || state.backtestEngineEnvironmentInvalid === true;
+    }
+  }
+
+  async function prepareBacktestRunBody(body, options = {}) {
+    const requestBody = Object.assign({}, body);
+    if (options.executionPolicy) requestBody.execution_policy = options.executionPolicy;
+    else if (options.includeEngineOverrides !== false) {
+      requestBody.engine_overrides = options.engineOverrides || engineOverridesFromForm();
+    }
+    const prepared = await api("/backtest/prepare", { method: "POST", body: requestBody, timeout: 30000 });
+    if (typeof options.onPrepared === "function") options.onPrepared(prepared);
+    if (options.apply !== false) applyPreparedBacktest(prepared, options);
+    const hash = prepared && prepared.strategy && prepared.strategy.source_hash;
+    if (!hash) throw new Error("执行设置预览没有返回策略源码身份，请刷新后重试。");
+    const effectiveParams = prepared.request && prepared.request.strategy && prepared.request.strategy.params;
+    if (requestBody.strategy && typeof requestBody.strategy === "object" && effectiveParams && typeof effectiveParams === "object") {
+      requestBody.strategy = Object.assign({}, requestBody.strategy, { params: effectiveParams });
+    }
+    return Object.assign({}, requestBody, { expected_source_hash: hash });
+  }
+
+  function currentBacktestBody() {
+    const selected = String($("bt-strategy").value || "");
+    if (!selected) throw new Error("请选择策略");
+    return backtestBody({ name: selected, params: collectParams() }, {
+      universe: $("bt-asset").value,
+      start: $("bt-start").value,
+      end: $("bt-end").value,
+      initial_cash: $("bt-initial-cash").value,
+      adjust: $("bt-adjust").value,
+    });
+  }
+
+  async function refreshBacktestPreview(options = {}) {
+    if (!$("bt-engine-settings")) return null;
+    const key = String($("bt-strategy") && $("bt-strategy").value || "");
+    if (!key) return null;
+    const requestId = (state.backtestPreviewRequestId || 0) + 1;
+    state.backtestPreviewRequestId = requestId;
+    state.backtestPreviewHash = null;
+    const run = $("bt-run");
+    if (run) run.disabled = true;
+    const status = $("bt-engine-status");
+    if (status) status.textContent = "正在刷新执行设置…";
+    try {
+      if (state.backtestEngineEnvironmentInvalid) {
+        if (status) status.textContent = state.backtestEngineNotice || "请在引擎设置中载入统一默认值。";
+        return null;
+      }
+      const draft = currentBacktestBody();
+      const touched = state.backtestEngineTouched || {};
+      const hasOverrides = Object.keys(touched).length > 0;
+      const pendingMigration = state.backtestHistoryPolicyForMigration;
+      const executionPolicy = options.executionPolicy ||
+        (pendingMigration && pendingMigration.strategyKey === key ? pendingMigration.policy : null);
+      const overrides = hasOverrides && !executionPolicy
+        ? engineOverridesForTouchedFields(engineOverridesFromForm(), touched) : undefined;
+      let preparedResponse = null;
+      const runBody = await prepareBacktestRunBody(draft, {
+        executionPolicy,
+        engineOverrides: overrides,
+        includeEngineOverrides: !executionPolicy && hasOverrides,
+        apply: false,
+        onPrepared: (response) => { preparedResponse = response; },
+      });
+      if (requestId !== state.backtestPreviewRequestId || key !== String($("bt-strategy").value || "")) return null;
+      const removedLegacyFees = Array.isArray(preparedResponse && preparedResponse.notices) &&
+        preparedResponse.notices.some((notice) => notice && notice.code === "legacy_execution_params_removed");
+      if (removedLegacyFees && preparedResponse.request && preparedResponse.request.strategy &&
+          preparedResponse.request.strategy.params && typeof preparedResponse.request.strategy.params === "object") {
+        const cleanParams = preparedResponse.request.strategy.params;
+        state.backtestParamValuesDrafts = state.backtestParamValuesDrafts || Object.create(null);
+        state.backtestParamValuesDrafts[key] = cleanParams;
+        const strategy = state.strategies.find((item) => item.name === key);
+        const visible = new Set(strategyParamFields(strategy && strategy.params, strategy && strategy.ui, strategy).map((field) => field.key));
+        state.backtestParamsDrafts = state.backtestParamsDrafts || Object.create(null);
+        state.backtestParamsDrafts[key] = JSON.stringify(
+          Object.fromEntries(Object.entries(cleanParams).filter(([name]) => !visible.has(name))),
+          null,
+          2,
+        );
+        if (key === String($("bt-strategy").value || "")) {
+          renderStrategyParams();
+          const json = $("bt-params-json");
+          if (json) json.value = state.backtestParamsDrafts[key];
+        }
+        state.backtestHistoryPolicyForMigration = null;
+      }
+      if (executionPolicy) state.backtestHistoryPolicyForMigration = null;
+      applyPreparedBacktest(preparedResponse, { strategyKey: key });
+      if (options.sourceChanged) {
+        const note = $("bt-engine-status");
+        if (note) note.textContent = "源码已变化，执行设置已刷新；请检查后再次运行。";
+      } else if (options.savedSourceHash && preparedResponse && preparedResponse.strategy &&
+          options.savedSourceHash !== String(preparedResponse.strategy.source_hash || "")) {
+        const note = $("bt-engine-status");
+        if (note) note.textContent = "当前策略源码已变化；本次复用将使用新源码与新预览设置。";
+      }
+      return runBody;
+    } catch (error) {
+      if (requestId === state.backtestPreviewRequestId && key === String($("bt-strategy").value || "")) {
+        if (status) status.textContent = `执行设置预览失败：${errorDetail(error)}`;
+        const run = $("bt-run");
+        if (run) run.disabled = true;
+      }
+      throw error;
+    }
+  }
+
+  function scheduleBacktestPreview() {
+    if (!$("bt-engine-settings") || !window || typeof window.setTimeout !== "function") return;
+    state.backtestPreviewRequestId = (state.backtestPreviewRequestId || 0) + 1;
+    state.backtestPreviewHash = null;
+    const run = $("bt-run");
+    if (run) run.disabled = true;
+    const status = $("bt-engine-status");
+    if (status) status.textContent = "设置已更改，等待刷新执行设置…";
+    if (state.backtestPreviewTimer) window.clearTimeout(state.backtestPreviewTimer);
+    state.backtestPreviewTimer = window.setTimeout(() => {
+      state.backtestPreviewTimer = null;
+      refreshBacktestPreview().catch(() => {});
+    }, 300);
+  }
+
+  async function loadBacktestDefaultEnvironment() {
+    const response = await api("/settings/engine-environment", { timeout: 30000 });
+    const environment = serializeEngineEnvironment(response && response.environment);
+    state.backtestEnvironmentCurrent = environment;
+    state.backtestEngineDraft = null;
+    state.backtestEngineTouched = Object.create(null);
+    state.backtestFeeModeDraft = null;
+    state.backtestEngineEnvironmentInvalid = false;
+    state.backtestHistoryPolicyForMigration = null;
+    state.backtestEngineNotice = "";
+    setBacktestEngineForm(environment, environment.fee_schedule.length ? "schedule" : "basic");
+    const status = $("bt-engine-status");
+    if (status) status.textContent = "已载入默认执行设置，正在刷新策略预览…";
+    state.backtestPreviewHash = null;
+    const run = $("bt-run");
+    if (run) run.disabled = true;
+    return refreshBacktestPreview({ force: true });
+  }
+
   async function runBacktest() {
     hideError("bt-error");
+    const previewHash = state.backtestPreviewHash;
     await withButton($("bt-run"), "运行中…", async () => {
       setLoading("bt-loading", true);
       try {
-        const selected = String($("bt-strategy").value || "");
-        if (!selected) throw new Error("请选择策略");
-        const name = selected.startsWith("user:") ? selected.slice(5) : selected;
-        const body = backtestBody(
-          { name, params: collectParams() },
-          {
-            universe: $("bt-asset").value,
-            start: $("bt-start").value,
-            end: $("bt-end").value,
-            initial_cash: $("bt-initial-cash").value,
-            adjust: $("bt-adjust").value,
-          },
-        );
-        const data = await api("/backtest/run", { method: "POST", body, timeout: 300000 });
-        renderBacktestResult(data);
-        toast(`回测完成 · ${(data.trades || []).length} 笔成交`, "ok");
-        loadHistory({ silent: true, force: true });
+        const body = currentBacktestBody();
+        let preparedResponse = null;
+        const runBody = await prepareBacktestRunBody(body, {
+          engineOverrides: engineOverridesFromForm(),
+          apply: false,
+          onPrepared: (response) => { preparedResponse = response; },
+        });
+        const strategyKey = String(body.strategy && body.strategy.name || "");
+        if (strategyKey !== String($("bt-strategy").value || "")) {
+          showError("bt-error", new Error("策略选择已变化；请检查当前设置预览后再次运行。"), "配置已变化");
+          return;
+        }
+        const preparedHash = String(preparedResponse && preparedResponse.strategy && preparedResponse.strategy.source_hash || "");
+        if (previewHash && preparedHash !== previewHash) {
+          applyPreparedBacktest(preparedResponse, { strategyKey });
+          const note = $("bt-engine-status");
+          if (note) note.textContent = "策略源码已变化，执行设置预览已刷新。请检查后再次点击“运行回测”。";
+          showError("bt-error", new Error("策略源码自上次预览后已变化，本次没有提交运行。请检查新的执行设置。"), "源码已变化");
+          return;
+        }
+        const record = await startBacktestTask("/backtest/run", runBody, { origin: "backtest", label: "回测" });
+        renderBacktestRecord(record);
+        const trades = record.result && Array.isArray(record.result.trades) ? record.result.trades : [];
+        toast(`回测完成 · ${trades.length} 笔成交`, "ok");
       } catch (error) {
-        showError("bt-error", error, "回测失败");
+        if (backtestErrorCode(error) === "strategy_source_changed") {
+          refreshBacktestPreview({ sourceChanged: true }).catch(() => {});
+          error = new Error("策略源码在预览后已变化。执行设置已刷新，请检查后再次点击“运行回测”。");
+        }
+        showBacktestTaskError("bt-error", error, "回测失败");
       } finally {
         setLoading("bt-loading", false);
       }
     });
+    const run = $("bt-run");
+    if (run) run.disabled = !state.backtestPreviewHash;
+  }
+
+  function backtestErrorCode(error) {
+    const detail = error && error.payload && error.payload.detail;
+    return String(error && error.code || error && error.payload && error.payload.code ||
+      detail && typeof detail === "object" && detail.code || "");
+  }
+
+  function showBacktestTaskError(target, error, prefix) {
+    if (error && ["user_cancelled", "task_not_found"].includes(error.code)) {
+      hideError(target);
+      return;
+    }
+    showError(target, error, error && error.code === "owner_interrupted" ? "运行被中断" : prefix);
   }
 
   function taNum(value, digits) {
@@ -2522,9 +3819,12 @@ class MyStrategy(Strategy):
       panel.hidden = true;
       return;
     }
-    panel.hidden = false;
-
     const stats = analysis.stats || {};
+    if (!(Number(stats.trades) > 0)) {
+      panel.hidden = true;
+      return;
+    }
+    panel.hidden = false;
     const hist = Array.isArray(analysis.histogram) ? analysis.histogram : [];
     const maxCount = hist.reduce((acc, item) => Math.max(acc, Number(item.count) || 0), 0) || 1;
     $("bt-histogram").innerHTML = hist
@@ -2540,11 +3840,11 @@ class MyStrategy(Strategy):
       })
       .join("");
 
-    $("bt-hist-count").textContent = `${fmtInt(stats.trades || 0)} 笔`;
+    $("bt-hist-count").textContent = `${fmtInt(stats.trades || 0)} 个已平仓往返`;
     $("bt-hist-count").dataset.tone = "info";
     const pct = (value) => taPct(value);
     $("bt-hist-summary").textContent =
-      `胜率 ${((Number(stats.win_rate) || 0) * 100).toFixed(1)}% · ` +
+      `已平仓胜率 ${completedWinRateLabel(stats)} · ` +
       `均值 ${pct(stats.avg_return)} · 中位 ${pct(stats.median_return)} · ` +
       `P5 ${pct(stats.p05)} / P95 ${pct(stats.p95)} · ` +
       `平均赢 ${pct(stats.avg_win)} / 平均亏 ${pct(stats.avg_loss)} · ` +
@@ -2554,6 +3854,235 @@ class MyStrategy(Strategy):
     $("bt-worst-trade").innerHTML = taBlotter(analysis.worst_trade, "tone-down");
   }
 
+  function renderOpenPositions(payload) {
+    const panel = $("bt-open-positions");
+    const body = $("bt-open-positions-body");
+    const count = $("bt-open-position-count");
+    const summary = $("bt-open-position-summary");
+    const positions = Array.isArray(payload && payload.open_positions)
+      ? payload.open_positions.filter((position) => Number(position && position.quantity) > 0)
+      : [];
+
+    if (panel) panel.hidden = positions.length === 0;
+    if (count) {
+      count.textContent = `${fmtInt(positions.length)} 个`;
+      count.dataset.tone = positions.length ? "info" : "muted";
+    }
+    if (!positions.length) {
+      if (body) body.innerHTML = "";
+      if (summary) summary.textContent = "";
+      return 0;
+    }
+
+    const knownPnl = positions.filter((position) => isNum(position.unrealized_pnl));
+    const totalPnl = knownPnl.reduce((sum, position) => sum + Number(position.unrealized_pnl), 0);
+    if (summary) {
+      const pnlSummary = knownPnl.length === positions.length
+        ? `未实现盈亏合计 ${totalPnl >= 0 ? "+" : ""}${fmtMoney(totalPnl)} 元`
+        : `未实现盈亏 ${knownPnl.length}/${positions.length} 个标的有数据`;
+      summary.textContent = `期末仍有 ${fmtInt(positions.length)} 个持仓；${pnlSummary}。按期末可用价格估值，不生成强制卖出成交。`;
+    }
+    if (body) {
+      body.innerHTML = positions.map((position) => {
+        const pnl = isNum(position.unrealized_pnl) ? Number(position.unrealized_pnl) : null;
+        const pnlClass = pnl === null ? "num muted" : pnl >= 0 ? "num up" : "num down";
+        const pnlText = pnl === null ? "—" : `${pnl >= 0 ? "+" : ""}${fmtMoney(pnl)}`;
+        return `<tr>
+          <td>${escapeHtml(fmtAsset(position.asset))}</td>
+          <td>${escapeHtml(position.book_id || "main")}</td>
+          <td class="num">${escapeHtml(fmtInt(position.quantity))}</td>
+          <td class="num">${escapeHtml(fmtPrice(position.last_price))}</td>
+          <td class="num">${escapeHtml(fmtMoney(position.cost_basis))}</td>
+          <td class="${pnlClass}">${escapeHtml(pnlText)}</td>
+        </tr>`;
+      }).join("");
+    }
+    return positions.length;
+  }
+
+  function tradeEmptyText(openPositionCount) {
+    const count = Number(openPositionCount) || 0;
+    return count > 0
+      ? `本次回测没有成交行；期末仍有 ${fmtInt(count)} 个持仓，见上方期末持仓。`
+      : "本次回测没有成交。";
+  }
+
+  function completedWinRateLabel(summary) {
+    const trips = Number(summary && (summary.trade_count ?? summary.trades));
+    const rawRate = summary && summary.win_rate;
+    const rate = rawRate === null || rawRate === undefined ? Number.NaN : Number(rawRate);
+    return Number.isFinite(trips) && trips > 0 && Number.isFinite(rate)
+      ? `${(rate * 100).toFixed(1)}%`
+      : "—";
+  }
+  function executionAssumptionText(data) {
+    const payload = data && data.payload && typeof data.payload === "object" ? data.payload : {};
+    const snapshot = data && data.request_snapshot && typeof data.request_snapshot === "object"
+      ? data.request_snapshot
+      : {};
+    const snapshotPolicy = snapshot.policy && typeof snapshot.policy === "object" ? snapshot.policy.value : null;
+    const policy = payload.execution_policy || snapshotPolicy;
+    if (!policy || policy.schema_version !== 2) return "旧记录未保存执行假设";
+    const settlement = policy.settlement === "T1" ? "T+1" : policy.settlement === "T0" ? "T+0" : "结算规则未记录";
+    const terminal = policy.terminal === "liquidate"
+      ? "期末尝试卖出持仓"
+      : policy.terminal === "mark" ? "期末保留持仓估值" : "期末处理规则未记录";
+    return `执行假设：日线开/收盘价成交（研究近似），零滑点，费用单独扣除，${settlement}，${terminal}`;
+  }
+
+  function resultAssets(data) {
+    const scope = data && data.scope && typeof data.scope === "object" ? data.scope : {};
+    const payload = data && data.payload && typeof data.payload === "object" ? data.payload : {};
+    const assets = Array.isArray(scope.assets) && scope.assets.length
+      ? scope.assets
+      : Array.isArray(payload.universe) ? payload.universe : [];
+    const snapshot = data && data.request_snapshot && typeof data.request_snapshot === "object" ? data.request_snapshot : {};
+    const originalRequest = snapshot.request && typeof snapshot.request === "object" ? snapshot.request : {};
+    const rawUniverse = originalRequest.universe ?? (originalRequest.scope && originalRequest.scope.assets);
+    const explicit = Array.isArray(rawUniverse) ? rawUniverse.length > 0
+      : typeof rawUniverse === "string" ? Boolean(rawUniverse.trim())
+        : Boolean(rawUniverse && typeof rawUniverse === "object");
+    if (!assets.length) return { count: 0, label: "—" };
+    const count = assets.length;
+    if (!explicit || count > 5) return { count, label: `本轮 ${fmtInt(count)} 个标的` };
+    return { count, label: assets.slice(0, 5).map(fmtAsset).join("、") };
+  }
+
+  function backtestDateRange(data) {
+    const curveDates = seriesFromCurve(data && data.equity_curve, "value");
+    if (curveDates.length) return `${fmtDate(curveDates[0].time)} ~ ${fmtDate(curveDates[curveDates.length - 1].time)}`;
+    const scope = data && data.scope && typeof data.scope === "object" ? data.scope : {};
+    const start = scope.start_date;
+    const end = scope.end_date;
+    if (start && end) return `${fmtDate(start)} ~ ${fmtDate(end)}`;
+    return "实际日期未返回";
+  }
+
+  function configValueText(value) {
+    if (value === null || value === undefined || value === "") return "未记录";
+    if (typeof value === "boolean") return value ? "是" : "否";
+    if (Array.isArray(value)) return `共 ${fmtInt(value.length)} 项`;
+    if (typeof value === "object") return `共 ${fmtInt(Object.keys(value).length)} 项`;
+    return String(value);
+  }
+
+  function configRowHtml(label, value) {
+    return `<div class="bt-config-row"><dt>${escapeHtml(label)}</dt><dd>${escapeHtml(configValueText(value))}</dd></div>`;
+  }
+
+  function configCardHtml(title, rows) {
+    return `<section class="bt-config-card"><h3>${escapeHtml(title)}</h3><dl class="bt-config-list">${rows.join("")}</dl></section>`;
+  }
+
+  function formatStrategyConfigParam(value, meta = {}) {
+    if (value === null || value === undefined) return "未记录";
+    if (meta.blank_value !== undefined && Number(value) === Number(meta.blank_value)) return "不限";
+    const type = String(meta.type || "");
+    let text;
+    if (type === "weights") {
+      const weights = strategyWeightValues(value, meta);
+      const options = Array.isArray(meta.options) ? meta.options : [];
+      text = options.map((option) => {
+        const key = String(option && typeof option === "object" ? option.value : option);
+        const label = String(option && typeof option === "object" ? option.label || key : option);
+        return `${label} ${Number(weights[key] || 0).toLocaleString("zh-CN", { maximumFractionDigits: 2 })}%`;
+      }).join("、");
+    } else if (Array.isArray(meta.options)) {
+      const option = meta.options.find((item) => String(item && typeof item === "object" ? item.value : item) === String(value));
+      text = option === undefined ? configValueText(value)
+        : String(option && typeof option === "object" ? option.label ?? option.value : option);
+    } else if (type === "boolean" || typeof value === "boolean") {
+      text = value === true || value === "true" ? "是" : value === false || value === "false" ? "否" : configValueText(value);
+    } else if (["number", "integer", "percent", "ratio_percent", "money_yi"].includes(type) && Number.isFinite(Number(value))) {
+      const scale = Number(meta.scale) > 0 ? Number(meta.scale) : 1;
+      text = (Number(value) * scale).toLocaleString("zh-CN", { maximumFractionDigits: 6 });
+    } else {
+      text = configValueText(value);
+    }
+    if (meta.unit && type !== "weights" && text !== "未记录" && !text.endsWith(meta.unit)) text += ` ${meta.unit}`;
+    return text;
+  }
+
+  function renderBacktestConfiguration(data) {
+    const host = $("bt-config-summary");
+    if (!host) return;
+    const snapshot = data && data.request_snapshot && typeof data.request_snapshot === "object" ? data.request_snapshot : {};
+    const request = snapshot.effective_request && typeof snapshot.effective_request === "object"
+      ? snapshot.effective_request
+      : snapshot.request && typeof snapshot.request === "object" ? snapshot.request : {};
+    const strategy = request.strategy && typeof request.strategy === "object" ? request.strategy : {};
+    const snapshotStrategy = snapshot.strategy && typeof snapshot.strategy === "object" ? snapshot.strategy : {};
+    const strategyName = String(snapshotStrategy.key || strategy.key || strategy.name || data.strategy_name || "");
+    const catalogStrategy = (state.strategies || []).find((item) => item && item.name === strategyName);
+    const params = snapshotStrategy.params && typeof snapshotStrategy.params === "object"
+      ? snapshotStrategy.params
+      : strategy.params && typeof strategy.params === "object" ? strategy.params : {};
+    const scope = data && data.scope && typeof data.scope === "object" ? data.scope : {};
+    const policyNode = snapshot.policy && typeof snapshot.policy === "object" ? snapshot.policy : {};
+    const policy = policyNode.value || request.execution_policy || data.payload && data.payload.execution_policy || {};
+    const cost = policy.cost && typeof policy.cost === "object" ? policy.cost : {};
+    const capital = snapshot.capital && typeof snapshot.capital === "object" ? snapshot.capital : {};
+    const assets = resultAssets(data);
+    const initialCash = request.initial_cash ?? capital.initial_cash;
+    const dateRange = backtestDateRange(data);
+    const generalRows = [
+      configRowHtml("回测区间", dateRange),
+      configRowHtml("初始资金", initialCash === undefined ? "未记录" : `${fmtMoney(initialCash)} 元`),
+      configRowHtml("复权方式", scope.adjust || request.adjust ? adjustLabel(scope.adjust || request.adjust) : "未记录"),
+      configRowHtml("本轮标的", assets.label),
+    ];
+    const paramEntries = Object.entries(params);
+    const strategyRows = [
+      configRowHtml("策略", strategyLabel(strategyName || "未知策略")),
+      configRowHtml("参数数量", `${fmtInt(paramEntries.length)} 项`),
+    ];
+    const uiParams = catalogStrategy && catalogStrategy.ui && catalogStrategy.ui.parameters || {};
+    for (const [key, value] of paramEntries) {
+      const metadata = uiParams[key] && typeof uiParams[key] === "object" ? uiParams[key] : {};
+      const label = String(metadata.label || PARAM_LABELS[key] || key);
+      strategyRows.push(configRowHtml(label, formatStrategyConfigParam(value, metadata)));
+    }
+
+    const settlement = policy.settlement === "T1" ? "T+1 下一交易日可卖"
+      : policy.settlement === "T0" ? "T+0 当日可卖" : "未记录";
+    const feeSchedule = Array.isArray(policy.fee_schedule) ? policy.fee_schedule : [];
+    const modelLabel = policy.model_id === "daily_ohlc_exact"
+      ? `日线开收盘成交模型${policy.model_version ? ` v${policy.model_version}` : ""}`
+      : policy.model_id ? `${policy.model_id}${policy.model_version ? ` v${policy.model_version}` : ""}` : "未记录";
+    const engineRows = [
+      configRowHtml("成交模型", modelLabel),
+      configRowHtml("可卖时间", settlement),
+      configRowHtml("下单单位", cost.allow_fractional ? "允许碎股" : cost.lot_size ? `整手 ${cost.lot_size} 股` : "未记录"),
+      configRowHtml("基础佣金", cost.commission_bps === undefined ? "未记录" : `买卖万分之 ${cost.commission_bps}`),
+      configRowHtml("固定 / 最低费用", `${configValueText(cost.fixed_fee)} 元 / ${configValueText(cost.min_commission)} 元`),
+      configRowHtml("卖出印花税", cost.stamp_duty_bps === undefined ? "未记录" : `万分之 ${cost.stamp_duty_bps}`),
+      configRowHtml("日期费率", !Array.isArray(policy.fee_schedule) ? "未记录" : feeSchedule.length ? `${fmtInt(feeSchedule.length)} 段` : "使用基础费率"),
+      ...feeSchedule.map(row => configRowHtml(fmtDate(row.effective_date), `买入万分之 ${row.buy_bps}，卖出万分之 ${row.sell_bps}`)),
+      configRowHtml("资金不足", ({ resize: "缩减数量", reject: "拒单" })[policy.insufficient_cash]),
+      configRowHtml("行情缺失", ({ wait: "等待", reject: "拒单", cancel: "取消订单" })[policy.missing_bar]),
+      configRowHtml("成交量为零", ({ block: "阻止成交", ignore: "忽略成交量" })[policy.zero_volume]),
+      configRowHtml("成交量缺失", ({ allow: "允许成交", block: "阻止成交" })[policy.missing_volume]),
+      configRowHtml("期末持仓", policy.terminal === "liquidate" ? "尝试清仓" : policy.terminal === "mark" ? "保留并估值" : "未记录"),
+    ];
+    host.innerHTML = [
+      configCardHtml("通用设置", generalRows),
+      configCardHtml("策略设置", strategyRows),
+      configCardHtml("引擎设置", engineRows),
+    ].join("");
+    const tech = $("bt-tech-meta");
+    if (tech) {
+      const strategyHash = snapshot.strategy && snapshot.strategy.source_hash || snapshot.source_fingerprint || "";
+      const engineHash = snapshot.engine_fingerprint || "";
+      tech.textContent = [
+        executionAssumptionText(data),
+        data.backtest_id ? `运行编号 ${data.backtest_id}` : "",
+        strategyHash ? `源码指纹 ${strategyHash}` : "",
+        engineHash ? `引擎指纹 ${engineHash}` : "",
+        snapshot.schema_version ? `快照版本 ${snapshot.schema_version}` : "",
+      ].filter(Boolean).join(" · ") || "该历史记录没有保存技术指纹。";
+    }
+  }
+
   function renderBacktestResult(data) {
     if (!data || typeof data !== "object") {
       showError("bt-error", new Error("回测接口返回了空响应"), "回测结果不可用");
@@ -2561,45 +4090,487 @@ class MyStrategy(Strategy):
     }
     hideError("bt-error");
     $("bt-result").hidden = false;
+    state.lastBacktestResult = data;
+    const hasSnapshot = Boolean(data.request_snapshot && (data.request_snapshot.request || data.request_snapshot.effective_request));
+    const reuse = $("bt-result-reuse");
+    if (reuse) reuse.disabled = !hasSnapshot;
+    const resultTitle = $("bt-result-title");
+    if (resultTitle) resultTitle.textContent = `${strategyLabel(data.strategy_name || "未知策略")} · ${backtestDateRange(data)}`;
+    showBacktestTab("result");
+    selectBacktestResultView("overview");
     const metrics = normalizeMetrics(data);
     const scope = data.scope || {};
+    const snapshot = data.request_snapshot && typeof data.request_snapshot === "object" ? data.request_snapshot : {};
+    const request = snapshot.effective_request && typeof snapshot.effective_request === "object"
+      ? snapshot.effective_request : snapshot.request && typeof snapshot.request === "object" ? snapshot.request : {};
+    const actualAdjust = scope.adjust || request.adjust;
     const payload = data.payload || {};
+    const trades = Array.isArray(data.trades) ? data.trades : [];
 
-    let assets = "";
-    if (Array.isArray(scope.assets) && scope.assets.length) {
-      assets = scope.assets.map(fmtAsset).join(" / ");
-    } else if (Array.isArray(payload.universe) && payload.universe.length) {
-      assets = payload.universe.map(fmtAsset).join(" / ");
-    }
+    const openPositionCount = renderOpenPositions(payload);
+
+    const assets = resultAssets(data);
 
     renderSummary("bt-summary", [
       ["运行 ID", shortId(data.backtest_id)],
-      ["策略", strategyLabel(data.strategy_name)],
-      ["标的", assets || "—"],
-      ["区间", scope.start_date ? `${fmtDate(scope.start_date)} ~ ${fmtDate(scope.end_date)}` : "本地全区间"],
-      ["复权", adjustLabel(scope.adjust || "default")],
-      ["成交", `${fmtInt((data.trades || []).length)} 笔`],
+      ["标的", assets.label],
+      ["复权", actualAdjust ? adjustLabel(actualAdjust) : "未记录"],
+      ["成交行", `${fmtInt(trades.length)} 行`],
+      ["已平仓往返", `${isNum(metrics.trade_count) ? fmtInt(metrics.trade_count) : "—"} 笔`],
     ]);
     renderMetrics($("bt-metrics"), metrics);
-    renderMissingMetrics("bt-missing-note", metrics, "POST /backtest/run ");
+    renderMissingMetrics("bt-missing-note", metrics);
 
     state.lastBacktestCurve = data.equity_curve;
     renderBacktestCurves();
 
-    const trades = Array.isArray(data.trades) ? data.trades : [];
-    $("bt-trade-count").textContent = `${fmtInt(trades.length)} 笔`;
+
+    $("bt-trade-count").textContent = `${fmtInt(trades.length)} 行成交`;
     $("bt-trade-count").dataset.tone = trades.length ? "info" : "muted";
     renderTrades({
       tbodyId: "bt-trades-body",
       tableId: "bt-trades-table",
       emptyId: "bt-trades-empty",
       trades,
-      emptyText: "本次回测没有成交。",
+      emptyText: tradeEmptyText(openPositionCount),
     });
 
     renderPayload("bt-payload-json", data.payload);
     renderTradeAnalysis(data.trade_analysis);
+    const analysisEmpty = $("bt-analysis-empty");
+    if (analysisEmpty) analysisEmpty.hidden = !$("bt-analysis").hidden;
+    const positionsEmpty = $("bt-positions-empty");
+    if (positionsEmpty) positionsEmpty.hidden = openPositionCount > 0;
+    renderBacktestConfiguration(data);
     renderWarnings("bt-warnings", collectWarnings(data));
+  }
+
+  function renderBacktestRecord(record) {
+    if (!record || !record.result || typeof record.result !== "object") {
+      throw new Error("回测任务已结束，但没有可读取的结果。");
+    }
+    renderBacktestResult(Object.assign({}, record.result, {
+      backtest_id: record.backtest_id,
+      status: record.status,
+      request_snapshot: record.request_snapshot,
+    }));
+  }
+
+  function newBacktestSubmission(options = {}) {
+    const crypto = window.crypto;
+    let id;
+    if (crypto && typeof crypto.randomUUID === "function") {
+      id = String(crypto.randomUUID()).toLowerCase();
+    } else if (crypto && typeof crypto.getRandomValues === "function") {
+      const bytes = new Uint8Array(16);
+      crypto.getRandomValues(bytes);
+      bytes[6] = (bytes[6] & 0x0f) | 0x40;
+      bytes[8] = (bytes[8] & 0x3f) | 0x80;
+      const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+      id = `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+    } else {
+      throw new Error("当前浏览器无法生成安全的回测编号，请使用支持 Web Crypto 的浏览器。");
+    }
+    return {
+      submission_id: id,
+      task_id: id.replace(/-/g, ""),
+      origin: options.origin || "backtest",
+      label: options.label || "回测",
+      started_at: Date.now(),
+    };
+  }
+
+  function readBacktestSubmission() {
+    try {
+      const raw = window.localStorage.getItem("qbw.backtestSubmission.v1");
+      if (!raw) return null;
+      const submission = JSON.parse(raw);
+      const id = String(submission && submission.submission_id || "").toLowerCase();
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id) ||
+          submission.task_id !== id.replace(/-/g, "")) {
+        window.localStorage.removeItem("qbw.backtestSubmission.v1");
+        return null;
+      }
+      return submission;
+    } catch {
+      return null;
+    }
+  }
+
+  function saveBacktestSubmission(submission) {
+    window.localStorage.setItem("qbw.backtestSubmission.v1", JSON.stringify(submission));
+  }
+
+  function clearBacktestSubmission(taskId) {
+    const pending = readBacktestSubmission();
+    if (taskId && pending && pending.task_id !== taskId) return;
+    window.localStorage.removeItem("qbw.backtestSubmission.v1");
+    if (!taskId || !state.backtestTaskSubmission || state.backtestTaskSubmission.task_id === taskId) {
+      state.backtestTaskSubmission = null;
+    }
+  }
+
+  function backtestTaskCancelCode(task) {
+    const error = task && task.error && typeof task.error === "object" ? task.error : {};
+    return String(error.code || error.type || "");
+  }
+
+  function updateBacktestTaskProgress(task, submission, connectionMessage = "") {
+    const banner = $("bt-task-progress");
+    const title = $("bt-task-progress-title");
+    const statusNode = $("bt-task-progress-status");
+    const bar = $("bt-task-progress-bar");
+    const valueNode = $("bt-task-progress-value");
+    const detailNode = $("bt-task-progress-detail");
+    const stopButton = $("bt-task-stop");
+    const retryButton = $("bt-task-retry");
+    if (!banner || !statusNode || !bar || !detailNode) return;
+    banner.hidden = false;
+    if (title) title.textContent = submission && submission.label || "回测任务";
+    const status = String(task && task.status || "queued");
+    const code = backtestTaskCancelCode(task);
+    const progress = task && task.progress && typeof task.progress === "object" ? task.progress : {};
+    const total = Number(progress.total);
+    const doneValue = Number(progress.done);
+    const hasTotal = Number.isFinite(total) && total > 0;
+    const done = Number.isFinite(doneValue) ? Math.max(0, Math.min(hasTotal ? total : doneValue, doneValue)) : 0;
+    const terminal = ["succeeded", "failed", "interrupted"].includes(status);
+    banner.dataset.running = String(!terminal);
+    const cancelRequested = Boolean(submission && submission.cancel_requested) ||
+      /正在停止/.test(String(progress.message || ""));
+    if (bar.classList) {
+      if (hasTotal || terminal) bar.classList.remove("is-indeterminate");
+      else bar.classList.add("is-indeterminate");
+    }
+    bar.style.width = hasTotal ? `${(done / total * 100).toFixed(1)}%` : "";
+    if (valueNode) valueNode.textContent = hasTotal ? `交易日进度 ${(done / total * 100).toFixed(1)}%`
+      : terminal ? "—" : "等待进度";
+    const elapsedSeconds = Math.max(0, Math.floor((Date.now() - Number(submission && submission.started_at || Date.now())) / 1000));
+    const elapsed = `已用时 ${Math.floor(elapsedSeconds / 60)}分${elapsedSeconds % 60}秒`;
+    const errorMessage = task && task.error && task.error.message ? String(task.error.message).trim() : "";
+    let message = code === "user_cancelled" ? (errorMessage || "用户已停止回测") : String(progress.message || "").trim();
+    if (!message && errorMessage) message = errorMessage;
+    let statusText = status === "succeeded" ? "已完成"
+      : code === "user_cancelled" ? "已停止"
+        : status === "interrupted" ? "运行被中断"
+          : status === "failed" ? "运行失败"
+            : cancelRequested ? "正在停止"
+              : status === "queued" ? "排队中"
+                : hasTotal && done >= total ? "正在整理/保存结果" : "运行中";
+    statusNode.textContent = statusText;
+    detailNode.textContent = [message, hasTotal ? `${fmtInt(done)}/${fmtInt(total)} 个交易日` : "", elapsed, connectionMessage]
+      .filter(Boolean).join(" · ");
+    if (stopButton) {
+      stopButton.hidden = terminal;
+      stopButton.disabled = terminal || state.backtestCancelRequestPending || cancelRequested;
+      stopButton.textContent = state.backtestCancelRequestPending ? "正在请求…"
+        : cancelRequested ? "正在停止…" : "停止回测";
+    }
+    if (retryButton) {
+      const available = Boolean(submission && submission.request && submission.not_found_confirmed);
+      retryButton.hidden = !available;
+      retryButton.disabled = state.backtestRetryRequestPending;
+      retryButton.textContent = state.backtestRetryRequestPending ? "正在重试…" : "重试本次提交";
+    }
+    if (task) {
+      state.backtestLatestTask = task;
+      updateBacktestHistoryTaskRow(task);
+    }
+  }
+
+  function showBacktestSubmissionRecovery(submission) {
+    submission.not_found_confirmed = true;
+    saveBacktestSubmission(submission);
+    const banner = $("bt-task-progress");
+    const title = $("bt-task-progress-title");
+    const status = $("bt-task-progress-status");
+    const detail = $("bt-task-progress-detail");
+    const stopButton = $("bt-task-stop");
+    const retryButton = $("bt-task-retry");
+    const bar = $("bt-task-progress-bar");
+    const valueNode = $("bt-task-progress-value");
+    if (valueNode) valueNode.textContent = "等待进度";
+    if (banner) {
+      banner.hidden = false;
+      banner.dataset.running = "true";
+    }
+    if (title) title.textContent = submission.label || "回测任务";
+    if (status) status.textContent = "尚未确认服务端收到本次请求";
+    if (detail) detail.textContent = "仍在查找本次运行；可重试原提交，继续使用相同运行编号。";
+    if (bar) {
+      bar.style.width = "";
+      if (bar.classList) bar.classList.add("is-indeterminate");
+    }
+    if (stopButton) stopButton.hidden = true;
+    if (retryButton) {
+      retryButton.hidden = !submission.request;
+      retryButton.disabled = state.backtestRetryRequestPending;
+      retryButton.textContent = state.backtestRetryRequestPending ? "正在重试…" : "重试本次提交";
+    }
+  }
+
+  async function retryUnconfirmedBacktestSubmission() {
+    if (state.backtestRetryRequestPromise) return state.backtestRetryRequestPromise;
+    const submission = state.backtestTaskSubmission || readBacktestSubmission();
+    if (!submission || !submission.request || !submission.not_found_confirmed) {
+      throw new Error("没有可重试的本次提交。");
+    }
+    state.backtestTaskSubmission = submission;
+    state.backtestRetryRequestPending = true;
+    showBacktestSubmissionRecovery(submission);
+    const request = Promise.resolve().then(() => api(submission.request.endpoint, {
+      method: "POST", body: submission.request.body, timeout: 30000,
+    })).then((accepted) => {
+      if (accepted && accepted.task_id && String(accepted.task_id).toLowerCase() !== submission.task_id) {
+        throw new Error("服务返回的任务编号与本次运行不匹配；请稍后再试。");
+      }
+      return accepted;
+    }).catch((error) => {
+      if (typeof showError === "function") showError("bt-error", error, "重试失败");
+      throw error;
+    }).finally(() => {
+      if (state.backtestRetryRequestPromise === request) {
+        state.backtestRetryRequestPromise = null;
+        state.backtestRetryRequestPending = false;
+        if (readBacktestSubmission()?.task_id === submission.task_id) showBacktestSubmissionRecovery(submission);
+      }
+    });
+    state.backtestRetryRequestPromise = request;
+    return request;
+  }
+
+  async function waitForBacktestTask(submission) {
+    let task = null;
+    let historyLoaded = false;
+    const taskUrl = `/tasks/${encodeURIComponent(submission.task_id)}`;
+    while (true) {
+      try {
+        task = await api(taskUrl, { timeout: 15000 });
+      } catch (error) {
+        const status = Number(error && error.status || 0);
+        if (status !== 0 && status !== 404 && status !== 408 && status !== 429 && status < 500) throw error;
+        if (status === 404 && submission.request) showBacktestSubmissionRecovery(submission);
+        else updateBacktestTaskProgress(task, submission, "连接暂时中断，正在继续查看任务");
+        await sleep(1200);
+        continue;
+      }
+      if (submission.request) {
+        delete submission.request;
+        delete submission.not_found_confirmed;
+        saveBacktestSubmission(submission);
+      }
+      if (!historyLoaded) {
+        historyLoaded = true;
+        await loadHistory({ silent: true, force: true });
+      }
+      const newer = state.backtestLatestTask;
+      if (newer && newer.task_id === submission.task_id &&
+          ["succeeded", "failed", "interrupted"].includes(String(newer.status)) &&
+          !["succeeded", "failed", "interrupted"].includes(String(task.status))) {
+        task = Object.assign({}, task, newer, {
+          progress: Object.assign({}, task.progress || {}, newer.progress || {}),
+        });
+      }
+      if (submission.cancel_requested && task.status === "running" &&
+          !/正在停止/.test(String(task.progress && task.progress.message || ""))) {
+        task = Object.assign({}, task, {
+          progress: Object.assign({}, task.progress || {}, { message: "正在停止，等待当前计算步骤结束" }),
+        });
+      }
+      updateBacktestTaskProgress(task, submission);
+      const status = String(task && task.status || "");
+      if (status === "failed" || status === "interrupted") {
+        const code = backtestTaskCancelCode(task);
+        const error = task && task.error && task.error.message;
+        clearBacktestSubmission(submission.task_id);
+        await loadHistory({ silent: true, force: true });
+        const terminalError = new Error(code === "user_cancelled" ? (error || "已停止")
+          : status === "interrupted" ? (error || "运行被中断") : (error || "回测运行失败"));
+        terminalError.code = code || (status === "interrupted" ? "owner_interrupted" : "task_failed");
+        throw terminalError;
+      }
+      if (status === "succeeded") {
+        const refs = [task.result_ref, task.legacy_ref];
+        let resultId = "";
+        for (const ref of refs) {
+          if (ref && (ref.kind === "backtest" || !ref.kind) && ref.id) { resultId = String(ref.id); break; }
+        }
+        if (!resultId && task.backtest_id) resultId = String(task.backtest_id);
+        if (!resultId) {
+          updateBacktestTaskProgress(task, submission, "任务已结束，正在等待结果编号");
+          await sleep(1000);
+          continue;
+        }
+        while (true) {
+          try {
+            const record = await api(`/backtests/${encodeURIComponent(resultId)}?workspace=true`, { timeout: 30000 });
+            if (!record || !record.result || typeof record.result !== "object") {
+              throw Object.assign(new Error("回测结果仍在保存，正在继续读取"), { status: 404 });
+            }
+            clearBacktestSubmission(submission.task_id);
+            updateBacktestTaskProgress(task, submission);
+            await loadHistory({ silent: true, force: true });
+            return record;
+          } catch (error) {
+            const readStatus = Number(error && error.status || 0);
+            if (readStatus !== 0 && readStatus !== 404 && readStatus !== 408 && readStatus !== 429 && readStatus < 500) throw error;
+            updateBacktestTaskProgress(task, submission, "结果正在保存，稍后继续读取");
+            await sleep(1200);
+          }
+        }
+      }
+      await sleep(1000);
+    }
+  }
+
+  async function startBacktestTask(endpoint, body, options = {}) {
+    if (state.backtestTaskPromise) {
+      if (options.resume) return state.backtestTaskPromise;
+      throw new Error("已有回测任务正在运行，请等待当前任务结束后再提交。");
+    }
+    const existing = readBacktestSubmission();
+    if (!existing && options.resume) return null;
+    if (existing && !options.resume) {
+      state.backtestTaskSubmission = existing;
+      resumePendingBacktestTask().catch(() => {});
+      throw new Error("已有回测任务正在恢复，请等待当前任务结束后再提交。");
+    }
+    const submission = existing || newBacktestSubmission(options);
+    state.backtestTaskSubmission = submission;
+    if (!state.backtestLatestTask || state.backtestLatestTask.task_id !== submission.task_id) state.backtestLatestTask = null;
+    if (!existing) {
+      const requestBody = Object.assign({}, body || {}, {
+        background: true,
+        submission_id: submission.submission_id,
+      });
+      if (endpoint === "/backtest/run") requestBody.persist = true;
+      submission.request = { endpoint, body: requestBody };
+      saveBacktestSubmission(submission);
+    }
+    updateBacktestTaskProgress(state.backtestLatestTask, submission);
+    const taskPromise = (async () => {
+      if (!existing) {
+        let accepted;
+        try {
+          accepted = await api(submission.request.endpoint, { method: "POST", body: submission.request.body, timeout: 30000 });
+        } catch (error) {
+          const status = Number(error && error.status || 0);
+          if (status !== 0 && status !== 408 && status !== 429 && status < 500) {
+            clearBacktestSubmission(submission.task_id);
+            updateBacktestTaskProgress({ status: "failed", error: { message: error.message } }, submission);
+            throw error;
+          }
+          updateBacktestTaskProgress(null, submission, "提交响应未收到，正在按本次编号查找任务");
+        }
+        if (accepted && accepted.task_id && String(accepted.task_id).toLowerCase() !== submission.task_id) {
+          throw new Error("服务返回的任务编号与本次运行不匹配；请保留页面并联系管理员检查任务状态。");
+        }
+      }
+      return waitForBacktestTask(submission);
+    })();
+    state.backtestTaskPromise = taskPromise;
+    try {
+      return await taskPromise;
+    } finally {
+      if (state.backtestTaskPromise === taskPromise) state.backtestTaskPromise = null;
+    }
+  }
+
+  async function resumePendingBacktestTask() {
+    const submission = readBacktestSubmission();
+    if (!submission) return null;
+    state.backtestTaskSubmission = submission;
+    return startBacktestTask(null, null, { resume: true });
+  }
+
+  async function cancelBacktestTask(taskId) {
+    const id = String(taskId || state.backtestTaskSubmission && state.backtestTaskSubmission.task_id ||
+      state.backtestLatestTask && state.backtestLatestTask.task_id || "");
+    if (!id) return null;
+    if (state.backtestCancelTaskId === id && state.backtestCancelRequestPromise) return state.backtestCancelRequestPromise;
+    const pending = state.backtestTaskSubmission && state.backtestTaskSubmission.task_id === id
+      ? state.backtestTaskSubmission
+      : readBacktestSubmission() && readBacktestSubmission().task_id === id ? readBacktestSubmission()
+        : { task_id: id, origin: "history", label: "回测任务", started_at: Date.now() };
+    const latestForId = state.backtestLatestTask && state.backtestLatestTask.task_id === id ? state.backtestLatestTask : null;
+    if (pending.cancel_requested || /正在停止/.test(String(latestForId && latestForId.progress && latestForId.progress.message || ""))) {
+      return { task_id: id, status: "running", cancel_requested: true };
+    }
+    state.backtestCancelTaskId = id;
+    state.backtestCancelRequestPending = true;
+    const hasCurrentTask = state.backtestTaskSubmission && state.backtestTaskSubmission.task_id === id;
+    const currentTask = state.backtestLatestTask && state.backtestLatestTask.task_id === id ? state.backtestLatestTask : null;
+    if (hasCurrentTask || currentTask) updateBacktestTaskProgress(currentTask, pending);
+    else updateBacktestHistoryStopButton(id, true, "正在请求…");
+    const request = Promise.resolve().then(() => api(`/tasks/${encodeURIComponent(id)}/cancel`, { method: "POST", timeout: 15000 }))
+      .then((result) => {
+        if (result && result.status === "running" && result.cancel_requested) {
+          pending.cancel_requested = true;
+          if (state.backtestTaskSubmission && state.backtestTaskSubmission.task_id === id) saveBacktestSubmission(pending);
+          const current = state.backtestLatestTask && state.backtestLatestTask.task_id === id ? state.backtestLatestTask : {};
+          const progress = Object.assign({}, current.progress || {}, result.progress || {}, {
+            message: result.progress && result.progress.message || "正在停止，等待当前计算步骤结束",
+          });
+          const updated = Object.assign({}, current, result, { task_id: id, progress });
+          state.backtestLatestTask = updated;
+          updateBacktestTaskProgress(updated, pending);
+          return result;
+        }
+        if (result && ["succeeded", "failed", "interrupted"].includes(result.status)) {
+          const current = state.backtestLatestTask && state.backtestLatestTask.task_id === id ? state.backtestLatestTask : {};
+          const merged = Object.assign({}, current, result, {
+            task_id: id,
+            progress: Object.assign({}, current.progress || {}, result.progress || {}),
+          });
+          if (merged.status === "interrupted" && !backtestTaskCancelCode(merged)) {
+            merged.error = { code: "user_cancelled", message: "已停止" };
+          }
+          state.backtestLatestTask = merged;
+          updateBacktestTaskProgress(merged, pending);
+          updateBacktestHistoryTaskRow(merged);
+          return result;
+        }
+        return result;
+      })
+      .catch((error) => {
+        if (typeof showError === "function") showError("bt-error", error, "停止失败");
+        const latest = state.backtestLatestTask && state.backtestLatestTask.task_id === id ? state.backtestLatestTask : null;
+        if (hasCurrentTask || latest) updateBacktestTaskProgress(latest, pending);
+        else updateBacktestHistoryStopButton(id, false, "停止");
+        throw error;
+      })
+      .finally(() => {
+        if (state.backtestCancelTaskId === id) {
+          state.backtestCancelRequestPending = false;
+          state.backtestCancelRequestPromise = null;
+          state.backtestCancelTaskId = null;
+          const latest = state.backtestLatestTask && state.backtestLatestTask.task_id === id ? state.backtestLatestTask : null;
+          if (hasCurrentTask || latest) updateBacktestTaskProgress(latest, pending);
+          else updateBacktestHistoryStopButton(id, false, "停止");
+        }
+      });
+    state.backtestCancelRequestPromise = request;
+    try {
+      const result = await request;
+      if (!state.backtestTaskPromise && result && result.status === "running" && result.cancel_requested) {
+        const watches = state.backtestHistoryTaskWatches || (state.backtestHistoryTaskWatches = new Set());
+        if (!watches.has(id)) {
+          watches.add(id);
+          waitForBacktestTask(pending).catch(() => {}).finally(() => watches.delete(id));
+        }
+      }
+      return result;
+    } finally {
+      if (state.backtestCancelTaskId === id) {
+        state.backtestCancelRequestPending = false;
+        state.backtestCancelRequestPromise = null;
+        state.backtestCancelTaskId = null;
+        const latest = state.backtestLatestTask && state.backtestLatestTask.task_id === id ? state.backtestLatestTask : null;
+        if (!(state.backtestTaskSubmission && state.backtestTaskSubmission.task_id === id) && !latest) {
+          updateBacktestHistoryStopButton(id, false, "停止");
+        }
+      }
+    }
   }
 
   function historyFilterText() {
@@ -2610,11 +4581,326 @@ class MyStrategy(Strategy):
   function matchesHistoryFilter(record) {
     const query = historyFilterText();
     if (!query) return true;
-    const haystack = [record.strategy_name, scopeLabel(record.scope), record.backtest_id]
-      .filter(Boolean)
-      .join(" ")
-      .toLowerCase();
+    const snapshot = record && record.input_snapshot && typeof record.input_snapshot === "object"
+      ? record.input_snapshot
+      : {};
+    const haystack = [
+      record && record.strategy_name,
+      strategyLabel(record.strategy_name || snapshot.strategy_name),
+      record.note,
+      record.created_at,
+      fmtDate(record.scope?.start_date),
+      fmtDate(record.scope?.end_date),
+      snapshot.strategy_name,
+      JSON.stringify(snapshot.params || {}),
+      snapshot.start_date,
+      snapshot.end_date,
+      scopeLabel(record && record.scope),
+      record && record.backtest_id,
+      record && record.task_id,
+    ].filter(Boolean).join(" ").toLowerCase();
     return haystack.includes(query);
+  }
+
+  function mergeBacktestHistory(records, tasks) {
+    const recordList = Array.isArray(records) ? records : [];
+    const taskList = Array.isArray(tasks) ? tasks : [];
+    const recordById = new Map(recordList.map((record) => [String(record.backtest_id || ""), record]));
+    const matchedRecordIds = new Set();
+    const entries = [];
+    for (const task of taskList) {
+      const references = [task.result_ref, task.legacy_ref];
+      const validReferences = references.filter((item) => item && (!item.kind || item.kind === "backtest") && item.id);
+      const reference = validReferences.find((item) => recordById.has(String(item.id))) || validReferences[0];
+      const id = reference ? String(reference.id) : "";
+      const record = id ? recordById.get(id) || null : null;
+      if (record) matchedRecordIds.add(id);
+      entries.push({ record, task });
+    }
+    for (const record of recordList) {
+      const id = String(record.backtest_id || "");
+      if (!matchedRecordIds.has(id)) entries.push({ record, task: null });
+    }
+    return entries;
+  }
+
+  function historyTaskStatus(task) {
+    const code = backtestTaskCancelCode(task);
+    if (code === "user_cancelled") return "已停止";
+    if (String(task && task.status) === "interrupted") return "运行被中断";
+    return String(task && task.status || "unknown");
+  }
+
+  function backtestRecordIsSuccessful(record) {
+    if (!record || typeof record !== "object") return false;
+    const status = String(record.status || "").toLowerCase();
+    if (["failed", "interrupted"].includes(status) ||
+        (record.error && ["user_cancelled", "owner_interrupted"].includes(record.error.code || record.error.type))) return false;
+    return ["success", "succeeded"].includes(status) || Boolean(record.result && typeof record.result === "object");
+  }
+
+  function backtestEntryUsesTaskRow(entry) {
+    if (!entry || !entry.task) return false;
+    const record = entry.record;
+    return !record || (!record.result && !backtestRecordIsSuccessful(record));
+  }
+
+  function backtestTaskInputSnapshot(task) {
+    const input = task && task.input_snapshot && typeof task.input_snapshot === "object" ? task.input_snapshot : {};
+    const submission = input.submission && typeof input.submission === "object" ? input.submission : {};
+    const fullSnapshot = backtestTaskRequestSnapshot(task);
+    const wrapped = [submission.payload, submission.request, submission.entry, input.request, input.effective_request]
+      .find((value) => value && typeof value === "object" && !Array.isArray(value)) || input;
+    const fallbackRequest = wrapped.body && typeof wrapped.body === "object" ? wrapped.body
+      : wrapped.request && typeof wrapped.request === "object" ? wrapped.request
+        : wrapped.payload && typeof wrapped.payload === "object" ? wrapped.payload : wrapped;
+    const request = fullSnapshot && (fullSnapshot.request || fullSnapshot.effective_request) || fallbackRequest;
+    const strategy = request.strategy || request.strategy_name || input.strategy_name || "";
+    const strategyName = strategy && typeof strategy === "object"
+      ? strategy.name || strategy.key || strategy.label || "回测" : String(strategy || "回测");
+    return {
+      request_snapshot: fullSnapshot,
+      request,
+      strategy_name: strategyName,
+      params: strategy && typeof strategy === "object" && strategy.params && typeof strategy.params === "object"
+        ? strategy.params : request.params && typeof request.params === "object" ? request.params
+          : input.params && typeof input.params === "object" ? input.params : {},
+      universe: request.universe ?? input.universe ?? [],
+      start_date: request.start_date || input.start_date || "",
+      end_date: request.end_date || input.end_date || "",
+      initial_cash: request.initial_cash ?? input.initial_cash,
+      adjust: request.adjust,
+    };
+  }
+
+  function backtestTaskRequestSnapshot(task) {
+    const input = task && task.input_snapshot && typeof task.input_snapshot === "object" ? task.input_snapshot : {};
+    const submission = input.submission && typeof input.submission === "object" ? input.submission : {};
+    const candidates = [input.request_snapshot, submission.request_snapshot, submission.payload && submission.payload.request_snapshot];
+    return candidates.find((value) => value && typeof value === "object" && !Array.isArray(value)) || null;
+  }
+
+  function backtestSnapshotPolicy(record) {
+    const snapshot = record && record.request_snapshot && typeof record.request_snapshot === "object"
+      ? record.request_snapshot : {};
+    const request = snapshot.request || snapshot.effective_request || {};
+    const resultPolicy = record && record.result && record.result.payload && record.result.payload.execution_policy;
+    const candidates = [snapshot.policy && snapshot.policy.value, request.execution_policy, resultPolicy];
+    return candidates.find((value) => value && typeof value === "object" && !Array.isArray(value)) || null;
+  }
+
+  function backtestPolicyIsSupported(policy) {
+    if (!policy || policy.schema_version !== 2 || !Array.isArray(policy.books)) return false;
+    try {
+      engineEnvironmentFromPolicy(policy);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function updateBacktestHistoryTaskRow(task) {
+    if (typeof document === "undefined" || !document.querySelectorAll || !task) return;
+    const taskId = String(task.task_id || "");
+    if (!taskId) return;
+    for (const row of document.querySelectorAll("#history-body tr")) {
+      if (row.dataset.taskId !== taskId) continue;
+      const statusCell = row.querySelector("[data-history-status]");
+      if (statusCell) statusCell.innerHTML = statusBadge(historyTaskStatus(task));
+      const stopButton = row.querySelector("[data-task-cancel]");
+      if (stopButton) {
+        const active = ["queued", "running"].includes(String(task.status));
+        const stopping = /正在停止/.test(String(task.progress && task.progress.message || ""));
+        stopButton.hidden = !active;
+        stopButton.disabled = !active || stopping;
+        stopButton.textContent = stopping ? "正在停止…" : "停止";
+      }
+    }
+  }
+
+  function updateBacktestHistoryStopButton(taskId, disabled, text) {
+    if (typeof document === "undefined" || !document.querySelectorAll) return;
+    for (const row of document.querySelectorAll("#history-body tr")) {
+      if (row.dataset.taskId !== String(taskId)) continue;
+      const button = row.querySelector("[data-task-cancel]");
+      if (button) {
+        button.disabled = Boolean(disabled);
+        button.textContent = text || (disabled ? "正在请求…" : "停止");
+      }
+    }
+  }
+
+  function backtestTaskRow(task, record = null) {
+    const snapshot = backtestTaskInputSnapshot(task);
+    const strategy = snapshot.strategy_name || "回测";
+    const taskId = String(task.task_id || "");
+    const active = ["queued", "running"].includes(String(task.status));
+    const reusable = Boolean(snapshot.request_snapshot && (snapshot.request_snapshot.request || snapshot.request_snapshot.effective_request) ||
+      snapshot.request && typeof snapshot.request === "object" && snapshot.request.strategy);
+    const stopping = /正在停止/.test(String(task.progress && task.progress.message || "")) ||
+      Boolean(state.backtestTaskSubmission && state.backtestTaskSubmission.task_id === taskId && state.backtestTaskSubmission.cancel_requested);
+    return `<tr class="history-task-row" data-task-id="${escapeHtml(taskId)}">
+      <td></td><td></td>
+      <td title="${escapeHtml(taskId)}">${escapeHtml(strategyLabel(strategy))}<small>${escapeHtml(shortId(record && record.backtest_id || taskId))} · ${escapeHtml(fmtDateTime(task.created_at))}</small></td>
+      <td>${escapeHtml(fmtDate(snapshot.start_date))}<small>${escapeHtml(fmtDate(snapshot.end_date))}</small></td>
+      <td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td>
+      <td data-history-status>${statusBadge(historyTaskStatus(task))}</td>
+      <td>${active ? `<button class="btn btn-ghost btn-sm" type="button" data-task-cancel="${escapeHtml(taskId)}"${stopping ? " disabled" : ""}>${stopping ? "正在停止…" : "停止"}</button>` : reusable ? `<button class="btn btn-ghost btn-sm" type="button" data-history-task-reuse="${escapeHtml(taskId)}">复用参数</button>` : ""}</td>
+    </tr>`;
+  }
+
+  function backtestRecordRow(record, task = null) {
+    const id = String(record.backtest_id || "");
+    const cancelled = String(record.status) === "failed" && record.error && ["user_cancelled"].includes(record.error.code || record.error.type);
+    const interrupted = String(record.status) === "interrupted" || record.error && ["owner_interrupted"].includes(record.error.code || record.error.type);
+    const status = cancelled ? "已停止" : interrupted ? "运行被中断" : task && task.status || record.status;
+    const showMetrics = !cancelled && !interrupted && backtestRecordIsSuccessful(record);
+    const total = showMetrics ? fmtPct(record.total_return) : "—";
+    const drawdown = showMetrics && isNum(record.max_drawdown) ? fmtPct(-Math.abs(record.max_drawdown)) : "—";
+    const taskIdAttr = task && task.task_id ? ` data-task-id="${escapeHtml(task.task_id)}"` : "";
+    const taskActive = task && ["queued", "running"].includes(String(task.status));
+    const selected = id === state.selectedHistoryId;
+    const taskStopping = taskActive && (/正在停止/.test(String(task.progress && task.progress.message || "")) ||
+      Boolean(state.backtestTaskSubmission && state.backtestTaskSubmission.task_id === task.task_id && state.backtestTaskSubmission.cancel_requested));
+    return `<tr data-backtest-id="${escapeHtml(id)}"${taskIdAttr} data-clickable="true" tabindex="0"${selected ? ' class="is-selected"' : ""}>
+      <td><input class="history-compare-check" type="checkbox" value="${escapeHtml(id)}" aria-label="选择 ${escapeHtml(id)} 参与比较或复现"${state.historySelection?.has(id) ? " checked" : ""}${showMetrics ? "" : " disabled"}></td>
+      <td><button class="experiment-star" type="button" data-history-star="${escapeHtml(id)}" aria-label="收藏 ${escapeHtml(shortId(id))}" aria-pressed="${Boolean(record.favorite)}">${record.favorite ? "★" : "☆"}</button></td>
+      <td title="${escapeHtml(id)}"><strong>${escapeHtml(strategyLabel(record.strategy_name))}</strong><small>${escapeHtml(shortId(id))} · ${escapeHtml(fmtDateTime(record.created_at))}</small>${record.note ? `<small class="experiment-note" title="${escapeHtml(record.note)}">${escapeHtml(record.note)}</small>` : ""}</td>
+      <td>${escapeHtml(fmtDate(record.scope?.start_date))}<small>${escapeHtml(fmtDate(record.scope?.end_date))}</small></td>
+      <td class="num ${record.cagr > 0 ? "up" : record.cagr < 0 ? "down" : ""}">${showMetrics ? escapeHtml(fmtPct(record.cagr)) : "—"}</td>
+      <td class="num ${isNum(record.total_return) ? (record.total_return > 0 ? "up" : record.total_return < 0 ? "down" : "") : ""}">${escapeHtml(total)}</td>
+      <td class="num ${isNum(record.max_drawdown) ? "bad" : ""}">${escapeHtml(drawdown)}</td>
+      <td class="num">${showMetrics && isNum(record.sharpe) ? record.sharpe.toFixed(2) : "—"}</td>
+      <td data-history-status>${statusBadge(status)}</td>
+      <td>${taskActive ? `<button class="btn btn-ghost btn-sm" type="button" data-task-cancel="${escapeHtml(task.task_id)}"${taskStopping ? " disabled" : ""}>${taskStopping ? "正在停止…" : "停止"}</button>` : `<button class="btn btn-ghost btn-sm" type="button" data-history-reuse="${escapeHtml(id)}">复用参数</button>`}
+      <button class="btn btn-ghost btn-sm" type="button" data-history-note="${escapeHtml(id)}">备注</button></td>
+    </tr>`;
+  }
+
+  function historyStrategyName(entry) {
+    return entry.record?.strategy_name || backtestTaskInputSnapshot(entry.task).strategy_name;
+  }
+
+  function renderExperimentHistory() {
+    const strategy = $("history-strategy").value;
+    const favorite = $("history-favorites").checked;
+    const sort = $("history-sort").value;
+    const query = historyFilterText();
+    const entries = (state.historyEntries || []).filter(entry => {
+      if (favorite && !entry.record?.favorite) return false;
+      if (strategy && strategy !== historyStrategyName(entry)) return false;
+      return !query || matchesHistoryFilter({
+        ...entry.record, task_id: entry.task?.task_id,
+        input_snapshot: entry.record?.input_snapshot || backtestTaskInputSnapshot(entry.task),
+      });
+    });
+    const metric = entry => {
+      const value = entry.record?.[sort];
+      if (!isNum(value)) return -Infinity;
+      return sort === "max_drawdown" ? -Math.abs(value) : value;
+    };
+    const created = entry => entry.record?.created_at || entry.task?.created_at || "";
+    entries.sort((a, b) => (sort === "created_at" ? 0 : metric(b) - metric(a)) || created(b).localeCompare(created(a)));
+    const pageSize = 25;
+    const pages = Math.max(1, Math.ceil(entries.length / pageSize));
+    state.historyPage = Math.min(pages, Math.max(1, state.historyPage || 1));
+    const offset = (state.historyPage - 1) * pageSize;
+    $("history-body").innerHTML = entries.slice(offset, offset + pageSize).map(entry => backtestEntryUsesTaskRow(entry)
+      ? backtestTaskRow(entry.task, entry.record) : backtestRecordRow(entry.record, entry.task)).join("");
+    $("history-table").hidden = !entries.length;
+    $("history-empty").hidden = Boolean(entries.length);
+    $("history-empty").textContent = state.historyEntries?.length ? "没有匹配的记录，可更换筛选条件" : "暂无运行记录";
+    $("history-pages").hidden = pages < 2;
+    $("history-page").textContent = `第 ${state.historyPage} / ${pages} 页`;
+    $("history-previous").disabled = state.historyPage === 1;
+    $("history-next").disabled = state.historyPage === pages;
+    $("history-hint").hidden = false;
+    $("history-hint").textContent = `${entries.length} 条记录`;
+    renderHistorySelection();
+  }
+
+  function renderHistorySelection() {
+    const ids = Array.from(state.historySelection);
+    $("history-picked").innerHTML = ids.map(id =>
+      `<button type="button" class="btn btn-ghost btn-sm" data-unpick="${escapeHtml(id)}" aria-label="移除 ${escapeHtml(shortId(id))}">${escapeHtml(shortId(id))} ×</button>`
+    ).join("");
+    $("history-clear").hidden = !ids.length;
+    $("history-compare").disabled = !ids.length;
+    $("history-compare").textContent = ids.length === 1 ? "检查复现" : ids.length ? `对比选中 (${ids.length})` : "对比选中";
+    window.QBWConsolidation?.historyChanged?.();
+  }
+
+  async function saveHistoryAnnotation(id, changes) {
+    const record = state.historyRecords.get(id);
+    const annotation = await api(`/backtests/${encodeURIComponent(id)}/annotation`, {
+      method: "PUT", body: { favorite: record.favorite, note: record.note, ...changes },
+    });
+    Object.assign(state.historyRecords.get(id), annotation);
+    renderExperimentHistory();
+  }
+
+  async function editHistoryAnnotation(button) {
+    const id = button.dataset.historyStar || button.dataset.historyNote;
+    const record = state.historyRecords.get(id);
+    if (button.dataset.historyStar) {
+      button.disabled = true;
+      try { await saveHistoryAnnotation(id, { favorite: !record.favorite }); }
+      catch (error) { button.disabled = false; toast(errorDetail(error), "warn"); }
+      return;
+    }
+    $("history-note-title").textContent = `${strategyLabel(record.strategy_name)} · ${shortId(id)}`;
+    $("history-note-form").dataset.id = id;
+    $("history-note-input").value = record.note;
+    $("history-note-error").hidden = true;
+    $("history-note-dialog").showModal();
+  }
+
+  function bindExperimentHistory() {
+    state.historySelection = new Set();
+    for (const id of ["history-filter", "history-strategy", "history-sort", "history-favorites"]) {
+      $(id).addEventListener(id === "history-filter" ? "input" : "change", () => {
+        state.historyPage = 1;
+        renderExperimentHistory();
+      });
+    }
+    for (const [id, step] of [["history-previous", -1], ["history-next", 1]]) {
+      $(id).addEventListener("click", () => {
+        state.historyPage += step;
+        renderExperimentHistory();
+        $("bt-history-panel").scrollIntoView({ block: "start" });
+      });
+    }
+    $("history-body").addEventListener("change", ({ target }) => {
+      if (!target.matches(".history-compare-check")) return;
+      if (target.checked && state.historySelection.size >= 5) {
+        target.checked = false;
+        toast("一次最多对比 5 条记录", "warn");
+        return;
+      }
+      if (target.checked) state.historySelection.add(target.value);
+      else state.historySelection.delete(target.value);
+      renderHistorySelection();
+    });
+    $("history-picked").addEventListener("click", ({ target }) => {
+      state.historySelection.delete(target.dataset.unpick);
+      renderExperimentHistory();
+    });
+    $("history-clear").addEventListener("click", () => {
+      state.historySelection.clear();
+      renderExperimentHistory();
+    });
+    $("history-compare").addEventListener("click", () => {
+      window.showBacktestTab("compare");
+      $(state.historySelection.size === 1 ? "con-replay-check" : "con-compare-run").click();
+    });
+    $("history-note-cancel").addEventListener("click", () => $("history-note-dialog").close());
+    $("history-note-form").addEventListener("submit", async event => {
+      event.preventDefault();
+      try {
+        await saveHistoryAnnotation(event.currentTarget.dataset.id, { note: $("history-note-input").value });
+        $("history-note-dialog").close();
+      } catch (error) { showError("history-note-error", error, "备注保存失败"); }
+    });
   }
 
   async function loadHistory(options = {}) {
@@ -2627,30 +4913,28 @@ class MyStrategy(Strategy):
       empty.textContent = "正在加载历史运行…";
     }
     try {
-      const data = await api("/backtests");
-      const records = (Array.isArray(data) ? data : []).filter(matchesHistoryFilter);
+      const resultRequest = api("/backtests?workspace=true");
+      const taskRequest = api("/tasks?kind=backtest&limit=100").catch(() => ({ tasks: [] }));
+      const [data, taskData] = await Promise.all([resultRequest, taskRequest]);
+      const records = Array.isArray(data) ? data : [];
+      const tasks = Array.isArray(taskData && taskData.tasks) ? taskData.tasks : [];
+      state.backtestHistoryTasks = Object.create(null);
+      for (const task of tasks) {
+        if (task && task.task_id) state.backtestHistoryTasks[String(task.task_id)] = task;
+      }
+      state.historyEntries = mergeBacktestHistory(records, tasks);
+      state.historyRecords = new Map(records.map(record => [record.backtest_id, record]));
+      state.historySelection = new Set([...state.historySelection].filter(id => backtestRecordIsSuccessful(state.historyRecords.get(id))));
+      const strategy = $("history-strategy");
+      const previous = strategy.value;
+      const names = [...new Set(state.historyEntries.map(historyStrategyName).filter(Boolean))];
+      strategy.innerHTML = '<option value="">全部策略</option>' + names.map(name =>
+        `<option value="${escapeHtml(name)}">${escapeHtml(strategyLabel(name))}</option>`).join("");
+      if (names.includes(previous)) strategy.value = previous;
       state.historyLoaded = true;
-      $("history-body").innerHTML = records
-        .map((record) => {
-          const total = fmtPct(record.total_return);
-          const drawdown = isNum(record.max_drawdown) ? fmtPct(-Math.abs(record.max_drawdown)) : "—";
-          const selected = record.backtest_id === state.selectedHistoryId;
-          return `<tr data-backtest-id="${escapeHtml(record.backtest_id)}" data-clickable="true" tabindex="0"${selected ? ' class="is-selected"' : ""}>
-            <td title="${escapeHtml(record.backtest_id)}">${escapeHtml(shortId(record.backtest_id))}</td>
-            <td>${escapeHtml(strategyLabel(record.strategy_name))}</td>
-            <td class="muted">${escapeHtml(scopeLabel(record.scope))}</td>
-            <td>${statusBadge(record.status)}</td>
-            <td class="num ${isNum(record.total_return) ? (record.total_return > 0 ? "up" : record.total_return < 0 ? "down" : "") : ""}">${escapeHtml(total)}</td>
-            <td class="num ${isNum(record.max_drawdown) ? "bad" : ""}">${escapeHtml(drawdown)}</td>
-            <td class="muted">${escapeHtml(fmtDateTime(record.created_at))}</td>
-          </tr>`;
-        })
-        .join("");
-      table.hidden = records.length === 0;
-      empty.hidden = records.length > 0;
-      empty.textContent = "暂无运行记录";
-      hint.hidden = records.length === 0;
-      hint.textContent = `共 ${records.length} 条，最多展示 500 条；每条都在服务端落库，点击行载入结果。`;
+      renderExperimentHistory();
+      if (state.historyPoll) window.clearTimeout(state.historyPoll);
+      state.historyPoll = null;
     } catch (error) {
       table.hidden = true;
       empty.hidden = false;
@@ -2659,70 +4943,176 @@ class MyStrategy(Strategy):
       console.warn("GET /backtests 失败", error);
     }
   }
-
   async function openHistoryRecord(backtestId) {
     hideError("bt-error");
     try {
-      const record = await api(`/backtests/${encodeURIComponent(backtestId)}`);
+      const record = await api(`/backtests/${encodeURIComponent(backtestId)}?workspace=true`);
+      window.QBWConsolidation?.backtestRecordOpened?.(record);
       state.selectedHistoryId = backtestId;
       document.querySelectorAll("#history-body tr").forEach((row) => {
         row.classList.toggle("is-selected", row.dataset.backtestId === backtestId);
       });
       if (record.status === "failed") {
+        const code = record.error && (record.error.code || record.error.type);
+        if (code === "user_cancelled") throw new Error("该次运行已停止；运行快照仍可复用参数。");
         const message =
           (record.error && record.error.message) || "该次运行状态为 failed，后端没有保存结果。";
         throw new Error(message);
       }
+      if (record.status === "interrupted") {
+        throw new Error(record.error && record.error.code === "owner_interrupted" ? "运行被中断；没有可展示的部分结果。" : "运行已中断；没有可展示的部分结果。");
+      }
       if (!record.result) {
         throw new Error("该次运行没有 result 字段，可能仍在运行或已被清理。");
       }
-      renderBacktestResult(Object.assign({}, record.result, { backtest_id: record.backtest_id, status: record.status }));
-      $("bt-result").scrollIntoView({ behavior: "smooth", block: "start" });
+      renderBacktestResult(Object.assign({}, record.result, { backtest_id: record.backtest_id, status: record.status, request_snapshot: record.request_snapshot }));
     } catch (error) {
       showError("bt-error", error, "载入历史结果失败");
     }
+  }
+
+  async function reuseHistoryRecord(backtestId) {
+    hideError("bt-error");
+    try {
+      if (!state.strategiesLoaded || state.strategiesLoadingPromise) await loadStrategies();
+      const record = await api(`/backtests/${encodeURIComponent(backtestId)}?workspace=true`);
+      rehydrateBacktestSnapshot(record, shortId(backtestId));
+    } catch (error) {
+      showError("bt-error", error, "复用历史参数失败");
+    }
+  }
+
+  async function reuseHistoryTask(taskId) {
+    hideError("bt-error");
+    try {
+      if (!state.strategiesLoaded || state.strategiesLoadingPromise) await loadStrategies();
+      const task = state.backtestHistoryTasks && state.backtestHistoryTasks[String(taskId)] || await api(`/tasks/${encodeURIComponent(taskId)}`);
+      const snapshot = backtestTaskRequestSnapshot(task);
+      const summary = backtestTaskInputSnapshot(task);
+      const request = snapshot && (snapshot.request || snapshot.effective_request) || summary.request;
+      if (!request || typeof request !== "object") throw new Error("任务没有可复用的回测请求快照；仍可查看当前历史状态。");
+      const record = {
+        strategy_name: summary.strategy_name,
+        request_snapshot: snapshot || { request },
+      };
+      rehydrateBacktestSnapshot(record, shortId(taskId));
+    } catch (error) {
+      showError("bt-error", error, "复用历史参数失败");
+    }
+  }
+
+  function rehydrateBacktestSnapshot(record, label) {
+    const snapshot = record && record.request_snapshot && typeof record.request_snapshot === "object"
+      ? record.request_snapshot : null;
+    const request = snapshot && (snapshot.request || snapshot.effective_request);
+    if (!request || typeof request !== "object") {
+      throw new Error("没有可复用的回测快照；这条旧历史仍可查看结果，但不能恢复运行参数。");
+    }
+    const strategyRequest = request.strategy && typeof request.strategy === "object" ? request.strategy : {};
+    const strategyName = String(strategyRequest.name || strategyRequest.key || request.strategy_name || record.strategy_name || "");
+    const strategy = state.strategies.find((item) => item.name === strategyName);
+    if (!strategy) throw new Error(`历史策略 ${strategyName || "未知"} 当前不可用；历史结果仍可查看。`);
+
+    saveBacktestParamsDraft();
+    $("bt-strategy").value = strategyName;
+    activateBacktestParams(strategyName);
+    state.universeActiveKey = universeDraftKey(strategy);
+    const params = compatibleStrategyParams(strategyRequest.params || request.params || {}, strategy);
+    state.backtestParamValuesDrafts = state.backtestParamValuesDrafts || Object.create(null);
+    state.backtestParamValuesDrafts[strategyName] = params;
+    const visibleKeys = new Set(strategyParamFields(strategy.params, strategy.ui, strategy).map((field) => field.key));
+    const jsonParams = Object.fromEntries(Object.entries(params).filter(([key]) => !visibleKeys.has(key)));
+    state.backtestParamsDrafts[strategyName] = JSON.stringify(jsonParams, null, 2);
+    renderStrategyParams();
+    applyUniverseMode();
+    updateStrategyDescription();
+    const paramsJson = $("bt-params-json");
+    if (paramsJson) paramsJson.value = state.backtestParamsDrafts[strategyName];
+
+    let universe = request.universe;
+    if (!Array.isArray(universe)) universe = strategyRequest.universe;
+    if (!Array.isArray(universe) && record.scope && Array.isArray(record.scope.assets)) universe = record.scope.assets;
+    const universeText = Array.isArray(universe)
+      ? universe.map(asset => typeof asset === "string" ? asset : `${asset.asset_type}:${asset.code}`).join(",") : "";
+    const assetInput = $("bt-asset");
+    if (assetInput) {
+      assetInput.value = universeText;
+      state.universeDrafts[strategyName] = universeText;
+      applyUniverseMode();
+    }
+    $("bt-start").value = request.start_date || request.start || "";
+    $("bt-end").value = request.end_date || request.end || "";
+    $("bt-initial-cash").value = request.initial_cash ?? "";
+    $("bt-adjust").value = request.adjust || "default";
+
+    const policy = backtestSnapshotPolicy(record);
+    if (policy && backtestPolicyIsSupported(policy)) {
+      const environment = engineEnvironmentFromPolicy(policy);
+      const feeMode = environment.fee_schedule.length ? "schedule" : "basic";
+      state.backtestEnvironmentCurrent = environment;
+      state.backtestEngineDraft = environment;
+      state.backtestEngineTouched = { "*": true };
+      state.backtestFeeModeDraft = feeMode;
+      state.backtestEngineEnvironmentInvalid = false;
+      state.backtestHistoryPolicyForMigration = { strategyKey: strategyName, policy };
+      state.backtestEngineNotice = "";
+      setBacktestEngineForm(environment, feeMode);
+    } else {
+      state.backtestEngineDraft = null;
+      state.backtestEnvironmentCurrent = null;
+      state.backtestEngineTouched = Object.create(null);
+      state.backtestFeeModeDraft = null;
+      state.backtestEngineEnvironmentInvalid = true;
+      state.backtestHistoryPolicyForMigration = null;
+      state.backtestEngineNotice = policy
+        ? "历史执行环境包含未知模型或缺失字段，无法完整恢复。请显式载入统一默认后再运行。"
+        : "历史记录未保存完整执行环境，无法复用运行设置。请显式载入统一默认后再运行。";
+      clearEngineEnvironmentForm("bt");
+      const status = $("bt-engine-status");
+      if (status) status.textContent = state.backtestEngineNotice;
+      const run = $("bt-run");
+      if (run) run.disabled = true;
+    }
+    state.backtestPreviewHash = null;
+    state.backtestPreviewPolicy = null;
+    const savedSourceHash = String(snapshot.strategy && snapshot.strategy.source_hash || strategyRequest.source_hash || request.source_hash || "");
+    const notice = policy && backtestPolicyIsSupported(policy)
+      ? "正在验证已保存的历史环境"
+      : state.backtestEngineNotice;
+    toast("已载入 " + label + " 的通用设置与策略参数。" + notice + "；再次运行会按当前源码生成新快照。",
+      policy && backtestPolicyIsSupported(policy) ? "info" : "warn");
+    globalThis.window?.showBacktestTab?.("run");
+    if (policy && backtestPolicyIsSupported(policy)) refreshBacktestPreview({ savedSourceHash });
   }
 
   // ==========================================================================
   // 策略页（GET/PUT/DELETE /strategies/{key} · POST /strategies/validate）
   // ==========================================================================
 
-  function strategyItemHtml(item, readonly) {
+  function strategyItemHtml(item) {
     const active = state.selectedStrategy === item.name ? " strategy-item-active" : "";
-    const tone = item.error ? "bad" : readonly ? "muted" : "ok";
-    const badge = item.error
-      ? '<span class="badge" data-tone="bad">校验失败</span>'
-      : readonly
-        ? '<span class="badge" data-tone="muted">只读</span>'
-        : '<span class="badge" data-tone="ok">可编辑</span>';
-    const paramKeys = item.params && typeof item.params === "object" ? Object.keys(item.params) : [];
-    let sub = item.description || "";
-    if (!sub && item.error) sub = item.error;
-    if (!sub) sub = paramKeys.length ? `参数：${paramKeys.join("、")}` : readonly ? "内置策略请在代码里改" : "无参数";
-    return `<button type="button" class="strategy-item${active}" data-strategy-key="${escapeHtml(item.name)}" data-readonly="${readonly ? "1" : "0"}" data-tone="${tone}">
+    const parameterCount = item.params && typeof item.params === "object" ? Object.keys(item.params).length : 0;
+    const sub = [strategyScopeSummary(item), `${parameterCount} 个参数`].join(" · ");
+    return `<button type="button" class="strategy-item${active}" data-strategy-key="${escapeHtml(item.name)}">
       <span class="strategy-item-name">${escapeHtml(item.label)} <code>${escapeHtml(item.name)}</code></span>
+      ${item.description || item.error ? `<span class="strategy-item-description">${escapeHtml(item.description || item.error)}</span>` : ""}
       <span class="strategy-item-sub">${escapeHtml(sub)}</span>
-      ${badge}
     </button>`;
   }
 
   function renderStrategyList() {
-    const builtinHost = $("strategies-builtin");
-    const userHost = $("strategies-user");
-    if (!builtinHost || !userHost) return;
-    builtinHost.innerHTML = state.strategies.length
-      ? state.strategies.map((item) => strategyItemHtml(item, true)).join("")
-      : '<p class="inline-hint">没有内置策略。</p>';
-    userHost.innerHTML = state.userStrategies.map((item) => strategyItemHtml(item, false)).join("");
+    const host = $("strategies-list");
+    if (!host) return;
+    host.innerHTML = state.strategies.map(strategyItemHtml).join("");
     const empty = $("strategies-empty");
-    if (empty) empty.hidden = state.userStrategies.length > 0;
+    if (empty) empty.hidden = state.strategies.length > 0;
   }
 
   function setStrategyButtons(enabled) {
     const map = {
       "strategy-save": !!enabled.save,
       "strategy-validate": !!enabled.validate,
-      "strategy-run": !!enabled.run,
+      "strategy-go-backtest": !!enabled.run,
       "strategy-delete": !!enabled.del,
     };
     for (const id of Object.keys(map)) {
@@ -2786,48 +5176,39 @@ class MyStrategy(Strategy):
     });
   }
 
-  function builtinSourceNotice(key) {
-    return [
-      `# 内置策略 ${key} 的源码保存在后端 app/strategy/ 中，网页不可编辑。`,
-      "# 想在此基础上改：点「新建」生成一份模板到「我的策略」，保存后即可编辑运行。",
-      "# 或在代码里修改后重启服务。",
-      "",
-    ].join("\n");
-  }
 
-  async function selectStrategy(key, readonly) {
+
+  async function selectStrategy(key) {
     clearStrategyFeedback();
+    const previousKey = state.selectedStrategy;
+    if (previousKey && previousKey !== key && (state.strategyDirty || state.strategyLabelDirty) &&
+        !window.confirm("当前源码或名称尚未保存。继续选择会替换编辑内容，是否继续？")) return;
+    const generation = ++state.strategySelectionVersion;
     state.selectedStrategy = key;
-    state.selectedStrategyReadonly = readonly;
     state.strategyDirty = false;
-    state.strategyLoadedKey = key;
+    state.strategyLoadedKey = null;
     $("strategy-key").value = key;
+    $("strategy-key").readOnly = true;
+    const catalogStrategy = state.strategies.find((item) => item.name === key);
+    setStrategyLabel(catalogStrategy ? catalogStrategy.label : key);
 
     const current = $("strategy-current");
     if (current) {
-      current.textContent = readonly ? `${key} · 内置只读` : `${key} · 可编辑`;
-      current.dataset.tone = readonly ? "muted" : "ok";
+      current.textContent = `${key} · 可编辑`;
+      current.dataset.tone = "ok";
     }
     const source = $("strategy-source");
     source.readOnly = false;
     source.disabled = false;
-
-    if (readonly) {
-      source.value = builtinSourceNotice(key);
-      source.readOnly = true;
-      $("strategy-sub").textContent = "内置策略只读：请在代码里改，或用「新建」复制一份。";
-      setStrategyButtons({ save: false, validate: false, run: false, del: false });
-      updateStrategyLines();
-      renderStrategyList();
-      return;
-    }
-
-    $("strategy-sub").textContent = "编辑后点保存（PUT /strategies/{key}）；Tab 插入 4 个空格。";
+    $("strategy-sub").textContent = "保存后可前往回测配置参数。校验错误可点击跳转到对应行。";
     setStrategyButtons({ save: true, validate: true, run: true, del: true });
     try {
       const data = await api(`/strategies/${encodeURIComponent(key)}`);
+      if (generation !== state.strategySelectionVersion) return;
       source.value = typeof data.source === "string" ? data.source : "";
+      state.strategyLoadedKey = key;
     } catch (error) {
+      if (generation !== state.strategySelectionVersion) return;
       source.value = "";
       showError("strategy-error", error, "读取策略源码失败");
     }
@@ -2840,6 +5221,75 @@ class MyStrategy(Strategy):
     return typed || state.selectedStrategy || "";
   }
 
+  function setStrategyLabel(value) {
+    const label = String(value ?? "").trim();
+    const input = $("strategy-label");
+    if (input) input.value = label;
+    state.strategyLabelOriginal = label;
+    state.strategyLabelDirty = false;
+  }
+
+  function strategyLabelChanged() {
+    const input = $("strategy-label");
+    if (!input) return;
+    state.strategyLabelDirty = String(input.value || "").trim() !== state.strategyLabelOriginal;
+    if (state.strategyLabelDirty) state.strategyDirty = true;
+  }
+
+  function captureStrategyEditorSnapshot(source) {
+    return {
+      version: state.strategySelectionVersion,
+      key: strategyDraftKey(),
+      source: source === undefined ? String($("strategy-source").value || "") : source,
+      label: String($("strategy-label").value || ""),
+    };
+  }
+
+  function strategyEditorSnapshotMatches(snapshot) {
+    return !!snapshot && snapshot.version === state.strategySelectionVersion &&
+      snapshot.key === strategyDraftKey() &&
+      snapshot.source === String($("strategy-source").value || "") &&
+      snapshot.label === String($("strategy-label").value || "");
+  }
+
+  function strategyValidationBody(source) {
+    const key = strategyDraftKey();
+    if (!STRATEGY_KEY_PATTERN.test(key) || key === "." || key === "..") {
+      throw new Error(`策略 key 不合法：${key || "空"}；需以字母或数字开头，可含 . _ -，最多 80 字`);
+    }
+    const body = { source, key };
+    if (state.strategyLabelDirty) {
+      const label = String($("strategy-label").value || "").trim();
+      if (!label) throw new Error("策略名称不能为空");
+      body.label = label;
+    }
+    return body;
+  }
+
+  async function requestStrategyValidation(source) {
+    return api("/strategies/validate", {
+      method: "POST",
+      body: strategyValidationBody(source),
+      timeout: 60000,
+    });
+  }
+
+  function applyValidatedStrategy(data, snapshot, options = {}) {
+    if (snapshot && !strategyEditorSnapshotMatches(snapshot)) return false;
+    if (data && typeof data.source === "string") $("strategy-source").value = data.source;
+    setStrategyLabel(data && typeof data.label === "string" ? data.label : $("strategy-label").value);
+    if (options.saved) state.strategyDirty = false;
+    updateStrategyLines();
+    return true;
+  }
+
+  function bindStrategyLabelInput() {
+    const input = $("strategy-label");
+    if (!input || input.dataset.labelBound === "1") return;
+    input.dataset.labelBound = "1";
+    input.addEventListener("input", strategyLabelChanged);
+  }
+
   function renderStrategyErrors(errors) {
     const box = $("strategy-error");
     const list = (Array.isArray(errors) ? errors : []).filter(Boolean);
@@ -2850,7 +5300,27 @@ class MyStrategy(Strategy):
     }
     box.hidden = false;
     box.innerHTML = `<p class="error-title">校验发现 ${list.length} 条错误</p>
-      <ul class="error-list">${list.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul>`;
+      <ul class="error-list">${list.map((item) => {
+        const message = String(item);
+        const match = message.match(/(?:line\s+|第\s*)(\d+)/i);
+        const jump = match ? `<button type="button" class="strategy-error-jump" data-strategy-error-line="${Number(match[1])}">跳到第 ${Number(match[1])} 行</button>` : "";
+        return `<li>${escapeHtml(message)} ${jump}</li>`;
+      }).join("")}</ul>`;
+  }
+
+  function jumpToStrategyErrorLine(line) {
+    const source = $("strategy-source");
+    const targetLine = Math.max(1, Number(line) || 1);
+    if (!source) return;
+    const rows = String(source.value || "").split("\n");
+    let start = 0;
+    for (let index = 1; index < targetLine && index <= rows.length; index += 1) start += rows[index - 1].length + 1;
+    const end = start + (rows[targetLine - 1] || "").length;
+    source.focus();
+    if (typeof source.setSelectionRange === "function") source.setSelectionRange(start, end);
+    const lineHeight = Number.parseFloat(window.getComputedStyle(source).lineHeight) || 18;
+    source.scrollTop = Math.max(0, (targetLine - 1) * lineHeight - lineHeight * 3);
+    syncEditorScroll();
   }
 
   function renderStrategyPreview(preview) {
@@ -2873,7 +5343,6 @@ class MyStrategy(Strategy):
   function readStrategyDraft() {
     const source = $("strategy-source");
     const text = String(source.value || "");
-    if (source.readOnly) throw new Error("内置策略只读，先点「新建」复制一份再运行");
     if (!text.trim()) throw new Error("源码为空，先写点策略代码");
     if (text.length > STRATEGY_SOURCE_LIMIT) {
       throw new Error(`源码超过 ${STRATEGY_SOURCE_LIMIT} 字节，请精简后再试`);
@@ -2881,28 +5350,43 @@ class MyStrategy(Strategy):
     return text;
   }
 
-  function newStrategy() {
+  async function newStrategy() {
+    if ((state.strategyDirty || state.strategyLabelDirty) &&
+        !window.confirm("当前源码或名称尚未保存。继续新建会替换编辑内容，是否继续？")) return;
     clearStrategyFeedback();
-    const answer = window.prompt("新策略 key（小写字母开头，可含数字、_、-，长度 2-40）：", "my_strategy");
+    const answer = window.prompt("新策略 key（字母或数字开头，可含 . _ -，最多 80 字）：", "my_strategy");
     if (answer === null) return;
     const key = answer.trim();
     if (!STRATEGY_KEY_PATTERN.test(key)) {
       showError(
         "strategy-error",
-        new Error(`策略名不合法：${key || "空"}；需匹配 ^[a-z][a-z0-9_-]{1,39}$，例如 my_strategy`),
+        new Error(`策略 key 不合法：${key || "空"}；需以字母或数字开头，可含 . _ -，最多 80 字`),
         "新建失败",
       );
       return;
     }
+    const generation = ++state.strategySelectionVersion;
+    let template;
+    try {
+      template = await api(`/strategies/template/source?key=${encodeURIComponent(key)}`, { timeout: 30000 });
+      if (generation !== state.strategySelectionVersion) return;
+      if (!template || template.key !== key || typeof template.source !== "string" || !template.source.trim()) {
+        throw new Error("模板接口没有返回匹配 key 的有效源码。");
+      }
+    } catch (error) {
+      if (generation === state.strategySelectionVersion) showError("strategy-error", error, "读取新策略模板失败");
+      return;
+    }
     state.selectedStrategy = key;
-    state.selectedStrategyReadonly = false;
     state.strategyDirty = true;
-    state.strategyLoadedKey = key;
+    state.strategyLoadedKey = null;
     $("strategy-key").value = key;
+    $("strategy-key").readOnly = false;
+    setStrategyLabel("我的策略");
     const source = $("strategy-source");
     source.readOnly = false;
     source.disabled = false;
-    source.value = STRATEGY_TEMPLATE.split('key = "my_strategy"').join(`key = "${key}"`);
+    source.value = template.source;
     $("strategy-sub").textContent = `已生成模板 ${key}；改成自己的逻辑后点保存。`;
     const current = $("strategy-current");
     current.textContent = `${key} · 未保存`;
@@ -2919,7 +5403,7 @@ class MyStrategy(Strategy):
     if (!STRATEGY_KEY_PATTERN.test(key)) {
       showError(
         "strategy-error",
-        new Error(`策略名不合法：${key || "空"}；需匹配 ^[a-z][a-z0-9_-]{1,39}$`),
+        new Error(`策略 key 不合法：${key || "空"}；需以字母或数字开头，可含 . _ -，最多 80 字`),
         "保存失败",
       );
       return;
@@ -2927,23 +5411,41 @@ class MyStrategy(Strategy):
     await withButton($("strategy-save"), "保存中…", async () => {
       try {
         const source = readStrategyDraft();
-        const data = await api(`/strategies/${encodeURIComponent(key)}`, {
-          method: "PUT",
-          body: { source },
-          timeout: 60000,
-        });
-        state.selectedStrategy = key;
-        state.selectedStrategyReadonly = false;
-        state.strategyLoadedKey = key;
-        state.strategyDirty = false;
-        const current = $("strategy-current");
-        current.textContent = `${key} · 已保存`;
-        current.dataset.tone = "ok";
+        const snapshot = captureStrategyEditorSnapshot(source);
+        const exists = state.strategies.some((item) => item.name === key);
+        const editingExisting = exists && state.strategyLoadedKey === key;
+        if (exists && !editingExisting) throw new Error(`策略 key ${key} 已存在；请先从仓库载入后再编辑。`);
+        const validated = await requestStrategyValidation(source);
+        if (!(validated && (validated.valid === true || validated.ok === true))) {
+          renderStrategyErrors(validated && validated.errors);
+          throw new Error("源码校验未通过；请先修复错误。");
+        }
+        if (typeof validated.source !== "string") throw new Error("校验响应没有规范化源码。");
+        const data = editingExisting
+          ? await api(`/strategies/${encodeURIComponent(key)}`, {
+              method: "PUT", body: { source: validated.source }, timeout: 60000,
+            })
+          : await api("/strategies", {
+              method: "POST", body: { key, source: validated.source }, timeout: 60000,
+            });
+        const sameDraftIdentity = snapshot.version === state.strategySelectionVersion && snapshot.key === strategyDraftKey();
+        if (sameDraftIdentity) {
+          state.selectedStrategy = key;
+          state.strategyLoadedKey = key;
+          $("strategy-key").readOnly = true;
+          if (strategyEditorSnapshotMatches(snapshot)) {
+            applyValidatedStrategy(validated, snapshot, { saved: true });
+            const current = $("strategy-current");
+            current.textContent = `${key} · 已保存`;
+            current.dataset.tone = "ok";
+          } else {
+            // The submitted snapshot was saved; keep newer edits in the same draft available for another save.
+            state.strategyDirty = true;
+          }
+        }
         toast(`已保存 ${key}`, "ok");
         await loadStrategies();
-        if (data && data.strategy && data.strategy.params) {
-          renderStrategyPreview(null);
-        }
+        if (strategyEditorSnapshotMatches(snapshot)) renderStrategyPreview(null);
       } catch (error) {
         showError("strategy-error", error, "保存失败");
       }
@@ -2955,17 +5457,19 @@ class MyStrategy(Strategy):
     await withButton($("strategy-validate"), "校验中…", async () => {
       try {
         const source = readStrategyDraft();
-        const data = await api("/strategies/validate", {
-          method: "POST",
-          body: { source },
-          timeout: 60000,
-        });
+        const snapshot = captureStrategyEditorSnapshot(source);
+        const data = await requestStrategyValidation(source);
+        if (!strategyEditorSnapshotMatches(snapshot)) return;
         renderStrategyErrors(data.errors);
         const warnings = Array.isArray(data.warnings) ? data.warnings : [];
         if (warnings.length) renderWarnings("strategy-warnings", warnings);
         renderStrategyPreview(data.preview);
-        if (data.ok) {
-          toast(`校验通过 · 预览 ${fmtInt(data.preview && data.preview.trades)} 笔成交`, "ok");
+        if (data.valid === true || data.ok === true) {
+          if (typeof data.source !== "string") throw new Error("校验响应没有规范化源码。");
+          applyValidatedStrategy(data, snapshot);
+          toast(data.preview
+            ? `校验通过 · 预览 ${fmtInt(data.preview.trades)} 笔成交`
+            : `源码校验通过 · ${data.label || strategyDraftKey()}`, "ok");
         } else {
           toast("校验未通过，见下方错误", "bad");
         }
@@ -2975,34 +5479,34 @@ class MyStrategy(Strategy):
     });
   }
 
-  async function runStrategy() {
-    clearStrategyFeedback();
-    await withButton($("strategy-run"), "运行中…", async () => {
-      setLoading("bt-loading", true);
+  function goToStrategyBacktest() {
+    if ((state.strategyDirty || state.strategyLabelDirty) &&
+        !window.confirm("当前源码或名称尚未保存。前往回测将使用仓库已保存版本，编辑草稿会保留。继续？")) return;
+    const key = state.selectedStrategy;
+    const select = $("bt-strategy");
+    if (key && select && state.strategies.some((item) => item.name === key)) {
+      select.value = key;
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+    window.showBacktestTab?.("run");
+    if (!String(window.location.hash || "").startsWith("#/backtest")) window.location.hash = "#/backtest";
+  }
+
+  function bindStrategyFullscreen() {
+    const panel = $("strategy-editor-panel");
+    const button = $("strategy-fullscreen");
+    if (!panel || !button || button.dataset.fullscreenBound === "1") return;
+    button.dataset.fullscreenBound = "1";
+    button.addEventListener("click", async () => {
       try {
-        const source = readStrategyDraft();
-        const name = strategyDraftKey();
-        const body = backtestBody(
-          { name: STRATEGY_KEY_PATTERN.test(name) ? name : "inline", source },
-          {
-            universe: $("strategy-universe").value,
-            start: $("strategy-start").value,
-            end: $("strategy-end").value,
-            initial_cash: "",
-            adjust: "default",
-          },
-        );
-        const data = await api("/backtest/run", { method: "POST", body, timeout: 300000 });
-        renderBacktestResult(data);
-        if (state.route !== "backtest") window.location.hash = "#/backtest";
-        $("bt-result").scrollIntoView({ behavior: "smooth", block: "start" });
-        toast(`回测完成 · ${(data.trades || []).length} 笔成交`, "ok");
-        loadHistory({ silent: true, force: true });
+        if (document.fullscreenElement === panel) await document.exitFullscreen();
+        else await panel.requestFullscreen();
       } catch (error) {
-        showError("strategy-error", error, "运行失败");
-      } finally {
-        setLoading("bt-loading", false);
+        showError("strategy-error", error, "无法打开全屏编辑");
       }
+    });
+    document.addEventListener("fullscreenchange", () => {
+      button.textContent = document.fullscreenElement === panel ? "退出全屏" : "全屏编辑";
     });
   }
 
@@ -3010,19 +5514,17 @@ class MyStrategy(Strategy):
     clearStrategyFeedback();
     const key = state.selectedStrategy;
     if (!key) return;
-    if (state.selectedStrategyReadonly) {
-      toast("内置策略不能删除", "warn");
-      return;
-    }
     if (!window.confirm(`删除策略 ${key}？会删除 strategies/${key}.py，且不可撤销。`)) return;
     await withButton($("strategy-delete"), "删除中…", async () => {
       try {
         await api(`/strategies/${encodeURIComponent(key)}`, { method: "DELETE", timeout: 60000 });
         toast(`已删除 ${key}`, "ok");
         state.selectedStrategy = null;
-        state.selectedStrategyReadonly = false;
         state.strategyLoadedKey = null;
         $("strategy-key").value = "";
+        $("strategy-key").readOnly = false;
+        setStrategyLabel("");
+        state.strategyDirty = false;
         $("strategy-source").value = "";
         const current = $("strategy-current");
         current.textContent = "未选择";
@@ -3037,6 +5539,8 @@ class MyStrategy(Strategy):
   }
 
   function bindStrategies() {
+    bindStrategyLabelInput();
+    bindStrategyCloneDialog();
     $("strategies-refresh").addEventListener("click", () => {
       state.strategiesLoaded = false;
       loadStrategies().catch((error) => showError("strategy-error", error, "策略列表加载失败"));
@@ -3044,175 +5548,106 @@ class MyStrategy(Strategy):
     $("strategy-new").addEventListener("click", newStrategy);
     $("strategy-save").addEventListener("click", saveStrategy);
     $("strategy-validate").addEventListener("click", validateStrategy);
-    $("strategy-run").addEventListener("click", runStrategy);
+    $("strategy-go-backtest").addEventListener("click", goToStrategyBacktest);
     $("strategy-delete").addEventListener("click", deleteStrategy);
-    for (const hostId of ["strategies-builtin", "strategies-user"]) {
-      const host = $(hostId);
-      if (!host) continue;
-      host.addEventListener("click", (event) => {
-        const button = event.target.closest("[data-strategy-key]");
-        if (!button) return;
-        selectStrategy(button.dataset.strategyKey, button.dataset.readonly === "1").catch((error) =>
-          showError("strategy-error", error, "选择策略失败"),
-        );
-      });
-    }
+    const errorBox = $("strategy-error");
+    if (errorBox) errorBox.addEventListener("click", (event) => {
+      const button = event.target.closest("[data-strategy-error-line]");
+      if (button) jumpToStrategyErrorLine(button.dataset.strategyErrorLine);
+    });
+    const host = $("strategies-list");
+    if (host) host.addEventListener("click", (event) => {
+      const button = event.target.closest("[data-strategy-key]");
+      if (!button) return;
+      selectStrategy(button.dataset.strategyKey).catch((error) =>
+        showError("strategy-error", error, "选择策略失败"),
+      );
+    });
+    bindStrategyFullscreen();
     bindCodeEditor();
     updateStrategyLines();
   }
 
   // ==========================================================================
-  // 选股页
+  // 数据管理：手动触发增量更新
   // ==========================================================================
 
-  function bindScreener() {
-    $("screener-form").addEventListener("submit", (event) => {
-      event.preventDefault();
-      runScreener("screen");
-    });
-    $("sc-preview").addEventListener("click", () => runScreener("preview"));
-  }
-
-  function buildScreenerBody() {
-    const tradeDate = requireDate($("sc-date").value, "交易日");
-    const codes = $("sc-universe")
-      .value.split(/[\s,，;；]+/)
-      .map((item) => item.trim().toUpperCase())
-      .filter(Boolean);
-    if (!codes.length) throw new Error("股票池不能为空；manual 模式至少需要一个代码");
-    for (const code of codes) {
-      if (!/^[0-9]{6}(\.[A-Za-z]{2})?$/.test(code)) throw new Error(`股票代码格式不正确：${code}`);
+  async function loadLastUpdate() {
+    const line = $("data-last-update");
+    if (!line) return;
+    try {
+      const [data, taskPayload] = await Promise.all([
+        api("/data/last-update"),
+        api("/tasks?kind=data_update&limit=100").catch(() => null),
+      ]);
+      const tasks = Array.isArray(taskPayload && taskPayload.tasks) ? taskPayload.tasks : [];
+      const latestDailyTask = tasks.find((task) => {
+        const request = task && task.input_snapshot && task.input_snapshot.request;
+        return task && task.kind === "data_update" && request && request.workflow === "daily_update";
+      });
+      const dataTime = new Date(data && (data.finished_at || data.started_at) || 0).getTime();
+      const taskTime = new Date(latestDailyTask && (latestDailyTask.finished_at || latestDailyTask.started_at || latestDailyTask.created_at) || 0).getTime();
+      if (latestDailyTask && ["queued", "running"].includes(latestDailyTask.status)) {
+        line.textContent = `最近更新：${latestDailyTask.status === "running" ? "正在更新" : "等待更新"}`;
+        return;
+      }
+      if (latestDailyTask && taskTime > dataTime && latestDailyTask.status !== "succeeded") {
+        const detail = latestDailyTask.error && latestDailyTask.error.message || "更新任务未完成";
+        line.textContent = `上次更新：${fmtDateTime(latestDailyTask.finished_at || latestDailyTask.created_at)} · 异常：${detail}`;
+        return;
+      }
+      if (!data || !data.available) {
+        line.textContent = latestDailyTask && latestDailyTask.status === "succeeded"
+          ? `上次更新：${fmtDateTime(latestDailyTask.finished_at)} · 无异常`
+          : "上次更新：暂无记录";
+        return;
+      }
+      const days = Array.isArray(data.days_updated) && data.days_updated.length
+        ? data.days_updated.join(" / ")
+        : "无新增";
+      const amv = data.amv || {};
+      const errors = [data.error, data.last_error, data.warning]
+        .concat(Array.isArray(data.errors) ? data.errors : Array.isArray(data.warnings) ? data.warnings : [])
+        .filter(Boolean).map((item) => typeof item === "string" ? item : item.message || item.detail || JSON.stringify(item));
+      const failed = data.status && !["ok", "success", "succeeded"].includes(String(data.status).toLowerCase());
+      if (failed && !errors.length && data.tail) errors.push(String(data.tail).split("\n").slice(-1)[0]);
+      line.textContent = `上次更新：${fmtDateTime(data.finished_at || data.started_at)} · 交易日 ${days}` +
+        (amv.amv_date ? ` · 0AMV 至 ${fmtDate(amv.amv_date)}` : "") +
+        (errors.length ? ` · 异常：${errors.join("；")}` : failed ? " · 更新失败" : " · 无异常");
+    } catch (error) {
+      line.textContent = `上次更新状态读取失败：${error.message}`;
     }
-    const limit = Number($("sc-limit").value);
-    if (!Number.isInteger(limit) || limit < 1 || limit > 500) throw new Error("返回条数必须是 1~500 的整数");
-    const template = SCREENER_TEMPLATES[$("sc-template").value];
-    if (!template) throw new Error("未知的因子模板");
-    return {
-      trade_date: tradeDate,
-      universe: { type: "manual", codes },
-      factors: template.factors,
-      indicators: [],
-      filters: [],
-      sort: template.sort,
-      limit,
-    };
   }
 
-  async function runScreener(mode) {
-    hideError("sc-error");
-    const isPreview = mode === "preview";
-    const button = $(isPreview ? "sc-preview" : "sc-run");
-    await withButton(button, isPreview ? "预览中…" : "筛选中…", async () => {
-      setLoading("sc-loading", true);
+  async function runDataUpdate() {
+    const button = $("data-update-now");
+    await withButton(button, "更新中…（约 3 分钟）", async () => {
+      hideError("data-error");
       try {
-        const body = buildScreenerBody();
-        if (isPreview) body.limit = Math.min(20, body.limit);
-        const data = await api(isPreview ? "/factors/preview" : "/screener/run", {
-          method: "POST",
-          body,
-          timeout: 180000,
-        });
-        renderScreenerResult(data, mode);
+        const data = await api("/data/update-now", { method: "POST", timeout: 900000 });
+        toast(`更新完成：${(data.days_updated || []).join(" ") || "无新增交易日"}`);
+        await loadLastUpdate();
+        await loadDataStatus({ silent: true });
+        await loadDataCoverage({ reset: true, refresh: true }).catch(() => {});
       } catch (error) {
-        showError("sc-error", error, isPreview ? "因子预览失败" : "选股失败");
-      } finally {
-        setLoading("sc-loading", false);
+        showError("data-error", error, "更新失败");
       }
     });
-  }
-
-  function renderScreenerResult(data, mode) {
-    $("sc-result").hidden = false;
-    const isPreview = mode === "preview";
-    const rows = isPreview
-      ? (Array.isArray(data.rows) ? data.rows : [])
-      : (Array.isArray(data.results) ? data.results : []);
-    const returnCount = isPreview ? data.returned_count ?? rows.length : data.candidate_count ?? rows.length;
-
-    $("sc-mode").textContent = isPreview ? "因子预览" : "筛选结果";
-    $("sc-mode").dataset.tone = isPreview ? "info" : "ok";
-    $("sc-table-title").textContent = isPreview ? "因子预览" : "筛选结果";
-    $("sc-table-sub").textContent = isPreview
-      ? "POST /factors/preview · rows[].fields"
-      : "POST /screener/run · 按排名展示 factors";
-
-    renderSummary("sc-summary", [
-      ["交易日", fmtDate(data.trade_date)],
-      ["股票池", `${fmtInt(data.universe_count)} 只`],
-      ["候选", `${fmtInt(isPreview ? data.row_count : data.candidate_count)} 只`],
-      ["返回", `${fmtInt(returnCount)} 行`],
-      ["模式", isPreview ? "因子矩阵" : "筛选排序"],
-    ]);
-    renderWarnings("sc-warnings", data.warnings);
-
-    const table = $("sc-table");
-    const empty = $("sc-empty");
-    const thead = $("sc-thead");
-    const tbody = $("sc-tbody");
-
-    if (!rows.length) {
-      table.hidden = true;
-      empty.hidden = false;
-      empty.textContent = isPreview
-        ? "没有可预览的因子行：股票池为空或本地缺少行情数据。"
-        : "没有符合条件的标的（候选数为 0）。";
-      return;
-    }
-    empty.hidden = true;
-    table.hidden = false;
-
-    const keys = [];
-    for (const row of rows) {
-      for (const key of Object.keys(row.fields || {})) {
-        if (!keys.includes(key)) keys.push(key);
-      }
-    }
-    const columns = keys.slice(0, 16);
-
-    thead.innerHTML = `<tr><th>${isPreview ? "资产" : "排名"}</th>${isPreview ? "" : "<th>资产</th>"}${columns
-      .map((key) => `<th class="num">${escapeHtml(key)}</th>`)
-      .join("")}</tr>`;
-
-    tbody.innerHTML = rows
-      .map((row, index) => {
-        const rank = isPreview ? "" : `<td class="num">${escapeHtml(row.rank ?? index + 1)}</td>`;
-        const asset = `<td>${escapeHtml(fmtAsset(row.asset))}</td>`;
-        const cells = columns
-          .map((key) => {
-            const value = row.fields ? row.fields[key] : undefined;
-            return `<td class="num">${escapeHtml(formatFactorValue(key, value))}</td>`;
-          })
-          .join("");
-        return `<tr>${isPreview ? "" : rank}${asset}${cells}</tr>`;
-      })
-      .join("");
-  }
-
-  function formatFactorValue(key, value) {
-    if (value === null || value === undefined) return "—";
-    if (typeof value === "boolean") return value ? "是" : "否";
-    if (typeof value === "number") {
-      if (!Number.isFinite(value)) return "—";
-      if (/pct|return|_rate/.test(key)) return fmtPct(value, { signed: /return|pct_chg/.test(key) });
-      if (/amount|_mv|market_value/.test(key)) return fmtMoney(value);
-      if (/volume|count|rank/.test(key)) return fmtInt(value);
-      if (Math.abs(value) >= 1000) return fmtNumber(value, 0);
-      return fmtNumber(value, 4);
-    }
-    return String(value);
   }
 
   // ==========================================================================
   // 选股页（表达式截面筛选 POST /screen/run）
   // ==========================================================================
 
-  const SCREEN_DRAFT_STORAGE_KEY = "qbw.screenStrategyDraft.v1";
-  const SCREEN_DEFAULT_EXPRESSION = "close > MA(close,20) and volume > MA(volume,20) * 1.5";
+  function screenLatestDate() {
+    const node = $("screen-latest-date");
+    return node && node.dataset ? String(node.dataset.date || "").trim() : "";
+  }
 
-  function screenToday() {
-    const now = new Date();
-    const pad = (value) => String(value).padStart(2, "0");
-    return `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}`;
+  function syncScreenOrderCustom() {
+    const field = $("screen-order-custom-field");
+    const order = $("screen-order");
+    if (field && order) field.hidden = order.value !== "custom";
   }
 
   // 接受 20200302 或 2020-03-02，统一成后端要求的 8 位日期
@@ -3242,22 +5677,22 @@ class MyStrategy(Strategy):
   }
 
   function screenBody() {
-    const preset = String(($("screen-preset") || {}).value || "").trim();
     const expression = String($("screen-expression").value || "").trim();
-    if (!preset && !expression) throw new Error("请填写选股表达式，或选择一个内置选股规则");
+    if (!expression) throw new Error("请填写选股表达式");
     if (expression.length > 400) throw new Error("表达式超过 400 字符，请精简后再试");
     const boards = screenBoards();
     const body = {
       expression,
-      as_of: requireScreenDate(String($("screen-asof").value || "").trim() || screenToday(), "交易日"),
+      as_of: requireScreenDate(String($("screen-asof").value || "").trim() || screenLatestDate(), "交易日"),
       universe: screenUniverseValue(),
-      order_by: String($("screen-order").value || "").trim() || "score desc",
+      order_by: $("screen-order").value === "custom"
+        ? String($("screen-order-custom").value || "").trim()
+        : String($("screen-order").value || "").trim() || "score desc",
       exclude_st: $("screen-exclude-st").checked,
       exclude_suspended: $("screen-exclude-suspended").checked,
       tradable: $("screen-tradable").checked,
       boards,
     };
-    if (preset) body.preset = preset;
     return body;
   }
 
@@ -3278,75 +5713,19 @@ class MyStrategy(Strategy):
     return picked;
   }
 
-  const SCREEN_PRESET_HINT = "选内置规则会自动填好表达式，并附加无法用表达式表达的条件（如成交量结构）。";
-
-  function currentScreenPreset() {
-    const select = $("screen-preset");
-    const key = select ? String(select.value || "") : "";
-    if (!key) return null;
-    const list = state.screenPresets || [];
-    return list.find((item) => item && item.key === key) || { key, name: key, expression: "", conditions: [] };
-  }
-
-  async function loadScreenPresets() {
-    const select = $("screen-preset");
-    try {
-      const data = await api("/screen/presets", { timeout: 30000 });
-      state.screenPresets = (data && data.presets) || [];
-    } catch (error) {
-      console.warn("选股规则加载失败", errorDetail(error));
-      state.screenPresets = [];
-    }
-    if (select) {
-      const current = select.value;
-      select.innerHTML = '<option value="">自定义表达式</option>' +
-        (state.screenPresets || [])
-          .map((item) => `<option value="${escapeHtml(item.key)}">${escapeHtml(item.name)}</option>`)
-          .join("");
-      select.value = current;
-      if (!select.dataset.bound) {
-        select.dataset.bound = "1";
-        select.addEventListener("change", applyScreenPreset);
-      }
-    }
-    return state.screenPresets;
-  }
-
-  function applyScreenPreset() {
-    const preset = currentScreenPreset();
-    const box = $("screen-expression");
-    const hint = $("screen-preset-hint");
-    if (!preset) {
-      if (box) box.readOnly = false;
-      if (hint) hint.textContent = SCREEN_PRESET_HINT;
-      return;
-    }
-    if (box && preset.expression) {
-      box.value = preset.expression;
-      box.readOnly = true;
-    }
-    if (hint) {
-      const conditions = Array.isArray(preset.conditions) ? preset.conditions : [];
-      const lines = conditions.map((item, index) => `${index + 1}. ${escapeHtml(String(item))}`);
-      hint.innerHTML = `<strong>${escapeHtml(preset.name || preset.key)}</strong>：`
-        + escapeHtml(preset.description || "")
-        + (lines.length ? `<br>${lines.join("<br>")}` : "");
-    }
-  }
-
   function renderScreenExamples() {
     const host = $("screen-examples");
     if (!host) return;
-    const examples = state.screenFields && Array.isArray(state.screenFields.examples) ? state.screenFields.examples : [];
+    const examples = state.screenFields && Array.isArray(state.screenFields.examples)
+      ? state.screenFields.examples.filter((item) => item && typeof item.expression === "string" && item.expression.trim())
+      : [];
     if (!examples.length) return; // 保留 HTML 里的兜底示例按钮
     host.innerHTML = examples
       .map((item, index) => {
         const label = item && item.label ? String(item.label) : `示例 ${index + 1}`;
         const expression = item && item.expression ? String(item.expression) : "";
         const order = item && item.order_by ? ` data-order="${escapeHtml(item.order_by)}"` : "";
-        const presetKey = item && item.preset ? String(item.preset) : "";
-        const presetAttr = presetKey ? ` data-preset="${escapeHtml(presetKey)}"` : "";
-        return `<button class="btn btn-ghost btn-sm" type="button" data-expression="${escapeHtml(expression)}"${order}${presetAttr}>${escapeHtml(label)}</button>`;
+        return `<button class="btn btn-ghost btn-sm" type="button" data-expression="${escapeHtml(expression)}"${order}>${escapeHtml(label)}</button>`;
       })
       .join("");
   }
@@ -3383,26 +5762,14 @@ class MyStrategy(Strategy):
     $("screen-expression").focus();
   }
 
-  async function applyScreenPresetByKey(key) {
-    const select = $("screen-preset");
-    if (!select) return;
-    if (!state.screenPresets || !state.screenPresets.length) {
-      await loadScreenPresets();
-    }
-    select.value = key;
-    if (select.value !== key) {
-      toast("没有找到选股规则 " + key + "：请先刷新页面");
-      return;
-    }
-    applyScreenPreset();
-    const box = $("screen-expression");
-    if (box) box.scrollIntoView({ block: "nearest" });
-  }
-
   function screenUniverseLabel(universe) {
     if (Array.isArray(universe)) return `自定义 ${universe.length} 只`;
-    if (universe === "all_a") return "全 A（PIT）";
-    if (universe === "local") return "仅本地";
+    if (universe === "all_a") return "全部 A 股";
+    if (universe === "local") return "有本地行情";
+    // Older screening records store the list as a string.
+    if (typeof universe === "string" && universe.startsWith("[")) {
+      return `自定义 ${(universe.match(/\d{6}\.[A-Z]+/gi) || []).length} 只`;
+    }
     return String(universe || "—");
   }
 
@@ -3417,6 +5784,13 @@ class MyStrategy(Strategy):
 
   function renderScreenResult(data) {
     const rows = Array.isArray(data.rows) ? data.rows : [];
+    state.latestScreenAssets = rows.map((row) => {
+      const code = String(row.code || row.asset || "").trim();
+      if (!code) return "";
+      return /^(stock|etf|index):/i.test(code) ? code : `stock:${code}`;
+    }).filter(Boolean);
+    const sendButton = $("screen-to-backtest");
+    if (sendButton) sendButton.disabled = state.latestScreenAssets.length === 0;
     const scanned = data.scanned;
     const count = data.count;
 
@@ -3424,7 +5798,7 @@ class MyStrategy(Strategy):
     summary.hidden = false;
     summary.innerHTML =
       `<p class="screen-summary">扫描 ${escapeHtml(fmtInt(scanned))} 只，命中 ${escapeHtml(fmtInt(count))} 只，返回 ${escapeHtml(fmtInt(rows.length))} 条</p>` +
-      `<p class="screen-summary screen-summary-meta">交易日 ${escapeHtml(fmtDate(data.as_of))} · 股票池 ${escapeHtml(screenUniverseLabel(data.universe))} · 数据版本 ${escapeHtml(String(data.data_version || "—"))} · 本地覆盖 ${escapeHtml(fmtInt(data.local_codes))} 只</p>` +
+      `<p class="screen-summary screen-summary-meta">交易日 ${escapeHtml(fmtDate(data.as_of))} · 股票范围 ${escapeHtml(screenUniverseLabel(data.universe))}</p>` +
       boardSummaryHtml(data.board_summary);
 
     renderWarnings("screen-warnings", data.warnings);
@@ -3478,6 +5852,9 @@ class MyStrategy(Strategy):
   }
 
   async function runScreen() {
+    state.latestScreenAssets = [];
+    const sendButton = $("screen-to-backtest");
+    if (sendButton) sendButton.disabled = true;
     const summary = $("screen-summary");
     summary.hidden = true;
     summary.innerHTML = "";
@@ -3515,6 +5892,7 @@ class MyStrategy(Strategy):
         screenProgress(false);
         const hits = num(data.count);
         toast(`选股完成 · 命中 ${fmtInt(hits)} 只`, hits ? "ok" : "warn");
+        window.QBWConsolidation?.screenCompleted?.();
       } catch (error) {
         screenProgress(false);
         const detail = errorDetail(error) || "选股失败";
@@ -3531,79 +5909,24 @@ class MyStrategy(Strategy):
     });
   }
 
-  function screenPythonString(value) {
-    return JSON.stringify(String(value ?? ""));
-  }
-
-  function toStrategyTemplate() {
-    let expression = String($("screen-expression").value || "").trim();
-    if (!expression) expression = SCREEN_DEFAULT_EXPRESSION;
-    const presetKey = String(($("screen-preset") || {}).value || "").trim();
-    let universe;
-    try {
-      const value = screenUniverseValue();
-      universe = Array.isArray(value) ? `[${value.map(screenPythonString).join(", ")}]` : screenPythonString(value);
-    } catch (error) {
-      toast(errorDetail(error), "bad");
+  function sendScreenCandidatesToBacktest(assets = state.latestScreenAssets) {
+    const candidates = Array.from(new Set((Array.isArray(assets) ? assets : [])
+      .map((asset) => String(asset || "").trim()).filter(Boolean)));
+    if (!candidates.length) {
+      toast("当前选股结果没有候选标的", "warn");
       return;
     }
-    const orderBy = String($("screen-order").value || "").trim() || "score desc";
-    const pyBool = (value) => (value ? "True" : "False");
-    const key = "screen_pick";
-    const source = `from app.strategy.api import Strategy
-
-
-class ScreenPickStrategy(Strategy):
-    key = "${key}"
-    label = "选股轮动"
-    params = {}
-
-    def on_bar(self, ctx):
-        rows = ctx.screen(
-            ${screenPythonString(expression)},
-            preset=${screenPythonString(presetKey)},
-            universe=${universe},
-            as_of=ctx.trade_date,
-            order_by=${screenPythonString(orderBy)},
-            exclude_st=${pyBool($("screen-exclude-st").checked)},
-            exclude_suspended=${pyBool($("screen-exclude-suspended").checked)},
-            tradable=${pyBool($("screen-tradable").checked)},
-            boards=${JSON.stringify(screenBoards())},
-        )
-        if not rows:
-            return
-        weights = ctx.allocate(rows, method="score")
-        ctx.target_weights(weights)
-`;
-    try {
-      window.localStorage.setItem(
-        SCREEN_DRAFT_STORAGE_KEY,
-        JSON.stringify({ key, source, savedAt: new Date().toISOString() }),
-      );
-    } catch (error) {
-      console.warn("策略草稿写入 localStorage 失败", errorDetail(error));
+    const input = $("bt-asset");
+    if (!input || input.disabled) {
+      toast("当前策略标的由源码固定；请先在回测页选择可指定标的的策略。", "warn");
+      return;
     }
-
-    // 策略页的草稿就是「#strategy-key + #strategy-source」；这里直接复用，
-    // 不改变策略页的读取/保存逻辑。
-    state.selectedStrategy = key;
-    state.selectedStrategyReadonly = false;
-    state.strategyDirty = true;
-    state.strategyLoadedKey = key;
-    $("strategy-key").value = key;
-    const editor = $("strategy-source");
-    editor.readOnly = false;
-    editor.disabled = false;
-    editor.value = source;
-    const current = $("strategy-current");
-    current.textContent = `${key} · 未保存`;
-    current.dataset.tone = "warn";
-    $("strategy-sub").textContent = "已从选股页生成模板；确认后点保存（PUT /strategies/{key}）。";
-    setStrategyButtons({ save: true, validate: true, run: true, del: false });
-    updateStrategyLines();
-    showRoute("strategies");
-    history.replaceState(null, "", "#/strategies");
-    toast(`已生成策略草稿 ${key}，确认后点保存`, "ok");
+    input.value = candidates.join(",");
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    applyUniverseMode();
+    navigateWorkspace("backtest");
+    window.showBacktestTab?.("run");
+    toast(`已将 ${candidates.length} 只候选标的填入回测表单`, "ok");
   }
 
   function openScreenAsset(code) {
@@ -3648,15 +5971,14 @@ class ScreenPickStrategy(Strategy):
       examples.addEventListener("click", (event) => {
         const button = event.target.closest("button");
         if (!button) return;
-        if (button.dataset.preset) {
-          applyScreenPresetByKey(button.dataset.preset);
-          return;
-        }
         applyScreenExample(button.dataset.expression, button.dataset.order);
       });
     }
-    const toStrategy = $("screen-to-strategy");
-    if (toStrategy) toStrategy.addEventListener("click", () => toStrategyTemplate());
+    const send = $("screen-to-backtest");
+    if (send) send.addEventListener("click", () => sendScreenCandidatesToBacktest());
+    const order = $("screen-order");
+    if (order) order.addEventListener("change", syncScreenOrderCustom);
+    syncScreenOrderCustom();
 
     const body = $("screen-body");
     if (body) {
@@ -3677,8 +5999,6 @@ class ScreenPickStrategy(Strategy):
       const element = $(id);
       if (element) element.addEventListener("change", updateScreenFilterHint);
     }
-    const asof = $("screen-asof");
-    if (asof && !asof.value) asof.value = screenToday();
     updateScreenFilterHint();
   }
 
@@ -3687,6 +6007,13 @@ class ScreenPickStrategy(Strategy):
   // ==========================================================================
 
   function bindData() {
+    const updateBtn = $("data-update-now");
+    if (updateBtn) {
+      updateBtn.addEventListener("click", () => runDataUpdate());
+    }
+    const refreshButton = $("data-refresh");
+    if (refreshButton) refreshButton.addEventListener("click", () => loadDataStatus());
+    loadLastUpdate().catch(() => {});
     $("data-form").addEventListener("submit", (event) => {
       event.preventDefault();
       loadDataStatus();
@@ -3804,9 +6131,11 @@ class ScreenPickStrategy(Strategy):
     const start = $("data-start").value.trim();
     const end = $("data-end").value.trim();
     const tradeDate = $("data-trade-date").value.trim();
-    if (/^\d{8}$/.test(start)) params.set("start_date", start);
-    if (/^\d{8}$/.test(end)) params.set("end_date", end);
-    if (/^\d{8}$/.test(tradeDate)) params.set("trade_date", tradeDate);
+    if (!options.silent) {
+      if (/^\d{8}$/.test(start)) params.set("start_date", start);
+      if (/^\d{8}$/.test(end)) params.set("end_date", end);
+      if (/^\d{8}$/.test(tradeDate)) params.set("trade_date", tradeDate);
+    }
     const query = params.toString();
     if (!options.silent) hideError("data-error");
     try {
@@ -3824,56 +6153,32 @@ class ScreenPickStrategy(Strategy):
   }
 
   function renderDataStatus(data) {
-    const cards = [
-      {
-        label: "数据目录",
-        value: data.data_dir || "—",
-        meta: "parquet base dir",
-        tone: "",
-        small: true,
-      },
-      {
-        label: "日线文件",
-        value: fmtInt(data.daily_file_count),
-        meta: `区间覆盖 ${fmtInt(data.daily_range_ready_count)} · 指定日 ${fmtInt(data.daily_exact_date_ready_count)}`,
-      },
-      {
-        label: "daily_basic 文件",
-        value: fmtInt(data.daily_basic_file_count),
-        meta: `区间覆盖 ${fmtInt(data.daily_basic_range_ready_count)} · 指定日 ${fmtInt(data.daily_basic_exact_date_ready_count)}`,
-      },
-      {
-        label: "股票基础信息",
-        value: data.stock_basic ? `已就绪 · ${fmtInt(data.stock_basic_count)}` : "缺失",
-        meta: "stock/basic/data.parquet",
-        tone: data.stock_basic ? "ok" : "bad",
-      },
-      {
-        label: "交易日历",
-        value: data.trade_calendar_sse ? "已就绪" : "缺失",
-        meta: "exchange=SSE",
-        tone: data.trade_calendar_sse ? "ok" : "bad",
-      },
-      {
-        label: "日线健康度",
-        value: data.daily_health || "—",
-        meta: `覆盖率 ${fmtPct(data.daily_ready_ratio, { signed: false })} · 应有 ${fmtInt(data.expected_count)} 只`,
-        tone: healthTone(data.daily_health),
-      },
-      {
-        label: "daily_basic 健康度",
-        value: data.daily_basic_health || "—",
-        meta: `覆盖率 ${fmtPct(data.daily_basic_ready_ratio, { signed: false })} · 应有 ${fmtInt(data.expected_count)} 只`,
-        tone: healthTone(data.daily_basic_health),
-      },
-      {
-        label: "查询区间",
-        value: data.start_date ? `${fmtDate(data.start_date)} ~ ${fmtDate(data.end_date)}` : "未指定",
-        meta: `指定日 ${data.trade_date ? fmtDate(data.trade_date) : "—"}`,
-      },
+    const datasets = data.datasets || {};
+    const labelByStatus = { ready: "已就绪", incomplete: "不完整", missing: "缺失", error: "读取异常", stale: "日期落后" };
+    const coverageLabel = { good: "覆盖良好", warning: "覆盖待补", bad: "覆盖偏低", missing: "没有覆盖数据" };
+    const definitions = [
+      ["daily", "股票日线", data.daily_health],
+      ["daily_basic", "每日基本指标", data.daily_basic_health],
+      ["amv", "0AMV", ""],
+      ["b1_panel", "B1 选股面板", ""],
+      ["financials", "财报数据", ""],
     ];
+    const cards = definitions.map(([key, label, coverageHealth]) => {
+      const item = datasets[key] || {};
+      const tone = coverageHealth ? healthTone(coverageHealth)
+        : item.status === "ready" ? "ok" : item.status === "error" ? "bad" : item.status === "missing" ? "muted" : "warn";
+      const period = item.latest_period ? ` · 财报期至 ${fmtDate(item.latest_period)}` : "";
+      const files = Number.isFinite(Number(item.files)) ? ` · ${fmtInt(item.files)} 个文件` : "";
+      return {
+        label,
+        value: item.latest_date ? fmtDate(item.latest_date) : item.status === "missing" ? "暂无数据" : "日期未知",
+        meta: `${coverageHealth ? coverageLabel[coverageHealth] || "覆盖状态未知" : labelByStatus[item.status] || "状态未知"}${files}${period}${item.error ? ` · ${item.error}` : ""}`,
+        tone,
+      };
+    });
 
-    $("data-cards").innerHTML = cards
+    const cardsNode = $("data-cards");
+    if (cardsNode) cardsNode.innerHTML = cards
       .map(
         (card) => `<div class="data-card"${card.tone ? ` data-tone="${card.tone}"` : ""}>
           <div class="data-label">${escapeHtml(card.label)}</div>
@@ -3883,14 +6188,32 @@ class ScreenPickStrategy(Strategy):
       )
       .join("");
 
+    const badDataset = definitions.some(([key]) => ["error", "incomplete", "stale"].includes((datasets[key] || {}).status));
+    const daily = datasets.daily || {};
+    const date = daily.latest_date || data.daily_latest_date || "";
+    const latestLabel = $("screen-latest-date");
+    if (latestLabel) {
+      latestLabel.dataset.date = date;
+      latestLabel.textContent = date ? fmtDate(date) : "暂无可用日期";
+    }
+    const screenDate = $("screen-asof");
+    if (screenDate && !screenDate.value && date) screenDate.value = fmtDate(date);
+
     const badge = $("data-health-badge");
-    badge.textContent = `日线 ${data.daily_health || "未知"}`;
-    badge.dataset.tone = healthTone(data.daily_health);
-    renderWarnings("data-warnings", data.warnings);
+    if (badge) {
+      badge.textContent = badDataset ? "数据需检查" : date ? "数据已就绪" : "暂无行情数据";
+      badge.dataset.tone = badDataset ? "warn" : date ? "ok" : "muted";
+    }
+    const warningItems = (Array.isArray(data.warnings) ? data.warnings : []).concat(
+      definitions.map(([key]) => (datasets[key] || {}).error).filter(Boolean),
+    );
+    renderWarnings("data-warnings", warningItems);
 
     const topBadge = $("data-badge");
-    topBadge.textContent = `日线 ${fmtInt(data.daily_file_count)} 文件 · ${data.daily_health || "未知"}`;
-    topBadge.dataset.tone = healthTone(data.daily_health);
+    if (topBadge) {
+      topBadge.textContent = `行情更新至 ${date ? fmtDate(date) : "—"}`;
+      topBadge.dataset.tone = date ? "ok" : "muted";
+    }
   }
 
   async function loadSyncRuns() {
@@ -4034,10 +6357,11 @@ class ScreenPickStrategy(Strategy):
       const status = data && data.status ? String(data.status) : "unknown";
       const ok = status.toLowerCase() === "ok";
       chip.dataset.state = ok ? "ok" : "bad";
-      text.textContent = ok ? `服务正常 · ${data.app || "qbw"}` : `服务状态 ${status}`;
-      badge.textContent = `${data.app || "qbw"} · ${status}`;
+      text.textContent = ok ? "服务正常" : "服务暂不可用";
+      badge.textContent = ok ? "服务正常" : "服务暂不可用";
       badge.dataset.tone = ok ? "ok" : "bad";
-      badge.title = `env: ${data.env || "—"}`;
+      badge.title = ok ? "本地服务连接正常" : status;
+      renderSchedulerSummary(data.scheduler || {});
       return data;
     } catch (error) {
       chip.dataset.state = "bad";
@@ -4045,7 +6369,24 @@ class ScreenPickStrategy(Strategy):
       badge.textContent = "服务不可用";
       badge.dataset.tone = "bad";
       badge.title = errorDetail(error);
+      renderSchedulerSummary(null);
       throw error;
+    }
+  }
+
+  function renderSchedulerSummary(snapshot) {
+    const badge = $("scheduler-badge");
+    const line = $("data-next-update");
+    const jobs = snapshot && Array.isArray(snapshot.jobs) ? snapshot.jobs : [];
+    const nextRun = jobs.find((job) => job && job.next_run)?.next_run || null;
+    const running = !!(snapshot && snapshot.running);
+    const value = running ? nextRun ? `自动更新 · ${fmtDateTime(nextRun)}` : "自动更新已开启" : snapshot ? "自动更新已关闭" : "自动更新状态未知";
+    if (badge) {
+      badge.textContent = value;
+      badge.dataset.tone = running ? "ok" : snapshot ? "muted" : "warn";
+    }
+    if (line) {
+      line.textContent = `下次自动更新：${running ? nextRun ? fmtDateTime(nextRun) : "工作日 18:30" : snapshot ? "未开启" : "状态未知"}`;
     }
   }
 
@@ -4057,12 +6398,12 @@ class ScreenPickStrategy(Strategy):
     try {
       health = await loadHealth();
     } catch (error) {
-      showError("settings-error", error, "GET /health 失败");
+      showError("settings-error", error, "服务状态读取失败");
     }
     try {
       status = await api("/data/status");
     } catch (error) {
-      if (!health) showError("settings-error", error, "GET /data/status 失败");
+      if (!health) showError("settings-error", error, "数据状态读取失败");
       cards.push({
         label: "数据状态",
         value: "读取失败",
@@ -4071,47 +6412,20 @@ class ScreenPickStrategy(Strategy):
       });
     }
     if (health) {
-      cards.push(
-        {
-          label: "服务状态",
-          value: String(health.status || "unknown"),
-          meta: "GET /health",
-          tone: String(health.status).toLowerCase() === "ok" ? "ok" : "bad",
-        },
-        { label: "应用", value: String(health.app || "—"), meta: "app" },
-        { label: "环境", value: String(health.env || "—"), meta: "env" },
-      );
+      cards.push({ label: "服务连接", value: String(health.status).toLowerCase() === "ok" ? "正常" : "异常", meta: "本机服务", tone: String(health.status).toLowerCase() === "ok" ? "ok" : "bad" });
     }
     if (status) {
+      const datasets = status.datasets || {};
+      const daily = datasets.daily || {};
+      const dailyBasic = datasets.daily_basic || {};
       cards.push(
-        { label: "数据目录", value: status.data_dir || "—", meta: "paths.data_dir", small: true },
-        {
-          label: "日线文件",
-          value: `${fmtInt(status.daily_file_count)} 个`,
-          meta: `健康度 ${status.daily_health || "未知"}`,
-          tone: healthTone(status.daily_health),
-        },
-        {
-          label: "股票基础",
-          value: status.stock_basic ? `${fmtInt(status.stock_basic_count)} 只` : "缺失",
-          meta: "stock_basic",
-          tone: status.stock_basic ? "ok" : "bad",
-        },
-        {
-          label: "交易日历",
-          value: status.trade_calendar_sse ? "已就绪" : "缺失",
-          meta: "SSE",
-          tone: status.trade_calendar_sse ? "ok" : "bad",
-        },
-        {
-          label: "daily_basic",
-          value: `${fmtInt(status.daily_basic_file_count)} 个`,
-          meta: `健康度 ${status.daily_basic_health || "未知"}`,
-          tone: healthTone(status.daily_basic_health),
-        },
+        { label: "股票日线", value: fmtDate(daily.latest_date), meta: `状态 ${daily.status === "ready" ? "已就绪" : "需检查"}`, tone: daily.status === "ready" ? "ok" : "warn" },
+        { label: "每日基本指标", value: fmtDate(dailyBasic.latest_date), meta: `状态 ${dailyBasic.status === "ready" ? "已就绪" : "需检查"}`, tone: dailyBasic.status === "ready" ? "ok" : "warn" },
       );
+      renderDataStatus(status);
     }
-    $("settings-cards").innerHTML = cards
+    const settingsCards = $("settings-cards");
+    if (settingsCards) settingsCards.innerHTML = cards
       .map(
         (card) => `<div class="data-card"${card.tone ? ` data-tone="${card.tone}"` : ""}>
           <div class="data-label">${escapeHtml(card.label)}</div>
@@ -4120,11 +6434,20 @@ class ScreenPickStrategy(Strategy):
         </div>`,
       )
       .join("");
-    if (status) {
-      const topBadge = $("data-badge");
-      topBadge.textContent = `日线 ${fmtInt(status.daily_file_count)} 文件 · ${status.daily_health || "未知"}`;
-      topBadge.dataset.tone = healthTone(status.daily_health);
-    }
+    const developerCards = [];
+    if (health) developerCards.push(
+      { label: "应用名称", value: String(health.app || "—") },
+      { label: "运行环境", value: String(health.env || "—") },
+      { label: "自动任务计划", value: String(health.scheduler && health.scheduler.cron || "—") },
+    );
+    if (status) developerCards.push(
+      { label: "本地数据目录", value: String(status.data_dir || "—"), small: true },
+      { label: "股票基础信息", value: status.stock_basic ? `${fmtInt(status.stock_basic_count)} 只` : "缺失" },
+      { label: "交易日历", value: status.trade_calendar_sse ? "已就绪" : "缺失" },
+      { label: "财报日期字段", value: String((status.datasets && status.datasets.financials && status.datasets.financials.date_basis) || "—") },
+    );
+    const developer = $("settings-developer-cards");
+    if (developer) developer.innerHTML = developerCards.map((card) => `<div class="data-card"><div class="data-label">${escapeHtml(card.label)}</div><div class="data-value"${card.small ? ' style="font-size:12px"' : ""}>${escapeHtml(card.value)}</div></div>`).join("");
     loadSettingsConfig();
   }
 
@@ -4145,8 +6468,70 @@ class ScreenPickStrategy(Strategy):
       renderSettingsConfig(data);
       return data;
     } catch (error) {
-      showError("settings-token-error", error, "GET /settings 失败");
+      showError("settings-token-error", error, "设置读取失败");
       return null;
+    }
+  }
+
+  async function loadSettingsEngineEnvironment() {
+    const status = $("settings-env-status");
+    const save = $("settings-env-save");
+    hideError("settings-env-error");
+    if (status) status.textContent = "正在读取默认执行设置…";
+    if (save) save.disabled = true;
+    try {
+      const response = await api("/settings/engine-environment", { timeout: 30000 });
+      const environment = serializeEngineEnvironment(response && response.environment);
+      state.settingsEngineEnvironment = environment;
+      state.settingsEngineEnvironmentSource = String(response.source || "unknown");
+      state.settingsEngineEnvironmentLoaded = true;
+      setBacktestEngineForm(environment, environment.fee_schedule.length ? "schedule" : "basic", "settings-env");
+      if (status) status.textContent = "默认执行设置已加载";
+      if (save) save.disabled = false;
+      return environment;
+    } catch (error) {
+      if (status) status.textContent = "引擎环境读取失败";
+      showError("settings-env-error", error, "默认执行设置读取失败");
+      throw error;
+    }
+  }
+
+  async function saveSettingsEngineEnvironment() {
+    if (!state.settingsEngineEnvironmentLoaded || !state.settingsEngineEnvironment) {
+      toast("请先读取引擎默认环境");
+      return null;
+    }
+    const save = $("settings-env-save");
+    const status = $("settings-env-status");
+    hideError("settings-env-error");
+    let environment;
+    try {
+      environment = serializeEngineEnvironment(readEngineEnvironmentForm("settings-env", state.settingsEngineEnvironment));
+    } catch (error) {
+      showError("settings-env-error", error, "引擎环境无效");
+      return null;
+    }
+    if (save) save.disabled = true;
+    if (status) status.textContent = "正在保存引擎默认…";
+    try {
+      const response = await api("/settings/engine-environment", {
+        method: "PUT",
+        body: { environment },
+        timeout: 30000,
+      });
+      const saved = serializeEngineEnvironment(response && response.environment);
+      state.settingsEngineEnvironment = saved;
+      state.settingsEngineEnvironmentSource = String(response.source || "stored");
+      setBacktestEngineForm(saved, saved.fee_schedule.length ? "schedule" : "basic", "settings-env");
+      if (status) status.textContent = "默认执行设置已保存";
+      toast("引擎默认环境已保存；当前回测草稿不会随之改变。", "ok");
+      return saved;
+    } catch (error) {
+      if (status) status.textContent = "引擎环境保存失败";
+      showError("settings-env-error", error, "默认执行设置保存失败");
+      return null;
+    } finally {
+      if (save) save.disabled = false;
     }
   }
 
@@ -4180,7 +6565,7 @@ class ScreenPickStrategy(Strategy):
     }
     const schedNote = $("settings-scheduler-state");
     if (schedNote) {
-      const cron = scheduler.cron || "mon-fri 15:10";
+      const cron = scheduler.cron || "mon-fri 18:30";
       const next = scheduler.jobs && scheduler.jobs.length ? scheduler.jobs[0].next_run : null;
       schedNote.innerHTML = `调度：<code>${escapeHtml(cron)}</code>`
         + (scheduler.running ? ` · <span data-tone="ok">运行中</span>` : ` · <span>未运行</span>`)
@@ -4219,7 +6604,7 @@ class ScreenPickStrategy(Strategy):
       toast(opts.clear ? "已清除 token" : "设置已保存");
       return data;
     } catch (error) {
-      showError("settings-token-error", error, "PUT /settings 失败");
+      showError("settings-token-error", error, "数据源设置保存失败");
       return null;
     } finally {
       if (btn) btn.disabled = false;
@@ -4241,7 +6626,7 @@ class ScreenPickStrategy(Strategy):
       toast(`Tushare 连通正常：返回 ${rows} 行交易日历`);
       return data;
     } catch (error) {
-      showError("settings-token-error", error, "POST /settings/tushare/test 失败");
+      showError("settings-token-error", error, "凭据连接检查失败");
       return null;
     } finally {
       if (button) button.disabled = false;
@@ -4260,163 +6645,25 @@ class ScreenPickStrategy(Strategy):
         saveSettingsConfig({ clear: true });
       });
     }
-  }
-
-  // ==========================================================================
-  // 今日信号
-  // ==========================================================================
-
-  function signalCard(label, value, sub, tone) {
-    return `<div class="metric-card"${tone ? ` data-tone="${tone}"` : ""}>
-      <div class="metric-label">${escapeHtml(label)}</div>
-      <div class="metric-value">${escapeHtml(value)}</div>
-      <div class="metric-sub">${escapeHtml(sub)}</div>
-    </div>`;
-  }
-
-  function renderSignal(record) {
-    const body = $("sig-body");
-    const empty = $("sig-empty");
-    const badge = $("sig-position");
-    if (!record) {
-      if (empty) empty.hidden = false;
-      if (body) body.hidden = true;
-      if (badge) {
-        badge.textContent = "无记录";
-        badge.dataset.tone = "muted";
-      }
-      return;
+    const envRefresh = $("settings-env-refresh");
+    if (envRefresh) envRefresh.addEventListener("click", () => loadSettingsEngineEnvironment());
+    const envSave = $("settings-env-save");
+    if (envSave) envSave.addEventListener("click", () => saveSettingsEngineEnvironment());
+    const envForm = $("settings-env-form");
+    if (envForm) {
+      envForm.addEventListener("change", () => updateBacktestFeeScheduleVisibility("settings-env"));
+      envForm.addEventListener("click", (event) => {
+        if (event.target && event.target.id === "settings-env-fee-add-row") {
+          addBacktestFeeScheduleRow({}, "settings-env");
+          return;
+        }
+        const remove = event.target && event.target.closest && event.target.closest("[data-fee-remove]");
+        if (!remove) return;
+        const row = remove.closest("[data-fee-row]");
+        if (row) row.remove();
+      });
     }
-
-    const pos = record.position || {};
-    const sig = record.signal || {};
-    const inPosition = pos.in_position === true;
-    if (empty) empty.hidden = true;
-    if (body) body.hidden = false;
-    if (badge) {
-      badge.textContent = `${labelOf(record.price_code)} · ${record.as_of} · ${inPosition ? "持仓" : "空仓"}`;
-      badge.dataset.tone = inPosition ? "accent" : "muted";
-    }
-
-    const actionTone = record.action === "buy" ? "accent" : record.action === "sell" ? "bad" : "";
-    const cards = [
-      signalCard("今日动作", record.action_text || record.action || "—", record.reason_text || "—", actionTone),
-      signalCard(
-        "0AMV 今日",
-        isNum(sig.amv_pct) ? fmtPct(sig.amv_pct / 100, { signed: true }) : "—",
-        `两日累计 ${isNum(sig.amv_two_day) ? sig.amv_two_day.toFixed(2) + "%" : "—"}`,
-        isNum(sig.amv_pct) && sig.amv_pct > 0 ? "accent" : "bad",
-      ),
-      signalCard(
-        "0AMV vs MA10",
-        sig.ma_broken ? "跌破" : "在上方",
-        isNum(sig.ma) ? `MA10 ${(sig.ma / 1e12).toFixed(3)} 万亿` : "—",
-        sig.ma_broken ? "bad" : "",
-      ),
-      signalCard(
-        "持有",
-        inPosition && isNum(pos.holding_days) ? `${pos.holding_days} 个交易日` : "—",
-        inPosition && isNum(pos.entry_price)
-          ? `成本 ${fmtPrice(pos.entry_price)}（${fmtDate(pos.entry_date)}）`
-          : "空仓中",
-      ),
-      signalCard(
-        "浮动 / 距峰值",
-        inPosition && isNum(pos.unrealized_return) ? fmtPct(pos.unrealized_return, { signed: true }) : "—",
-        inPosition && isNum(pos.peak_drawdown) ? `距峰值 ${fmtPct(pos.peak_drawdown)}` : "—",
-        inPosition && isNum(pos.unrealized_return) && pos.unrealized_return < 0 ? "bad" : "",
-      ),
-      signalCard(
-        "下一交易日",
-        record.next_order ? `${record.next_order.side === "sell" ? "卖出" : "买入"}·开盘` : "无挂单",
-        record.next_order ? record.next_order.reason_text : "持仓则等收盘信号，空仓则等入场",
-        record.next_order ? "bad" : "",
-      ),
-    ];
-    const metrics = $("sig-metrics");
-    if (metrics) metrics.innerHTML = cards.join("");
-
-    const next = $("sig-next");
-    if (next) {
-      next.textContent = record.next_order
-        ? `待执行：下一交易日开盘${record.next_order.side === "sell" ? "卖出" : "买入"}（${record.next_order.reason_text}）`
-        : "待执行：无。持仓时每日收盘检查三项止损；空仓时每日收盘检查入场条件。";
-    }
-    const dataLine = $("sig-data");
-    if (dataLine) {
-      const info = record.data || {};
-      dataLine.textContent = `数据：${info.message || "—"}（最后一根 ${info.last_bar || "—"}，落后 ${info.lag_days ?? "—"} 天）`;
-      dataLine.dataset.tone = info.fresh === false ? "bad" : "";
-    }
-    const recLine = $("sig-reconcile");
-    if (recLine) {
-      const rec = record.reconcile || {};
-      recLine.textContent = `对账：模型${rec.model_in_position ? "持仓" : "空仓"} / 账本${
-        rec.ledger_in_position ? "持仓" : "空仓"
-      } → ${rec.match ? "一致" : "不一致，请核对账本或成交"}`;
-      recLine.dataset.tone = rec.match ? "" : "bad";
-    }
-
-    const ledger = record.ledger || {};
-    const posSelect = $("sig-ledger-pos");
-    if (posSelect) posSelect.value = ledger.in_position ? "true" : "false";
-    const dateInput = $("sig-ledger-date");
-    if (dateInput && !dateInput.value) dateInput.value = ledger.entry_date || "";
-    const priceInput = $("sig-ledger-price");
-    if (priceInput && !priceInput.value && isNum(ledger.entry_price)) priceInput.value = String(ledger.entry_price);
-  }
-
-  async function loadSignal() {
-    try {
-      const record = await api("/signals/latest");
-      renderSignal(record);
-    } catch (error) {
-      renderSignal(null);
-      console.warn("信号加载失败", errorDetail(error));
-    }
-  }
-
-  async function runSignal() {
-    const button = $("sig-refresh");
-    if (button) button.disabled = true;
-    try {
-      const record = await api("/signals/run", { method: "POST", body: {} });
-      renderSignal(record);
-      toast(`信号已更新：${record.as_of} · ${record.action_text}`, "info");
-    } catch (error) {
-      toast(errorDetail(error), "bad");
-    } finally {
-      if (button) button.disabled = false;
-    }
-  }
-
-  async function saveLedger() {
-    const inPosition = ($("sig-ledger-pos") || {}).value === "true";
-    const dateText = (($("sig-ledger-date") || {}).value || "").trim();
-    const priceText = (($("sig-ledger-price") || {}).value || "").trim();
-    const body = {
-      in_position: inPosition,
-      entry_date: dateText ? dateText.replace(/-/g, "") : null,
-      entry_price: priceText ? Number(priceText) : null,
-    };
-    if (inPosition && !body.entry_date) {
-      toast("持仓状态下请填写买入日（8 位数字，如 20261127）", "bad");
-      return;
-    }
-    try {
-      await api("/signals/ledger", { method: "PUT", body });
-      toast("账本已保存", "info");
-      await loadSignal();
-    } catch (error) {
-      toast(errorDetail(error), "bad");
-    }
-  }
-
-  function bindSignals() {
-    const refresh = $("sig-refresh");
-    if (refresh) refresh.addEventListener("click", runSignal);
-    const save = $("sig-ledger-save");
-    if (save) save.addEventListener("click", saveLedger);
+    loadSettingsEngineEnvironment().catch(() => {});
   }
 
   // ==========================================================================
@@ -4448,7 +6695,7 @@ class ScreenPickStrategy(Strategy):
       if (item.dataset.route === route) item.setAttribute("aria-current", "page");
       else item.removeAttribute("aria-current");
     });
-    $("page-eyebrow").textContent = `WORKSPACE ${meta.index}`;
+    $("page-eyebrow").textContent = meta.index;
     $("page-title").textContent = meta.title;
     $("page-subtitle").textContent = meta.subtitle;
     document.title = `${meta.title} · qbw`;
@@ -4464,20 +6711,16 @@ class ScreenPickStrategy(Strategy):
     } else if (route === "backtest") {
       if (!state.strategiesLoaded) loadStrategies();
       if (!state.historyLoaded) loadHistory();
-      loadSignal();
     } else if (route === "strategies") {
       if (!state.strategiesLoaded) loadStrategies();
       renderStrategyList();
       if (!state.selectedStrategy) {
-        const first = state.userStrategies[0] || state.strategies[0];
-        if (first) {
-          selectStrategy(first.name, !state.userStrategies.length).catch(() => {});
-        }
+        const first = state.strategies[0];
+        if (first) selectStrategy(first.name).catch(() => {});
       }
       updateStrategyLines();
     } else if (route === "screen") {
       if (!state.screenFields) loadScreenFields();
-      if (!state.screenPresets) loadScreenPresets();
     } else if (route === "data") {
       if (!state.dataLoaded) loadDataStatus();
       if (!state.dataCov.rows.length) loadDataCoverage({ reset: true });
@@ -4485,6 +6728,28 @@ class ScreenPickStrategy(Strategy):
     } else if (route === "settings") {
       loadSettings();
     }
+    try {
+      const routed = window.QBWConsolidation?.routeChanged?.(route);
+      if (routed && typeof routed.catch === "function") {
+        routed.catch((error) => {
+          const target = route === "screen" ? "con-screen-plan-error"
+            : route === "data" ? "con-maintenance-error" : null;
+          if (target) showError(target, error, `${meta.title}读取失败`);
+          else console.warn(`${meta.title}工作区载入失败`, errorDetail(error));
+        });
+      }
+    } catch (error) {
+      console.warn("增量集成初始化失败", errorDetail(error));
+    }
+  }
+
+  function navigateWorkspace(route) {
+    const targetHash = "#/" + route;
+    if (window.location.hash === targetHash) {
+      if (state.route !== route) showRoute(route);
+      return;
+    }
+    window.location.hash = targetHash;
   }
 
   function bindRouter() {
@@ -4503,7 +6768,7 @@ class ScreenPickStrategy(Strategy):
     });
   }
 
-  const BUILD = "20261203b";
+  const BUILD = "20261214u";
 
   function checkBuild() {
     const meta = document.querySelector('meta[name="qbw-build"]');
@@ -4518,9 +6783,8 @@ class ScreenPickStrategy(Strategy):
     bindGlobal();
     bindMarket();
     bindBacktest();
-    bindSignals();
+    bindEquityTools();
     bindStrategies();
-    bindScreener();
     bindScreen();
     bindData();
     bindSettings();
@@ -4530,10 +6794,56 @@ class ScreenPickStrategy(Strategy):
     bindCurveRanges();
 
     state.customIndicators = loadCustomIndicators();
+    initMarketLayout();
     renderCustomChips();
     bindDropdowns();
     setMarketBars("all");
     updateMarketCounts();
+
+    try {
+      window.QBWConsolidation?.mount?.({
+        api,
+        selectedBacktests: () => Array.from(state.historySelection || []),
+        strategyLabel,
+        fmtAsset,
+        bookLabel: key => SLEEVE_LABELS[key] || (key === "main" ? "主账户" : key),
+        formatStrategyConfigParam,
+        strategyParameters: (key) => state.strategies.find((item) => item.name === key)?.ui?.parameters || {},
+        runBacktestTask: startBacktestTask,
+        openBacktestRecord(record) {
+          navigateWorkspace("backtest");
+          state.selectedHistoryId = record && record.backtest_id || null;
+          window.QBWConsolidation?.backtestRecordOpened?.(record);
+          renderBacktestRecord(record);
+        },
+        showWorkspace: navigateWorkspace,
+        openBacktest(backtestId) {
+          navigateWorkspace("backtest");
+          return openHistoryRecord(backtestId);
+        },
+        openBacktestResult(result, identity = {}) {
+          navigateWorkspace("backtest");
+          const backtestId = identity.backtestId || (result && result.backtest_id);
+          if (backtestId) return openHistoryRecord(backtestId);
+          window.QBWConsolidation?.backtestRecordOpened?.(result);
+          renderBacktestResult(result);
+        },
+        getScreenRequest: screenBody,
+        sendScreenCandidatesToBacktest,
+        buildMaintenanceScope: buildScopeFromForm,
+        refreshData() {
+          return Promise.all([
+            loadDataStatus({ silent: true }),
+            loadDataCoverage({ reset: true, refresh: true }),
+            loadSyncRuns(),
+            loadLastUpdate(),
+          ]);
+        },
+        refreshStrategies: loadStrategies,
+      });
+    } catch (error) {
+      console.warn("增量集成挂载失败", errorDetail(error));
+    }
 
     loadHealth().catch(() => {});
     loadAssetCatalog().catch(() => {});
@@ -4541,6 +6851,19 @@ class ScreenPickStrategy(Strategy):
     loadIndicatorLibrary();
     loadDataStatus({ silent: true }).catch(() => {});
     showRoute(routeFromHash());
+    const pendingSubmission = readBacktestSubmission();
+    if (pendingSubmission) {
+      state.backtestTaskSubmission = pendingSubmission;
+      resumePendingBacktestTask().then((record) => {
+        if (!record) return;
+        renderBacktestRecord(record);
+        if (pendingSubmission.origin === "replay") window.QBWConsolidation?.replayCompleted?.(record);
+        loadHistory({ silent: true, force: true });
+      }).catch((error) => {
+        const target = pendingSubmission.origin === "editor" ? "strategy-error" : "bt-error";
+        showBacktestTaskError(target, error, pendingSubmission.origin === "editor" ? "编辑器回测失败" : "回测失败");
+      });
+    }
   }
 
   if (document.readyState === "loading") {

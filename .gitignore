@@ -8,6 +8,27 @@ __pycache__/
 !.env.example
 
 config/settings.toml
+config/secrets.json
+config/verification.toml
+/config/engine_environment.json
+
+# Track the active strategies; keep other user sources and runtime snapshots local.
+/strategies/*
+!/strategies/0AMV_multidx.py
+!/strategies/b1-gate-v5.py
+/amv_bt/data/
+/amv_bt/.ts_token
+/amv_bt/ts_probe.py
+/research/amv/artifacts/
+
+# Local migration work, snapshots, and generated experiments.
+/.work/
+/.superpowers/
+/_bak*/
+/_upload_tmp*/
+/_tmp/
+/_testtmp/
+/etf_*.json
 
 /data/*
 !/data/.gitkeep
@@ -41,9 +62,3 @@ build/
 Thumbs.db
 
 .obsidian/
-
-# local secrets / scratch
-config/secrets.json
-_tmp/
-amv_bt/
-

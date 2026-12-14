@@ -14,8 +14,10 @@ from app.main import create_app
 class FakeDailyBasicProvider:
     def __init__(self, token: str) -> None:
         self.token = token
+        self.calls: list[str] = []
 
     def fetch_daily_basic_by_trade_date(self, *, trade_date: str) -> pd.DataFrame:
+        self.calls.append(trade_date)
         return pd.DataFrame(
             [
                 {
@@ -29,8 +31,17 @@ class FakeDailyBasicProvider:
 
 
 def test_sync_daily_basic_date_endpoint_writes_local_data(tmp_path, monkeypatch) -> None:
-    monkeypatch.setattr(data_route, "TushareProvider", FakeDailyBasicProvider)
-    test_app = create_app(Settings(paths=PathSettings(data_dir=tmp_path)))
+    provider_instances: list[FakeDailyBasicProvider] = []
+
+    def make_provider(token: str) -> FakeDailyBasicProvider:
+        provider = FakeDailyBasicProvider(token)
+        provider_instances.append(provider)
+        return provider
+
+    monkeypatch.setattr(data_route, "TushareProvider", make_provider)
+    test_app = create_app(
+        Settings(paths=PathSettings(data_dir=tmp_path, result_dir=tmp_path / "results"))
+    )
 
     response = TestClient(test_app).post(
         "/data/sync/daily-basic-date",
@@ -38,6 +49,7 @@ def test_sync_daily_basic_date_endpoint_writes_local_data(tmp_path, monkeypatch)
     )
 
     assert response.status_code == 200
+    assert provider_instances[0].calls == ["20260102"]
     assert response.json() == {
         "dataset": "stock.daily_basic.20260102",
         "rows": 1,
@@ -88,3 +100,27 @@ def test_data_status_includes_health_fields(tmp_path) -> None:
     assert "daily_basic_ready_ratio" in payload
     assert "daily_health" in payload
     assert "daily_basic_health" in payload
+
+def test_sync_daily_basic_date_endpoint_hides_provider_failure(tmp_path, monkeypatch) -> None:
+    class FailingProvider:
+        def __init__(self, token: str) -> None:
+            self.token = token
+
+        def fetch_daily_basic_by_trade_date(self, *, trade_date: str) -> pd.DataFrame:
+            raise ValueError("token=sentinel-old-api-secret")
+
+    monkeypatch.setattr(data_route, "TushareProvider", FailingProvider)
+    settings = Settings(paths=PathSettings(data_dir=tmp_path / "data", result_dir=tmp_path / "results"))
+    test_app = create_app(settings)
+
+    response = TestClient(test_app).post(
+        "/data/sync/daily-basic-date",
+        json={"trade_date": "20260102"},
+    )
+
+    assert response.status_code == 400
+    assert "sentinel-old-api-secret" not in response.text
+    result_files = list((settings.paths.result_dir / "data_updates").glob("*.json"))
+    assert len(result_files) == 1
+    assert "sentinel-old-api-secret" not in result_files[0].read_text(encoding="utf-8")
+    assert not (settings.paths.data_dir / "stock" / "daily_basic").exists()

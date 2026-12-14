@@ -7,7 +7,7 @@
 2. **是否 ST**：来自 ``namechange`` 的历史名称区间，名称里带 ``ST``/``*ST`` 即视为 ST。
 3. **是否停牌**：来自 ``suspend_d`` 的停牌区间（可选，缺表时退化为「当天没有行情即停牌」）。
 
-数据由 ``scripts/build_universe.py`` 落成 parquet，读不到表时降级并给出 warning，
+数据由 ``scripts/ingestion/build_universe.py`` 落成 parquet，读不到表时降级并给出 warning，
 不会因为缺表直接 500。
 """
 
@@ -203,7 +203,7 @@ class PitUniverse:
         day = _single_date(day_text)
         warnings: list[str] = []
         if not self.has_basic:
-            warnings.append("缺少 universe/stock_basic.parquet，请先跑 scripts/build_universe.py")
+            warnings.append("缺少 universe/stock_basic.parquet，请先跑 scripts/ingestion/build_universe.py")
             return UniverseSnapshot(trade_date=day_text, codes=[], listed_count=0, warnings=warnings)
 
         frame = self._basic

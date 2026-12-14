@@ -221,7 +221,8 @@ class PanelScreener:
         series: Optional[pd.Series] = None
         if frame is not None and len(frame) > 0:
             try:
-                values = compute(expression, frame, params)
+                fields = getattr(self.loader, "expression_fields", ())
+                values = compute(expression, frame, params, declared_fields=fields)
                 series = pd.Series(values.to_numpy(), index=frame["trade_date"].astype(str))
             except ExpressionError:
                 raise
@@ -281,7 +282,7 @@ class PanelScreener:
         if snapshot.listed_count and len(codes) < snapshot.listed_count:
             warnings.append(
                 f"当时在市 {snapshot.listed_count} 只，本地只有 {len(codes)} 只的日线，"
-                "可先跑 `python scripts/sync_all_a.py` 补数据"
+                "可先跑 `python scripts/ingestion/sync_all_a.py` 补数据"
             )
         return codes, warnings
 

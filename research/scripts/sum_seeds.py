@@ -3,7 +3,7 @@ import statistics
 from pathlib import Path
 
 rows = {}
-for line in Path("/home/ccri_ne/private/workspace/seeds20.jsonl").read_text(encoding="utf-8").splitlines():
+for line in Path("/home/qbw-user/private/workspace/seeds20.jsonl").read_text(encoding="utf-8").splitlines():
     if not line.strip():
         continue
     row = json.loads(line)

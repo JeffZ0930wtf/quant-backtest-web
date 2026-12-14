@@ -3,13 +3,14 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from app.data.storage.duckdb_market_data import DuckDBMarketData
-from app.factors.models import FieldValue
 from app.market.scope import AssetRef
+
+DailyBasicValue = bool | int | float | str | None
 
 
 @dataclass(frozen=True)
 class DailyBasicSnapshot:
-    data: dict[str, dict[str, FieldValue]] = field(default_factory=dict)
+    data: dict[str, dict[str, DailyBasicValue]] = field(default_factory=dict)
     warnings: list[str] = field(default_factory=list)
 
 
@@ -24,7 +25,7 @@ class DailyBasicService:
         trade_date: str,
         fields: list[str],
     ) -> DailyBasicSnapshot:
-        data: dict[str, dict[str, FieldValue]] = {}
+        data: dict[str, dict[str, DailyBasicValue]] = {}
         warnings: list[str] = []
 
         for asset in assets:
@@ -48,7 +49,7 @@ class DailyBasicService:
         return DailyBasicSnapshot(data=data, warnings=warnings)
 
 
-def _json_value(value: object) -> FieldValue:
+def _json_value(value: object) -> DailyBasicValue:
     if hasattr(value, "item"):
         value = value.item()
     if isinstance(value, bool):

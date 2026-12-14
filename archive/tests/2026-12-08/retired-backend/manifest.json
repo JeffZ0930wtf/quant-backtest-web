@@ -1,0 +1,312 @@
+{
+  "archive_date": "2026-12-08",
+  "purpose": "Byte-preserved inert test sources for contracts superseded by the single-engine migration",
+  "collection": "Sources use .py.txt suffix and pytest.ini restricts default testpaths to tests",
+  "entries": [
+    {
+      "original_path": "tests/test_amv_portfolio.py",
+      "archived_path": "archive/tests/2026-12-08/retired-backend/tests/test_amv_portfolio.py.txt",
+      "bytes": 6665,
+      "sha256": "bc89386ee68387215829d56d1109309b87c6641954e4919053883184ec740e5f",
+      "git_blob": "634064f9973791e0830dafa205b446736da87921",
+      "disposition": "retired legacy-engine behavior; replacement assertions documented in README"
+    },
+    {
+      "original_path": "tests/test_amv_scale.py",
+      "archived_path": "archive/tests/2026-12-08/retired-backend/tests/test_amv_scale.py.txt",
+      "bytes": 5439,
+      "sha256": "d067311371ab423217bd1a9523582048380c2ab8b63db99e5e1766e19ee014c6",
+      "git_blob": "d8f072b9b7a33de64bf6c055a99dbeb2c419209e",
+      "disposition": "retired legacy-engine behavior; replacement assertions documented in README"
+    },
+    {
+      "original_path": "tests/test_amv_strategy.py",
+      "archived_path": "archive/tests/2026-12-08/retired-backend/tests/test_amv_strategy.py.txt",
+      "bytes": 5865,
+      "sha256": "26fbd2b8198e90aca69b3a31c07f1c7b36ea7012f13e7968bbb8bf3337218812",
+      "git_blob": "c1cfc205c523d18487a04b52397b477f5347bce8",
+      "disposition": "retired legacy-engine behavior; replacement assertions documented in README"
+    },
+    {
+      "original_path": "tests/test_b1_gate.py",
+      "archived_path": "archive/tests/2026-12-08/retired-backend/tests/test_b1_gate.py.txt",
+      "bytes": 7096,
+      "sha256": "539091f4492451fead4c4ef1393379d663ab364b07752f7b0a05af0951390ae3",
+      "git_blob": "a410053c7053c61b0d4b489ec8143d591b1bf0c1",
+      "disposition": "retired legacy-engine behavior; replacement assertions documented in README"
+    },
+    {
+      "original_path": "tests/test_b1_stop_st.py",
+      "archived_path": "archive/tests/2026-12-08/retired-backend/tests/test_b1_stop_st.py.txt",
+      "bytes": 3448,
+      "sha256": "1c582e8adb511069059b23e3418fc9bf0c2e37dd9b1fa2d9594c45a6dcb88789",
+      "git_blob": "cf9dff8797a8ebc28cede210a8d257b99052523d",
+      "disposition": "retired legacy-engine behavior; replacement assertions documented in README"
+    },
+    {
+      "original_path": "tests/test_backtest_replay_compare.py",
+      "archived_path": "archive/tests/2026-12-08/retired-backend/tests/test_backtest_replay_compare.py.txt",
+      "bytes": 48393,
+      "sha256": "e9582c88773e72e00d64f31e9385ef3a225b57d309571c67d438d9ec878764f4",
+      "git_blob": "1f70554d7ce7ab9d76034fda5fa8d34cf9f717bd",
+      "disposition": "retired legacy-engine behavior; replacement assertions documented in README"
+    },
+    {
+      "original_path": "tests/test_backtest_unified.py",
+      "archived_path": "archive/tests/2026-12-08/retired-backend/tests/test_backtest_unified.py.txt",
+      "bytes": 14143,
+      "sha256": "80cd558363c22b28c2a891559e3a6ccf1c6ce3fe9f62a6a9274faf0dbc3f52cc",
+      "git_blob": "bd6729ce0a34f47ce02ea679da9018b76c4a7bb8",
+      "disposition": "retired legacy-engine behavior; replacement assertions documented in README"
+    },
+    {
+      "original_path": "tests/test_consolidation_api.py",
+      "archived_path": "archive/tests/2026-12-08/retired-backend/tests/test_consolidation_api.py.txt",
+      "bytes": 1714,
+      "sha256": "e5c2c838320ab5da6518a8c6671f9508922842e74a8782ee883c933e9bb7d3d5",
+      "git_blob": "e991e2d7a0bdc60a7cfabc24bdb9be775503eb2c",
+      "disposition": "retired legacy-engine behavior; replacement assertions documented in README"
+    },
+    {
+      "original_path": "tests/test_factor_engine.py",
+      "archived_path": "archive/tests/2026-12-08/retired-backend/tests/test_factor_engine.py.txt",
+      "bytes": 3657,
+      "sha256": "294b1a48693099650e1f8606e24ec42c9b167dd7e2d2c2ee7349a0b7ecaa48e7",
+      "git_blob": "744399ea8cc132e544f305209be322f701848318",
+      "disposition": "retired legacy-engine behavior; replacement assertions documented in README"
+    },
+    {
+      "original_path": "tests/test_factor_registry.py",
+      "archived_path": "archive/tests/2026-12-08/retired-backend/tests/test_factor_registry.py.txt",
+      "bytes": 1040,
+      "sha256": "075d80b81e9bab3fc29556177ad78bc6b0e6261aa8d476eac0508c41f14a7efb",
+      "git_blob": "7f117722c06cd47e3dd7887d7086115f2a89e042",
+      "disposition": "retired legacy-engine behavior; replacement assertions documented in README"
+    },
+    {
+      "original_path": "tests/test_golden_amv_api.py",
+      "archived_path": "archive/tests/2026-12-08/retired-backend/tests/test_golden_amv_api.py.txt",
+      "bytes": 2486,
+      "sha256": "e1f524a6837109015e275e9c7581ed28357bbb4a14370ce9aca2cd25f5bbd98b",
+      "git_blob": "64db49377c778475bae7957893d472f7a393a4e7",
+      "disposition": "retired legacy-engine behavior; replacement assertions documented in README"
+    },
+    {
+      "original_path": "tests/test_moving_average_strategy.py",
+      "archived_path": "archive/tests/2026-12-08/retired-backend/tests/test_moving_average_strategy.py.txt",
+      "bytes": 4187,
+      "sha256": "09278ccc70e517559d2a3302e689e5ebca6c97dff198148ea380f9727374ed8c",
+      "git_blob": "05f9c43fb31d811ee4f7328165a341af73ba5582",
+      "disposition": "retired legacy-engine behavior; replacement assertions documented in README"
+    },
+    {
+      "original_path": "tests/test_portfolio_backtest_account.py",
+      "archived_path": "archive/tests/2026-12-08/retired-backend/tests/test_portfolio_backtest_account.py.txt",
+      "bytes": 2130,
+      "sha256": "52aeac6860a6f237249ee1c654c2943cc223046dbeb84c1e9f12d02bb8ed9d4b",
+      "git_blob": "1878fef0a5892705ab0cdd98e03a311e098b747f",
+      "disposition": "retired legacy-engine behavior; replacement assertions documented in README"
+    },
+    {
+      "original_path": "tests/test_portfolio_backtest_engine.py",
+      "archived_path": "archive/tests/2026-12-08/retired-backend/tests/test_portfolio_backtest_engine.py.txt",
+      "bytes": 4504,
+      "sha256": "c859e644eb288762016ef5c69cc9531ecc504bd60737ee314f23739377bc422c",
+      "git_blob": "aa18e0523cf631bbbd77e1241f509ee0210fe04b",
+      "disposition": "retired legacy-engine behavior; replacement assertions documented in README"
+    },
+    {
+      "original_path": "tests/test_portfolio_strategies.py",
+      "archived_path": "archive/tests/2026-12-08/retired-backend/tests/test_portfolio_strategies.py.txt",
+      "bytes": 4808,
+      "sha256": "35a364fce186f630fd78a2e9508035956f853b5b80b22595a1d326b32490f5b2",
+      "git_blob": "9ace7dbb253fb5860c213c97d113b0554b88b1a5",
+      "disposition": "retired legacy-engine behavior; replacement assertions documented in README"
+    },
+    {
+      "original_path": "tests/test_screen_execution_integration.py",
+      "archived_path": "archive/tests/2026-12-08/retired-backend/tests/test_screen_execution_integration.py.txt",
+      "bytes": 7003,
+      "sha256": "2d1059147a81e1bbb65bb552f1041d99113274aee67781233d59637ce3d5dbcf",
+      "git_blob": "c7b3722950c1ccf98a4d477b5f3e4b0d5441a505",
+      "disposition": "retired legacy-engine behavior; replacement assertions documented in README"
+    },
+    {
+      "original_path": "tests/test_screen_strategy_provenance.py",
+      "archived_path": "archive/tests/2026-12-08/retired-backend/tests/test_screen_strategy_provenance.py.txt",
+      "bytes": 15340,
+      "sha256": "1561bb59042208ec6a4f174eca7ce0ea4d4f4ae5db73032a6648f39c3e8ef047",
+      "git_blob": "69b4cc9d9f293d4ec14a10bbe0526201a172c4b0",
+      "disposition": "retired legacy-engine behavior; replacement assertions documented in README"
+    },
+    {
+      "original_path": "tests/test_screen_strategy_source_guard.py",
+      "archived_path": "archive/tests/2026-12-08/retired-backend/tests/test_screen_strategy_source_guard.py.txt",
+      "bytes": 2003,
+      "sha256": "7aedc3d07841453d04e2677380c19197f7c9d2c8444482106a3bf3ca8a356e73",
+      "git_blob": "8bd07658983653315f4e0c78568182b6d24b62e4",
+      "disposition": "retired legacy-engine behavior; replacement assertions documented in README"
+    },
+    {
+      "original_path": "tests/test_screener_api.py",
+      "archived_path": "archive/tests/2026-12-08/retired-backend/tests/test_screener_api.py.txt",
+      "bytes": 9998,
+      "sha256": "927903e0df1a6b9b6aa1685efed118021123175a079bd0fcfa7844823fd51d07",
+      "git_blob": "b5f4420fff83f1b4f09d22dd2dc652d0ecde299d",
+      "disposition": "retired legacy-engine behavior; replacement assertions documented in README"
+    },
+    {
+      "original_path": "tests/test_screener_engine.py",
+      "archived_path": "archive/tests/2026-12-08/retired-backend/tests/test_screener_engine.py.txt",
+      "bytes": 4802,
+      "sha256": "434f0d50cd5728fefb278fe5aafb2bd76d0e9bd06bd526aeafc1984195009e52",
+      "git_blob": "42c02b7ddb166223ee16b82ef00a5ce3d58a0e76",
+      "disposition": "retired legacy-engine behavior; replacement assertions documented in README"
+    },
+    {
+      "original_path": "tests/test_screener_rules.py",
+      "archived_path": "archive/tests/2026-12-08/retired-backend/tests/test_screener_rules.py.txt",
+      "bytes": 2298,
+      "sha256": "b0cf2f8a33d6b3c7ffd2715814330b5e16754d16edc4dc05948b7c1516707412",
+      "git_blob": "e53d99bd3165078f01c9fd4dbe663daf2564eb63",
+      "disposition": "retired legacy-engine behavior; replacement assertions documented in README"
+    },
+    {
+      "original_path": "tests/test_signal_configuration.py",
+      "archived_path": "archive/tests/2026-12-08/retired-backend/tests/test_signal_configuration.py.txt",
+      "bytes": 30731,
+      "sha256": "c2b4ea2fef0af660fd7e83a85041f13cb22b2b58ecfbb7aae7486e8756f23e2f",
+      "git_blob": "b8ee5a8e7daa83f0a68fa2f310401f029c96c94f",
+      "disposition": "retired legacy-engine behavior; replacement assertions documented in README"
+    },
+    {
+      "original_path": "tests/test_strategy_configurations.py",
+      "archived_path": "archive/tests/2026-12-08/retired-backend/tests/test_strategy_configurations.py.txt",
+      "bytes": 19124,
+      "sha256": "fc083116e42f5f39d682a3de96df91c2a0c16bb32bb8ba017e46612cea929584",
+      "git_blob": "a7f17d6565945514db5e1c37d99419be890ac8f2",
+      "disposition": "retired legacy-engine behavior; replacement assertions documented in README"
+    },
+    {
+      "original_path": "tests/test_strategy_runner.py",
+      "archived_path": "archive/tests/2026-12-08/retired-backend/tests/test_strategy_runner.py.txt",
+      "bytes": 4896,
+      "sha256": "cc6767de345603645fba30cbcf9a7bd608d3875d35de8e85cc5959f518dbd25d",
+      "git_blob": "35ab82ad2074a39a2106940ad756045c593e0b4d",
+      "disposition": "retired legacy-engine behavior; replacement assertions documented in README"
+    },
+    {
+      "original_path": "tests/test_strategy_saved.py",
+      "archived_path": "archive/tests/2026-12-08/retired-backend/tests/test_strategy_saved.py.txt",
+      "bytes": 5219,
+      "sha256": "9418d5fefc9ca443d4a7100fb5b80600d66630ae122b697243a607caa51f9d23",
+      "git_blob": "bbd4414bc8b0d525a298f757386411d15438d2ee",
+      "disposition": "retired legacy-engine behavior; replacement assertions documented in README"
+    },
+    {
+      "original_path": "tests/test_strategy_source_snapshots.py",
+      "archived_path": "archive/tests/2026-12-08/retired-backend/tests/test_strategy_source_snapshots.py.txt",
+      "bytes": 2493,
+      "sha256": "f0c7972f75d58db354254f8114dc3c0e998444cf8e9cf8fb36f66ac12b0bd11e",
+      "git_blob": "fe5d329f3c9db1a6ef822505c185da0c47233d41",
+      "disposition": "retired legacy-engine behavior; replacement assertions documented in README"
+    },
+    {
+      "original_path": "tests/test_walkforward_and_signals.py",
+      "archived_path": "archive/tests/2026-12-08/retired-backend/tests/test_walkforward_and_signals.py.txt",
+      "bytes": 7744,
+      "sha256": "6073b8b066143b6e170b1cef310c19c49758b98e891645ace8d0abd7d2f605fd",
+      "git_blob": "6edcee61a81c80b98dc9468aee151eb14159015c",
+      "disposition": "retired legacy-engine behavior; replacement assertions documented in README"
+    },
+    {
+      "original_path": "tests/test_backtest_engine.py",
+      "archived_path": "archive/tests/2026-12-08/retired-backend/tests/test_backtest_engine.py.txt",
+      "bytes": 5005,
+      "sha256": "70231a18872ce1e4a3b90694ce5ade27c7518c7919fb9e890f6693c5388e22c0",
+      "git_blob": "701d2dde281ccae41b18e1b424805dbca671ee68",
+      "disposition": "retired legacy-engine behavior; replacement assertions documented in README"
+    },
+    {
+      "original_path": "tests/test_backtest_portfolio.py",
+      "archived_path": "archive/tests/2026-12-08/retired-backend/tests/test_backtest_portfolio.py.txt",
+      "bytes": 3268,
+      "sha256": "622400d26e7a1e5a073bdf92f86ff473394aeb77d62f7365961787a7fd9af111",
+      "git_blob": "c27030eabf7fa9cf6cbc55a08cc73dc3e23fbb48",
+      "disposition": "retired legacy-engine behavior; replacement assertions documented in README"
+    },
+    {
+      "original_path": "tests/test_backtest_execution_service.py",
+      "archived_path": "archive/tests/2026-12-08/retired-backend/tests/test_backtest_execution_service.py.txt",
+      "bytes": 36000,
+      "sha256": "557fc6dea73434f12b171b8de961ec5e678779042b4b20f4989f3ffb32ebf435",
+      "git_blob": "1677ba05e25495e57ae5a5c96380321c6190b02d",
+      "disposition": "original bytes retained beside C-owned replacement tests"
+    },
+    {
+      "original_path": "tests/test_trade_analysis.py",
+      "archived_path": "archive/tests/2026-12-08/retired-backend/tests/test_trade_analysis.py.txt",
+      "bytes": 2884,
+      "sha256": "4d120d5f6b01985244ac5255941ad15d8c8cd50f9791ca6dd3a1200a4752347b",
+      "git_blob": "68389af5cbe5024d7c3afa93707793a849f5e1c2",
+      "disposition": "original bytes retained beside C-owned replacement tests"
+    },
+    {
+      "original_path": "tests/test_backtest_run_api.py",
+      "archived_path": "archive/tests/2026-12-08/retired-backend/tests/test_backtest_run_api.py.txt",
+      "bytes": 7489,
+      "sha256": "2dcbf1056f9c2dfe4de4e87e1c983a55ef2c986bab23f1469ea8b18979d178db",
+      "git_blob": "6670e96a3115f7ce6b6044e0968b2c5738f22256",
+      "disposition": "Exact pre-migration module snapshot. Legacy buy-and-hold and provider-sync behavior is superseded by single-engine API integration and retirement tests; the active module retains missing-history 404 coverage."
+    },
+    {
+      "original_path": "tests/test_backtest_run_cli.py",
+      "archived_path": "archive/tests/2026-12-08/retired-backend/tests/test_backtest_run_cli.py.txt",
+      "bytes": 11983,
+      "sha256": "55adc6e9eb763af216e666a6301a96c5308ddb386498d7db011f92475b44d293",
+      "git_blob": "d7944f89dd8bd5058dd70f4dc345177beb49497c",
+      "disposition": "Exact pre-migration module snapshot. buy-and-hold and old adapters.run_strategy cases are replaced by test_single_engine_cli.py; the active module retains backtest list/show CLI coverage."
+    },
+    {
+      "original_path": "tests/test_portfolio_backtest_api.py",
+      "archived_path": "archive/tests/2026-12-08/retired-backend/tests/test_portfolio_backtest_api.py.txt",
+      "bytes": 4403,
+      "sha256": "bc6dfc10e23a00729a902ffc0226c7fe4405b38d4598fee8b97b5442fadec7e6",
+      "git_blob": "0eb58ad817c42d02afd614898b1d5ad2be964e56",
+      "disposition": "Retired portfolio execution API success/failure contracts; endpoint 410 coverage is in test_single_engine_retirements.py."
+    },
+    {
+      "original_path": "tests/test_portfolio_strategies_api.py",
+      "archived_path": "archive/tests/2026-12-08/retired-backend/tests/test_portfolio_strategies_api.py.txt",
+      "bytes": 6099,
+      "sha256": "ddd762b54ea99b049f9a0b27135f1952126d8a59f3ca02000c138da723a2fcd0",
+      "git_blob": "b489273131624f42108528088e23c71dee4fdf1d",
+      "disposition": "Retired portfolio strategy registry/execution contracts; endpoint 410 coverage is in test_single_engine_retirements.py."
+    },
+    {
+      "original_path": "tests/test_screen_plans.py",
+      "archived_path": "archive/tests/2026-12-08/retired-backend/tests/test_screen_plans.py.txt",
+      "bytes": 18971,
+      "sha256": "ce25feef287830779031e4cdc8a91a10b39c76d840fbe98e15b19c7dc5c31f3c",
+      "git_blob": "375fc759b4a8bcfa77f5eeccdeb98e527bc4f347",
+      "disposition": "Exact pre-migration module snapshot. Factor-plan execution tests are superseded by test_single_engine_retirements.py; expression plan storage and execution tests remain active."
+    },
+    {
+      "original_path": "tests/test_script_entrypoints.py",
+      "archived_path": "archive/tests/2026-12-08/retired-backend/tests/test_script_entrypoints.py.txt",
+      "bytes": 15527,
+      "sha256": "51e5eb5fed9131e4bca571ecdf3869b9bff7d2ecfe69ec9185a1f5983bc672d0",
+      "git_blob": "4b8eda1b614576db2fb38340a2780d5bdc3482e7",
+      "disposition": "Exact pre-migration module snapshot. Removed tests requiring archived research/amv paths are superseded by the active-tree retirement scan; data, scheduler, serve and remaining script tests stay active."
+    },
+    {
+      "original_path": "tests/test_strategy_entrypoints.py",
+      "archived_path": "archive/tests/2026-12-08/retired-backend/tests/test_strategy_entrypoints.py.txt",
+      "bytes": 6043,
+      "sha256": "0d837e3346ce6ef9b8925870181f4e432edea66e186020d9020568666f59dcd3",
+      "git_blob": "db469e3181fc4fb2a17778ba45e20aa95e50d63c",
+      "disposition": "Retired buy-and-hold API/CLI semantics; current source API and CLI dispatch are covered by test_single_engine_cli.py, and unknown/retired keys by test_single_engine_retirements.py."
+    }
+  ],
+  "entry_count": 38
+}

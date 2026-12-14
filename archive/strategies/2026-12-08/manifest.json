@@ -1,0 +1,199 @@
+{
+  "archive_date": "2026-12-08",
+  "purpose": "Immutable pre-migration source copies for comparison and provenance.",
+  "discovery_exclusion": "This archive is inert evidence. Active strategy discovery must scan only root strategies/ and must never import or fall back to this tree.",
+  "entries": [
+    {
+      "original_path": "strategies/amv_v5_portfolio_a27767.py",
+      "archived_path": "archive/strategies/2026-12-08/original/user/amv_v5_portfolio_a27767.py",
+      "bytes": 931,
+      "sha256": "21AAAB38113F8B78F840B3EE356F7C1A2AC7D2982FE643CECC269DFFADD57131",
+      "state": "Archived comparison source with deployment paths anonymized for public distribution",
+      "capture_path": ".work/baseline-user-strategies/amv_v5_portfolio_a27767.py"
+    },
+    {
+      "original_path": "strategies/b1_hold.py",
+      "archived_path": "archive/strategies/2026-12-08/original/user/b1_hold.py",
+      "bytes": 3015,
+      "sha256": "5830E7090DD5275B7E6F06A9B071B74F1E99B1E919A2286AD36305246C04A35F",
+      "state": "retired source",
+      "capture_path": ".work/baseline-user-strategies/b1_hold.py"
+    },
+    {
+      "original_path": "strategies/my_strategy.py",
+      "archived_path": "archive/strategies/2026-12-08/original/user/my_strategy.py",
+      "bytes": 943,
+      "sha256": "9A176749016AD70DFEE1030D9EA071D7C34A6A18F803031A09C8839BCD291F4A",
+      "state": "retired source",
+      "capture_path": ".work/baseline-user-strategies/my_strategy.py"
+    },
+    {
+      "original_path": "app/portfolio_rules/__init__.py",
+      "archived_path": "archive/strategies/2026-12-08/original/app/portfolio_rules/__init__.py",
+      "bytes": 45,
+      "sha256": "059E55330EE8CE2EE85B33D4EB91AA63893BB210A17CC52E3741025B90205A69",
+      "state": "retired source",
+      "capture_path": "app/portfolio_rules/__init__.py"
+    },
+    {
+      "original_path": "app/portfolio_rules/attribution.py",
+      "archived_path": "archive/strategies/2026-12-08/original/app/portfolio_rules/attribution.py",
+      "bytes": 3434,
+      "sha256": "1E4F1BC31E3B1D4908B8C59BE74127AB38F47D671F884BA6EB2410A5889231F1",
+      "state": "retired source",
+      "capture_path": "app/portfolio_rules/attribution.py"
+    },
+    {
+      "original_path": "app/portfolio_rules/base.py",
+      "archived_path": "archive/strategies/2026-12-08/original/app/portfolio_rules/base.py",
+      "bytes": 2495,
+      "sha256": "D0F07271D139A0268B7E84B48D18EE39A06286620063BFBC41F5B756708A9F7A",
+      "state": "retired source",
+      "capture_path": "app/portfolio_rules/base.py"
+    },
+    {
+      "original_path": "app/portfolio_rules/examples.py",
+      "archived_path": "archive/strategies/2026-12-08/original/app/portfolio_rules/examples.py",
+      "bytes": 1711,
+      "sha256": "6C8ACF1F488B461DE5FE94187AC3C3343E7C21104A0D468D7CB307BD711960C2",
+      "state": "retired source",
+      "capture_path": "app/portfolio_rules/examples.py"
+    },
+    {
+      "original_path": "app/portfolio_rules/registry.py",
+      "archived_path": "archive/strategies/2026-12-08/original/app/portfolio_rules/registry.py",
+      "bytes": 588,
+      "sha256": "67311E9F9E880C39B843C1E0E8D00AE24C8825DFAD2E321BAE2D5B9B71AB6E26",
+      "state": "retired source",
+      "capture_path": "app/portfolio_rules/registry.py"
+    },
+    {
+      "original_path": "app/strategy/__init__.py",
+      "archived_path": "archive/strategies/2026-12-08/original/app/strategy/__init__.py",
+      "bytes": 291,
+      "sha256": "717917A6AAE0B12A07E42BE92A1747B68E931192AB790EB373820BC4A9482FCC",
+      "state": "retired source",
+      "capture_path": "app/strategy/__init__.py"
+    },
+    {
+      "original_path": "app/strategy/amv_portfolio.py",
+      "archived_path": "archive/strategies/2026-12-08/original/app/strategy/amv_portfolio.py",
+      "bytes": 13198,
+      "sha256": "C69CFB08CA4A9BE2AA64E3D89A7DAC50ADE76F61F80B16CF7ACAD29C16FB665C",
+      "state": "retained baseline for differential comparison",
+      "capture_path": "app/strategy/amv_portfolio.py"
+    },
+    {
+      "original_path": "app/strategy/amv_scale.py",
+      "archived_path": "archive/strategies/2026-12-08/original/app/strategy/amv_scale.py",
+      "bytes": 13799,
+      "sha256": "222117C108B5876B4EDE4D52A05CAEB25DC0D105515667F908884B566E6C5C4F",
+      "state": "retired source",
+      "capture_path": "app/strategy/amv_scale.py"
+    },
+    {
+      "original_path": "app/strategy/amv.py",
+      "archived_path": "archive/strategies/2026-12-08/original/app/strategy/amv.py",
+      "bytes": 24932,
+      "sha256": "70F985FEF22F95E9BE60F1CD347B6A32FC412C812F6F4CE5BDA62C62417753CD",
+      "state": "retired source",
+      "capture_path": "app/strategy/amv.py"
+    },
+    {
+      "original_path": "app/strategy/api.py",
+      "archived_path": "archive/strategies/2026-12-08/original/app/strategy/api.py",
+      "bytes": 6337,
+      "sha256": "1CF81E52CF22F0801E6096BC6486DF63C0C12C603C9D9B541407FEAE416C3AFE",
+      "state": "retired source",
+      "capture_path": "app/strategy/api.py"
+    },
+    {
+      "original_path": "app/strategy/b1_gate.py",
+      "archived_path": "archive/strategies/2026-12-08/original/app/strategy/b1_gate.py",
+      "bytes": 50271,
+      "sha256": "8657034FD8439B2A0CFB8583A3ACEA38BFC07A6B36A0C2BF1ABE1292C927C0B3",
+      "state": "retained baseline for differential comparison",
+      "capture_path": "app/strategy/b1_gate.py"
+    },
+    {
+      "original_path": "app/strategy/base.py",
+      "archived_path": "archive/strategies/2026-12-08/original/app/strategy/base.py",
+      "bytes": 4697,
+      "sha256": "84C34C3C8214A508CE91938039FB86AE7E75542067AE89691848A8337A993A11",
+      "state": "retired source",
+      "capture_path": "app/strategy/base.py"
+    },
+    {
+      "original_path": "app/strategy/catalog.py",
+      "archived_path": "archive/strategies/2026-12-08/original/app/strategy/catalog.py",
+      "bytes": 33717,
+      "sha256": "9BAA3E11A8A250BBEB4CACC14964A9BAA1D3463DEA7FC9EF5300AC5C30FC5BF0",
+      "state": "retired source",
+      "capture_path": "app/strategy/catalog.py"
+    },
+    {
+      "original_path": "app/strategy/examples.py",
+      "archived_path": "archive/strategies/2026-12-08/original/app/strategy/examples.py",
+      "bytes": 4157,
+      "sha256": "F360761424804581A36CAE77FBA2D826CD37F74CE0D448A277DAEEDDC35E50FA",
+      "state": "retired source",
+      "capture_path": "app/strategy/examples.py"
+    },
+    {
+      "original_path": "app/strategy/loader.py",
+      "archived_path": "archive/strategies/2026-12-08/original/app/strategy/loader.py",
+      "bytes": 21142,
+      "sha256": "00CBC6F6C743B4859814F7C808A2A47C8F1F0906CD98E22F61648D80843966AD",
+      "state": "retired source",
+      "capture_path": "app/strategy/loader.py"
+    },
+    {
+      "original_path": "app/strategy/registry.py",
+      "archived_path": "archive/strategies/2026-12-08/original/app/strategy/registry.py",
+      "bytes": 10053,
+      "sha256": "B710A4B3BC0A9DB94967D02246CFA21F31D31544DFF2366B074567B14A1A769D",
+      "state": "retired source",
+      "capture_path": "app/strategy/registry.py"
+    },
+    {
+      "original_path": "app/strategy/resolution.py",
+      "archived_path": "archive/strategies/2026-12-08/original/app/strategy/resolution.py",
+      "bytes": 6799,
+      "sha256": "B197769B2A2D3914C3F40F368A53F6ABF9657E89322ADCC21A8A6ED6F483FAEB",
+      "state": "retired source",
+      "capture_path": "app/strategy/resolution.py"
+    },
+    {
+      "original_path": "app/strategy/runner.py",
+      "archived_path": "archive/strategies/2026-12-08/original/app/strategy/runner.py",
+      "bytes": 1237,
+      "sha256": "A8D4936577BB7E1F713E194797A852C6B33236E2F3F466B63562870712D930EA",
+      "state": "retired source",
+      "capture_path": "app/strategy/runner.py"
+    },
+    {
+      "original_path": "app/strategy/strategy_factory.py",
+      "archived_path": "archive/strategies/2026-12-08/original/app/strategy/strategy_factory.py",
+      "bytes": 4808,
+      "sha256": "2E568ED2E455859D0000175D9D8528920F7E90F916EB66B2A6DD3A69C9237F69",
+      "state": "retired source",
+      "capture_path": "app/strategy/strategy_factory.py"
+    },
+    {
+      "original_path": "app/strategy/sweep.py",
+      "archived_path": "archive/strategies/2026-12-08/original/app/strategy/sweep.py",
+      "bytes": 3757,
+      "sha256": "0B3AB713A113E0ED206C33B459FD39FE50098C0478B7EE5FC7CE52299CE8B225",
+      "state": "retired source",
+      "capture_path": "app/strategy/sweep.py"
+    },
+    {
+      "original_path": "app/strategy/versions.py",
+      "archived_path": "archive/strategies/2026-12-08/original/app/strategy/versions.py",
+      "bytes": 22399,
+      "sha256": "A1C68C440032F9ACA63249946C8B1ABDA550E88DB6B6332A7D202910C8333E74",
+      "state": "retired source",
+      "capture_path": "app/strategy/versions.py"
+    }
+  ]
+}

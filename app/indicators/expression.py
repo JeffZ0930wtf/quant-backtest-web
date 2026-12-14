@@ -465,6 +465,8 @@ def evaluate(node: Any, context: dict[str, Any], index: pd.Index) -> Any:
                 return _series(series, index, canonical).astype("float64")
         if key in context["params"]:
             return float(context["params"][key])
+        if key in context.get("declared_fields", {}):
+            return context["declared_fields"][key]
         raise ExpressionError(f"未知标识符 {node.name}（可用：open/high/low/close/volume/amount 及参数名）")
     if isinstance(node, UnaryNode):
         operand = evaluate(node.operand, context, index)
@@ -630,12 +632,19 @@ def compute(
     expression: str,
     data: pd.DataFrame,
     params: dict[str, float] | None = None,
+    *,
+    declared_fields: tuple[str, ...] = (),
 ) -> pd.Series:
     """把表达式在行情表上算成一条序列。"""
     if "trade_date" not in data.columns:
         raise ExpressionError("行情缺少 trade_date 字段")
     index = data.index
     context: dict[str, Any] = {"params": {str(k).lower(): float(v) for k, v in (params or {}).items()}}
+    if declared_fields:
+        context["declared_fields"] = {
+            field.lower(): pd.to_numeric(data[field], errors="coerce")
+            for field in declared_fields if field in data
+        }
     for canonical, aliases in COLUMN_ALIASES.items():
         for alias in aliases:
             if alias in data.columns:

@@ -1,0 +1,48 @@
+from fastapi.testclient import TestClient
+
+from app.core.config import PathSettings, Settings
+from app.main import create_app
+
+
+def test_accepted_task_and_strategy_configuration_routers_are_available(tmp_path, monkeypatch) -> None:
+    from app.strategy import versions
+
+    monkeypatch.setattr(versions.loader, "STRATEGY_DIR", tmp_path / "strategies")
+    settings = Settings(
+        paths=PathSettings(
+            data_dir=tmp_path / "data",
+            result_dir=tmp_path / "results",
+            log_dir=tmp_path / "logs",
+        )
+    )
+    app = create_app(settings)
+    client = TestClient(app)
+
+    task_response = client.get("/tasks?limit=10")
+    assert task_response.status_code == 200
+    assert task_response.json() == {"tasks": []}
+
+    catalog_response = client.get("/strategy-catalog")
+    assert catalog_response.status_code == 200
+    assert isinstance(catalog_response.json()["strategies"], list)
+
+    configs_response = client.get("/strategy-configurations")
+    assert configs_response.status_code == 200
+    assert configs_response.json() == {"configurations": []}
+
+    factors_response = client.get("/factors")
+    assert factors_response.status_code == 200
+    assert isinstance(factors_response.json().get("factors"), list)
+
+    plans_response = client.get("/screen/plans")
+    assert plans_response.status_code == 200
+    assert plans_response.json() == {"plans": []}
+
+    maintenance_response = client.post(
+        "/data/maintenance/jobs",
+        json={"kind": "invalid", "workflow": "invalid", "options": {}},
+    )
+    assert maintenance_response.status_code == 422
+    assert client.get("/tasks?limit=10").json() == {"tasks": []}
+
+    assert app.state.task_service is not None

@@ -86,8 +86,12 @@ class DuckDBMarketData:
         start_date: str | None = None,
         end_date: str | None = None,
         fields: list[str] | None = None,
+        projection_fields: list[str] | None = None,
         adjust: AdjustMode | str = AdjustMode.NONE,
+        connection: duckdb.DuckDBPyConnection | None = None,
     ) -> pd.DataFrame:
+        if fields is not None and projection_fields is not None:
+            raise ValueError("fields and projection_fields cannot be combined")
         adjust_mode = AdjustMode(adjust)
         filters: list[tuple[str, str, str]] = []
         if start_date:
@@ -100,13 +104,18 @@ class DuckDBMarketData:
             return self._select_from_parquet(
                 path,
                 fields=fields,
+                projection_fields=projection_fields,
                 filters=filters,
                 order_by="trade_date",
+                connection=connection,
             )
 
         schema = pq.read_schema(path)
         available_fields = set(schema.names)
-        requested_fields = list(fields) if fields else list(schema.names)
+        if projection_fields is None:
+            requested_fields = list(fields) if fields else list(schema.names)
+        else:
+            requested_fields = [field for field in projection_fields if field in available_fields]
         unknown_fields = [field for field in requested_fields if field not in available_fields]
         if unknown_fields:
             msg = f"Unknown parquet fields: {', '.join(unknown_fields)}"
@@ -122,8 +131,10 @@ class DuckDBMarketData:
             fields=selected_fields,
             filters=filters,
             order_by="trade_date",
+            connection=connection,
         )
-        return _apply_adjustment(data, adjust_mode, requested_fields=fields)
+        requested = projection_fields if projection_fields is not None else fields
+        return _apply_adjustment(data, adjust_mode, requested_fields=requested)
 
     def daily_basic(
         self,
@@ -132,6 +143,7 @@ class DuckDBMarketData:
         start_date: str | None = None,
         end_date: str | None = None,
         fields: list[str] | None = None,
+        connection: duckdb.DuckDBPyConnection | None = None,
     ) -> pd.DataFrame:
         filters: list[tuple[str, str, str]] = []
         if start_date:
@@ -144,6 +156,7 @@ class DuckDBMarketData:
             fields=fields,
             filters=filters,
             order_by="trade_date",
+            connection=connection,
         )
 
     def _select_from_parquet(
@@ -151,19 +164,26 @@ class DuckDBMarketData:
         path: Path,
         *,
         fields: list[str] | None = None,
+        projection_fields: list[str] | None = None,
         filters: list[tuple[str, str, str]] | None = None,
         order_by: str | None = None,
+        connection: duckdb.DuckDBPyConnection | None = None,
     ) -> pd.DataFrame:
         if not path.exists():
             return pd.DataFrame()
 
         schema = pq.read_schema(path)
         available_fields = set(schema.names)
-        selected_fields = fields or schema.names
-        unknown_fields = [field for field in selected_fields if field not in available_fields]
-        if unknown_fields:
-            msg = f"Unknown parquet fields: {', '.join(unknown_fields)}"
-            raise ValueError(msg)
+        if fields is not None and projection_fields is not None:
+            raise ValueError("fields and projection_fields cannot be combined")
+        if projection_fields is not None:
+            selected_fields = [field for field in projection_fields if field in available_fields]
+        else:
+            selected_fields = fields or schema.names
+            unknown_fields = [field for field in selected_fields if field not in available_fields]
+            if unknown_fields:
+                msg = f"Unknown parquet fields: {', '.join(unknown_fields)}"
+                raise ValueError(msg)
 
         select_clause = ", ".join(_quote_identifier(field) for field in selected_fields)
         sql = f"SELECT {select_clause} FROM read_parquet(?)"
@@ -185,5 +205,7 @@ class DuckDBMarketData:
                 raise ValueError(msg)
             sql += f" ORDER BY {_quote_identifier(order_by)}"
 
+        if connection is not None:
+            return connection.execute(sql, params).df()
         with duckdb.connect(":memory:") as connection:
             return connection.execute(sql, params).df()

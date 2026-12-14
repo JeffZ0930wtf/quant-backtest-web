@@ -1,0 +1,152 @@
+"use strict";
+
+const assert = require("node:assert/strict");
+const path = require("node:path");
+
+class Element {
+  constructor(id) {
+    this.id = id; this.dataset = {}; this.listeners = {}; this.value = "";
+    this.disabled = false; this.hidden = false; this.textContent = ""; this.options = [];
+    this._html = "";
+  }
+  addEventListener(name, handler) { (this.listeners[name] ||= []).push(handler); }
+  async trigger(name) {
+    const event = { target: this, preventDefault() {} };
+    return Promise.all((this.listeners[name] || []).map((handler) => handler(event)));
+  }
+  set innerHTML(value) {
+    this._html = String(value);
+    this.options = [...this._html.matchAll(/<option value="([^"]*)"([^>]*)>/g)]
+      .map((match) => ({ value: match[1], disabled: /\sdisabled(?:\s|$)/.test(match[2]) }));
+    if (!this.options.some((option) => option.value === this.value && !option.disabled)) {
+      this.value = (this.options.find((option) => !option.disabled) || {}).value || "";
+    }
+  }
+  get innerHTML() { return this._html; }
+}
+
+function deferred() {
+  let resolve;
+  const promise = new Promise((done) => { resolve = done; });
+  return { promise, resolve };
+}
+
+async function main() {
+  const ids = [
+    "con-config-load-revision", "con-config-existing", "con-config-version",
+    "con-config-strategy", "con-config-params", "con-config-universe",
+    "con-config-label", "con-config-status", "con-config-append", "con-config-save",
+    "con-screen-strategy-base",
+  ];
+  const nodes = new Map(ids.map((id) => [id, new Element(id)]));
+  nodes.get("con-config-strategy").innerHTML = '<option value="user:pool">Pool</option>';
+  nodes.get("con-config-strategy").value = "user:pool";
+  nodes.get("con-config-params").value = '{"sentinel":true}';
+  nodes.get("con-config-universe").value = "etf:512100.SH";
+  nodes.get("con-config-label").value = "sentinel";
+  global.document = { getElementById: (id) => nodes.get(id) || null, querySelectorAll: () => [] };
+  global.window = {};
+
+  const configs = [
+    { configuration_id: "cfg-pool", strategy_id: "user:pool", revision: "v2" },
+    { configuration_id: "cfg-A", strategy_id: "user:pool", revision: "a1" },
+    { configuration_id: "cfg-B", strategy_id: "user:pool", revision: "b1" },
+  ];
+  const versionsA = deferred();
+  const versionsB = deferred();
+  const loaded = {
+    configuration_id: "cfg-pool", revision: "v1", strategy_id: "user:pool",
+    params: { ma_window: 5 }, universe: ["stock:000003.SZ", "stock:000001.SZ"],
+    label: "pool original",
+  };
+  const calls = [];
+  const api = async (url, options = {}) => {
+    calls.push({ url, options });
+    if (url === "/strategy-catalog") return { strategies: [{
+      id: "user:pool", key: "pool", label: "Pool", kind: "user",
+      capabilities: { backtest: true }, universe: { mode: "input" },
+    }] };
+    if (url === "/strategy-configurations" && options.method === "POST") {
+      assert.equal(options.body.configuration_id, "cfg-pool");
+      return { configuration: Object.assign({}, loaded, {
+        revision: "v3", params: options.body.params, universe: options.body.universe,
+        label: options.body.label,
+      }) };
+    }
+    if (url === "/strategy-configurations") return { configurations: configs };
+    if (url === "/strategies") return { user: [] };
+    if (url === "/strategy-configurations/cfg-A/versions") return versionsA.promise;
+    if (url === "/strategy-configurations/cfg-B/versions") return versionsB.promise;
+    if (url === "/strategy-configurations/cfg-pool/versions") {
+      return { versions: [{ revision: "v1", created_at: "2026-12-01" },
+        { revision: "v2", created_at: "2026-12-02" }] };
+    }
+    if (url === "/strategy-configurations/cfg-pool?revision=v1") {
+      return { configuration: loaded };
+    }
+    if (url === "/strategy-configurations/cfg-pool?revision=v2") {
+      throw new Error("revision unavailable");
+    }
+    throw new Error("Unexpected API call " + url);
+  };
+  const source = path.resolve(__dirname, "../app/web/static/consolidation.js");
+  delete require.cache[require.resolve(source)];
+  require(source);
+  window.QBWConsolidation.mount({ api });
+  window.QBWConsolidation.routeChanged("strategies");
+  await new Promise((resolve) => setImmediate(resolve));
+
+  nodes.get("con-config-existing").value = "cfg-A";
+  const pendingA = nodes.get("con-config-existing").trigger("change");
+  await new Promise((resolve) => setImmediate(resolve));
+  nodes.get("con-config-existing").value = "cfg-B";
+  const pendingB = nodes.get("con-config-existing").trigger("change");
+  await new Promise((resolve) => setImmediate(resolve));
+  versionsB.resolve({ versions: [{ revision: "b1", created_at: "2026-12-02" }] });
+  await pendingB;
+  assert.equal(nodes.get("con-config-version").value, "b1");
+  versionsA.resolve({ versions: [{ revision: "a1", created_at: "2026-12-01" }] });
+  await pendingA;
+  assert.equal(nodes.get("con-config-version").value, "b1",
+    "late configuration A versions must not replace currently selected B");
+  assert.ok(!nodes.get("con-config-version").options.some((option) => option.value === "a1"));
+
+  nodes.get("con-config-existing").value = "cfg-pool";
+  await nodes.get("con-config-existing").trigger("change");
+  assert.equal(nodes.get("con-config-version").value, "v1");
+
+  nodes.get("con-config-version").value = "v2";
+  await nodes.get("con-config-version").trigger("change");
+  await nodes.get("con-config-load-revision").trigger("click");
+  assert.equal(nodes.get("con-config-strategy").value, "user:pool");
+  assert.equal(nodes.get("con-config-params").value, '{"sentinel":true}',
+    "failed load must leave the previous editor values intact");
+  assert.match(nodes.get("con-config-status").textContent, /载入失败|unavailable/,
+    "failed revision load must be visible");
+
+  nodes.get("con-config-version").value = "v1";
+  await nodes.get("con-config-version").trigger("change");
+  await nodes.get("con-config-load-revision").trigger("click");
+  assert.equal(nodes.get("con-config-strategy").value, "user:pool");
+  assert.deepEqual(JSON.parse(nodes.get("con-config-params").value), { ma_window: 5 });
+  assert.equal(nodes.get("con-config-universe").value,
+    "stock:000003.SZ,stock:000001.SZ", "revision's ordered universe must be restored");
+  assert.equal(nodes.get("con-config-label").value, "pool original");
+  assert.match(nodes.get("con-config-status").textContent, /v1/);
+
+  nodes.get("con-config-params").value = '{"ma_window":7}';
+  await nodes.get("con-config-append").trigger("click");
+  const append = calls.find((call) => call.url === "/strategy-configurations" &&
+    call.options.method === "POST");
+  assert.deepEqual(append.options.body.params, { ma_window: 7 });
+  assert.deepEqual(append.options.body.universe, ["stock:000003.SZ", "stock:000001.SZ"]);
+  assert.equal(append.options.body.label, "pool original");
+  assert.equal(append.options.body.configuration_id, "cfg-pool");
+  assert.equal(loaded.params.ma_window, 5, "loading/editing/appending must not mutate the old revision");
+  process.stdout.write("I3 strategy revision editor tests passed\n");
+}
+
+main().catch((error) => {
+  process.stderr.write((error && error.stack) || String(error));
+  process.exitCode = 1;
+});

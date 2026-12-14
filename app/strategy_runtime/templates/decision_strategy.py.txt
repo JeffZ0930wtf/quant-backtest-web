@@ -1,0 +1,90 @@
+"""
+策略决策源码骨架（待填写；本文件由模板 API 临时生成，不会自动加入活动策略目录）。
+
+当前骨架默认不选股、不定义入场或退出条件，只声明 main 分账，也不会生成订单。
+请按实际策略填写以下内容：
+
+1. 策略思路、适用范围与所需数据：说明资产范围、指标、特征和预热长度。
+2. 候选股票：需要时实现 select_candidates(ctx)，返回候选列表；不需要则返回 None。
+   引擎不会自动调用候选函数，None 和空列表都不会造成自动清仓。
+3. 入场：说明触发条件、目标仓位，并在回调中提交明确的订单。
+4. 退出与止损：说明退出条件、优先级、止损价格，以及同一时点冲突如何解决。
+5. 仓位分账：在 books() 声明分账名称和权重，总权重不能超过 1。
+6. 执行时点：订单需明确填写 timing（例如 next_open 或 same_close）和 tif（DAY 或 GTC）。
+7. 未成交反馈：在 on_order/on_fill 中说明如何处理等待、部分成交、撤单和拒单。
+8. 决策参数：在 default_params 声明名称、默认值、单位、取值范围和业务含义。
+   可选地设置 description（列表中的简短简介）和 ui 参数显示元数据，例如：
+   ui = {
+       "parameters": {
+           "lookback": {
+               "label": "回看天数", "unit": "个交易日", "group": "信号",
+               "type": "integer", "min": 1, "step": 1,
+               "description": "用于计算入场信号的历史交易日数。",
+           },
+           "mode": {
+               "label": "退出方式", "group": "退出", "type": "select",
+               "options": [
+                   {"value": "full", "label": "全退"},
+                   {"value": "trim", "label": "减仓"},
+               ],
+               "description": "选择退出信号生效时的操作。",
+           },
+       },
+   }
+
+策略只负责决策与组合结构。费用、结算、整手和行情处理由引擎环境统一设置。
+"""
+
+from app.backtest.data import BarRequest, DataRequirements, FeatureRequest, FinancialRequest
+from app.backtest.orders import BookSpec, FillView, OrderView
+from app.backtest.strategy import DecisionStrategy
+
+
+class NewDecisionStrategy(DecisionStrategy):
+    key = {{key}}
+    label = "待填写策略"
+    description = "简要说明策略思路和适用范围。"
+    default_params = {}
+    ui = {"parameters": {}}
+
+    def books(self):
+        return (BookSpec("main", 1.0),)
+
+    def requirements(self):
+        # 按实际参数声明所需数据。固定组合用 assets，全部 A 股用 universe="all_a"。
+        # 示例（按需启用，财报需先提供带披露时点及修订版本的数据）：
+        # return DataRequirements(
+        #     universe="all_a", bars=BarRequest(("close", "volume"), lookback=60),
+        #     datasets=(
+        #         FeatureRequest("daily_basic", ("pe_ttm", "pb"), lookback=1),
+        #         FinancialRequest(("roe", "revenue"), periods=12),
+        #     ),
+        # )
+        return DataRequirements()
+
+    def select_candidates(self, ctx):
+        # 在策略决定选股时调用。以下示例需声明上面的数据。
+        # values = ctx.cross_section("daily_basic")
+        # reports = ctx.feature_history("financials", "stock:600000.SH")
+        # prices = ctx.histories(values["asset"], bars=5)
+        # 可选候选阶段；引擎不会自动调用。返回 None 表示未启用。
+        return None
+
+    def on_open(self, ctx):
+        pass
+
+    def on_close(self, ctx):
+        # 只有在此处明确提交，才会产生订单；示例默认保持注释状态：
+        # ctx.buy("stock:600000.SH", quantity=100, timing="next_open", tif="DAY")
+        # ctx.sell("stock:600000.SH", fraction=1.0, timing="same_close", tif="GTC")
+        pass
+
+    def on_order(self, ctx, order: OrderView):
+        # 处理等待、拒单、部分成交、过期和撤单反馈。
+        pass
+
+    def on_fill(self, ctx, fill: FillView):
+        # 根据真实成交更新策略自己的业务状态。
+        pass
+
+    # 在这里添加仅服务于策略决策的 helper；不要在策略中定义执行环境。

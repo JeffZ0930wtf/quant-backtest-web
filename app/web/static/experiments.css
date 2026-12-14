@@ -1,0 +1,52 @@
+/* History and experiment comparison share the full width of the backtest workspace. */
+#bt-history-panel, #consolidation-compare { min-width: 0; scroll-margin-top: 96px; }
+.experiment-toolbar, .experiment-selection, #history-picked, .experiment-pages, #con-compare-legend {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
+}
+.experiment-toolbar .input { flex: 0 1 auto; width: auto; max-width: 100%; min-width: 0; }
+.experiment-toolbar #history-filter { flex: 1 1 240px; }
+.experiment-toolbar #history-strategy { max-width: min(270px, 100%); }
+.experiment-toolbar .check { padding: 7px; white-space: nowrap; }
+.experiment-selection { min-height: 50px; font-size: 12px; }
+#history-picked { flex: 1; gap: 4px; }
+#history-picked button { font: 12px var(--mono); color: var(--accent-strong); }
+#history-table { font-size: 12px; }
+#history-table :is(th,td) { padding: 9px 7px; }
+#history-table :is(th,td):is(:first-child,:nth-child(2)) { text-align: center; }
+#history-table small { display: block; color: var(--muted); font-size: 11px; margin-top: 2px; }
+#history-table .experiment-note, #history-table strong {
+  display: block; max-width: 230px; text-overflow: ellipsis; overflow: hidden; white-space: nowrap;
+}
+#history-table .experiment-note { color: var(--accent-strong); }
+#history-table .btn { padding-inline: 7px; }
+#history-table :is(button,input) { cursor: pointer; }
+#history-table .experiment-star {
+  background: none; border: 0; font: 20px/1 var(--sans); color: var(--muted); padding: 2px;
+}
+#history-table .experiment-star:is(:hover,[aria-pressed="true"]) { color: var(--warn); }
+#history-table tr:has(.history-compare-check:checked) { background: var(--accent-dim); }
+.experiment-pages { justify-content: center; padding-top: 14px; font-size: 12px; color: var(--text-2); }
+#history-note-dialog {
+  width: min(440px, 90vw); padding: 20px; background: var(--panel); color: var(--text);
+  border: 1px solid var(--line-strong); border-radius: var(--radius); box-shadow: var(--shadow);
+}
+#history-note-dialog::backdrop { background: #040910b5; }
+#history-note-input { width: 100%; height: auto; margin: 16px 0; resize: vertical; }
+#history-note-dialog .form-actions { justify-content: flex-end; }
+#con-compare-summary { margin: 10px 0; color: var(--text-2); font-size: 13px; }
+#con-compare-output table { table-layout: fixed; min-width: 100%; width: max-content; }
+#con-compare-output :is(th,td) { white-space: normal; overflow-wrap: anywhere; width: 220px; text-align: left; }
+#con-compare-output tr > th:first-child { width: 160px; }
+#con-compare-output .experiment-section th { background: var(--panel-3); color: var(--accent-strong); }
+#con-compare-output .experiment-diff td { background: rgba(88, 166, 255, .045); }
+#con-compare-output > :is(h3,.panel-head) { margin: 22px 0 10px; }
+#con-compare-legend { gap: 8px 18px; margin-bottom: 8px; font-size: 12px; }
+#con-replay-detail pre { max-height: 260px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-width: 760px) {
+  .experiment-toolbar .input { flex: 1 1 130px; }
+  .experiment-toolbar #history-filter { flex-basis: 100%; }
+  #history-picked:not(:empty) { order: 2; flex-basis: 100%; }
+  #history-hint { margin-right: auto; }
+  #con-compare-output :is(th,td) { width: 160px; }
+  #con-compare-output tr > th:first-child { width: 115px; }
+}

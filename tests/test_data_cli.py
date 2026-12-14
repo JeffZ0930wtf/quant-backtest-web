@@ -7,13 +7,16 @@ from click.testing import CliRunner
 
 import app.cli as cli_module
 from app.cli import cli
-from app.core.config import get_settings
+from app.core.config import PathSettings, Settings, get_settings
 from app.data.sync.runs import SyncRunStore
 from app.data.storage.duckdb_market_data import DuckDBMarketData
 from app.data.storage.parquet_store import MarketDataStore
 
 
 class FakeDailyBasicProvider:
+    def __init__(self) -> None:
+        self.daily_basic_date_calls: list[str] = []
+
     def fetch_stock_daily_basic(
         self,
         *,
@@ -38,6 +41,7 @@ class FakeDailyBasicProvider:
         *,
         trade_date: str,
     ) -> pd.DataFrame:
+        self.daily_basic_date_calls.append(trade_date)
         return pd.DataFrame(
             [
                 {
@@ -152,7 +156,13 @@ def test_cli_sync_stock_daily_basic_writes_normalized_data(tmp_path, monkeypatch
 
 def test_cli_sync_daily_basic_date_writes_all_assets_for_trade_date(tmp_path, monkeypatch) -> None:
     store = MarketDataStore(tmp_path)
-    monkeypatch.setattr(cli_module, "_provider_and_store", lambda: (FakeDailyBasicProvider(), store))
+    provider = FakeDailyBasicProvider()
+    monkeypatch.setattr(cli_module, "_provider_and_store", lambda: (provider, store))
+    monkeypatch.setattr(
+        cli_module,
+        "get_settings",
+        lambda: Settings(paths=PathSettings(data_dir=tmp_path, result_dir=tmp_path / "results")),
+    )
 
     result = CliRunner().invoke(
         cli,
@@ -164,6 +174,7 @@ def test_cli_sync_daily_basic_date_writes_all_assets_for_trade_date(tmp_path, mo
     )
 
     assert result.exit_code == 0
+    assert provider.daily_basic_date_calls == ["20260102"]
     assert "Synced stock.daily_basic.20260102: 2 rows" in result.output
     assert store.has_daily_basic("000001.SZ")
     assert store.has_daily_basic("600000.SH")
@@ -251,3 +262,22 @@ def _raw_daily_basic(code: str, trade_date: str, total_mv: float) -> dict[str, o
         "circ_mv": total_mv,
         "total_share": 2.0,
     }
+
+def test_cli_sync_daily_basic_date_hides_provider_failure(tmp_path, monkeypatch) -> None:
+    class FailingProvider:
+        def fetch_daily_basic_by_trade_date(self, *, trade_date: str) -> pd.DataFrame:
+            raise ValueError("token=sentinel-old-cli-secret")
+
+    store = MarketDataStore(tmp_path / "data")
+    settings = Settings(paths=PathSettings(data_dir=store.base_dir, result_dir=tmp_path / "results"))
+    monkeypatch.setattr(cli_module, "_provider_and_store", lambda: (FailingProvider(), store))
+    monkeypatch.setattr(cli_module, "get_settings", lambda: settings)
+
+    result = CliRunner().invoke(cli, ["data", "sync-daily-basic-date", "20260102"])
+
+    assert result.exit_code != 0
+    assert "sentinel-old-cli-secret" not in result.output
+    result_files = list((settings.paths.result_dir / "data_updates").glob("*.json"))
+    assert len(result_files) == 1
+    assert "sentinel-old-cli-secret" not in result_files[0].read_text(encoding="utf-8")
+    assert not (store.base_dir / "stock" / "daily_basic").exists()

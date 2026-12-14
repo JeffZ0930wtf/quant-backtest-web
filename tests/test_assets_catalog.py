@@ -94,9 +94,12 @@ def test_settings_scheduler_toggle_is_idempotent(tmp_path: Path, monkeypatch) ->
     """回归：PUT /settings 曾因同步路由里调 AsyncIOScheduler.start() 抛 500。"""
 
     client = make_app(tmp_path, monkeypatch)
-    calls: list[str] = []
-    monkeypatch.setattr("app.api.routes.settings.start_scheduler", lambda s: calls.append("start"))
-    monkeypatch.setattr("app.api.routes.settings.stop_scheduler", lambda: calls.append("stop"))
+    calls: list[tuple[object, ...]] = []
+    monkeypatch.setattr(
+        "app.api.routes.settings.start_scheduler",
+        lambda settings: calls.append(("start", settings)),
+    )
+    monkeypatch.setattr("app.api.routes.settings.stop_scheduler", lambda: calls.append(("stop",)))
     monkeypatch.setattr(
         "app.api.routes.settings.write_secrets",
         lambda patch, path=None: dict(patch),
@@ -110,4 +113,8 @@ def test_settings_scheduler_toggle_is_idempotent(tmp_path: Path, monkeypatch) ->
     resp = client.put("/settings", json={"scheduler_enabled": False})
     assert resp.status_code == 200
     assert resp.json()["scheduler"]["enabled"] is False
-    assert calls == ["start", "start", "stop"]
+    assert calls == [
+        ("start", client.app.state.settings),
+        ("start", client.app.state.settings),
+        ("stop",),
+    ]

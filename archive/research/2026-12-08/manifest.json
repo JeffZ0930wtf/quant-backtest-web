@@ -1,0 +1,1051 @@
+{
+  "archive_date": "2026-12-08",
+  "purpose": "Inert archival copies of former standalone AMV NAV loops and the retired execution modules",
+  "amv_research_files": 130,
+  "amv_bt_directory": "No amv_bt/ directory exists in this repository. Tracked research/amv standalone loops were archived instead.",
+  "entries": [
+    {
+      "original_path": "research/amv/_research_paths.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/_research_paths.py",
+      "bytes": 1864,
+      "sha256": "fd11029de8471947e40bedd6e5482338ddc7b65b3e323af65a20b030af225ea6",
+      "git_blob": "4f4e338db6012422b89edac5509e917c9105d041"
+    },
+    {
+      "original_path": "research/amv/0AMV策略回测报告_v2.md",
+      "archived_path": "archive/research/2026-12-08/research-amv/0AMV策略回测报告_v2.md",
+      "bytes": 86252,
+      "sha256": "2500e41a35898d670826303dc667c0faeab765fd042df7d5f6b0ea8d43c040d2",
+      "git_blob": "b8e0bf6ee2023f6cace39e3300f04e08ce14d633"
+    },
+    {
+      "original_path": "research/amv/0AMV策略回测报告.md",
+      "archived_path": "archive/research/2026-12-08/research-amv/0AMV策略回测报告.md",
+      "bytes": 17343,
+      "sha256": "59c212ddab547c7b9a19511c38e098ff86a2e59a7567fd96523938983a6b000f",
+      "git_blob": "b5819388caecefd981b7c6aab9730a0adbec7407"
+    },
+    {
+      "original_path": "research/amv/策略终版_一页纸.md",
+      "archived_path": "archive/research/2026-12-08/research-amv/策略终版_一页纸.md",
+      "bytes": 5632,
+      "sha256": "dd004fd35c6c31714a11798e7f265bdefb793e29c7834a90b46e9f06bdbd9090",
+      "git_blob": "d6196745f493c4742d3ea99c898ef67b835df192"
+    },
+    {
+      "original_path": "research/amv/analyze.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/analyze.py",
+      "bytes": 2573,
+      "sha256": "d42c17e956e64cec60913a25624ccca2bcca94bda33d797cfa194566474158fe",
+      "git_blob": "1495488a54a4211bd32df33d50ef06dce9851499"
+    },
+    {
+      "original_path": "research/amv/backtest.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/backtest.py",
+      "bytes": 5718,
+      "sha256": "8abf64f4220f267d5258a736f976a0a84db9434b0696ec79d027083d7bb9ca49",
+      "git_blob": "1eeced42ccf52b8ca74db032dd249fa4bb55f25a"
+    },
+    {
+      "original_path": "research/amv/backtest2.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/backtest2.py",
+      "bytes": 8485,
+      "sha256": "6f5bf3911a2df871b98184d0118f43a2f0839b127e0fba0ad5cce819c26432cf",
+      "git_blob": "35ecf88f59448ebf9716aa3217fa1d97c40528f6"
+    },
+    {
+      "original_path": "research/amv/backtest3.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/backtest3.py",
+      "bytes": 6956,
+      "sha256": "a6a652dac2812dfbc52b88cc2e8cc2b0625291aaa389e917ccfc6d6646a7a871",
+      "git_blob": "a865c8a7d4b73b0787a6e2292d0357fece95dadd"
+    },
+    {
+      "original_path": "research/amv/bear.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/bear.py",
+      "bytes": 4227,
+      "sha256": "893bc74d078078b83eb84b47aad4c5a026cf8ec1b4f82a3c1caabd1c05060882",
+      "git_blob": "6ea1d96e0a1dda2fc67146e278d44f8da6bd8788"
+    },
+    {
+      "original_path": "research/amv/bear0.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/bear0.py",
+      "bytes": 1599,
+      "sha256": "a3f73ccedd6eccc819a9aa45c4d27deec9e9dd08fdffbd1c3033243f1696b012",
+      "git_blob": "cfb4089083e13275b230b731647ae59d34db0f42"
+    },
+    {
+      "original_path": "research/amv/build_amv.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/build_amv.py",
+      "bytes": 6219,
+      "sha256": "21b9e711f404f594e0b5b3ab72b2b1bd4e8cd597cadaf12995aabb8f2de2b340",
+      "git_blob": "7bc600359ed590beb8061408836b6109b2ed0387"
+    },
+    {
+      "original_path": "research/amv/chart.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/chart.py",
+      "bytes": 6441,
+      "sha256": "0348f35cd22f6c5d6c9b061ed142c019935b3cc92ca4d9d164dd9ab0ead1bb73",
+      "git_blob": "802f1d545bd3c08e0e0d41efd878cb181bad2d8f"
+    },
+    {
+      "original_path": "research/amv/chart10.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/chart10.py",
+      "bytes": 5108,
+      "sha256": "a52282581f57ae8f6dd2a9602b80ee17afaa3f12e867be6b06a5ee9b140457db",
+      "git_blob": "7900a0b7fe6330325fb5552e3bacd4ccc6dd2b9a"
+    },
+    {
+      "original_path": "research/amv/chart11.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/chart11.py",
+      "bytes": 3649,
+      "sha256": "aec0e71f984ba07198a507293194008487bcb820b58a43af294ed43ca714b630",
+      "git_blob": "030cde573d9910500b82141b279ebc7a326619cf"
+    },
+    {
+      "original_path": "research/amv/chart12.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/chart12.py",
+      "bytes": 4828,
+      "sha256": "fba90a6b5ec996ed232bcc8c60b281060f965f4c76bc56f90799f9a1fcda5fc5",
+      "git_blob": "3b72ab8358000bdb83c11d670672c816c650eb85"
+    },
+    {
+      "original_path": "research/amv/chart13.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/chart13.py",
+      "bytes": 6993,
+      "sha256": "8b0bb0538e1d1c862b39d162d3b3cd27a7393542955ab85be95bcb4120e1afdf",
+      "git_blob": "28cbf3ba8c0be20dd74a150b85f07c57d2d6331c"
+    },
+    {
+      "original_path": "research/amv/chart14.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/chart14.py",
+      "bytes": 6789,
+      "sha256": "d538a4e22e62ade441bc19a0ef9148335501637f161751c64bd336fd35c6b693",
+      "git_blob": "4ab3e0f43b1a9d7018d3aac3aa7da3388665bf18"
+    },
+    {
+      "original_path": "research/amv/chart15.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/chart15.py",
+      "bytes": 4244,
+      "sha256": "93891864c7078fdf5aea2621328f7d398859f41b6cb7b1c1d82436a69a1c80d8",
+      "git_blob": "9e0fad731e4e8f5c84e17b7ef8c17b131674d08f"
+    },
+    {
+      "original_path": "research/amv/chart16.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/chart16.py",
+      "bytes": 3976,
+      "sha256": "711217b3d86068d1bb40aad5fb46f194c5e99c0f201a231f8be19e4a18f4dc74",
+      "git_blob": "27d61df5ba84de1e9d9484c87c0b13945c81a413"
+    },
+    {
+      "original_path": "research/amv/chart17.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/chart17.py",
+      "bytes": 5244,
+      "sha256": "191e3599228e0dafdc5c1968de1dfb17ee34bd83c11cbbd4ca4b0bc86fca89c5",
+      "git_blob": "1350902ca221babb50e2c7fc004070b79572e4d1"
+    },
+    {
+      "original_path": "research/amv/chart18.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/chart18.py",
+      "bytes": 3490,
+      "sha256": "56c5acd1ea3eb3921e646a4c3117ad7a2eeab6e182ddd5d61abb9bd0e3142fad",
+      "git_blob": "97853fb9eb32e06b905681a58197866930f122e9"
+    },
+    {
+      "original_path": "research/amv/chart19.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/chart19.py",
+      "bytes": 4225,
+      "sha256": "281f6213fee3c45bf1dfbd956091ca8e37c654bbe8c88e559bebbd3a91cf85c0",
+      "git_blob": "67e8128b9fbaf7bc4a56f2300eeba7779347344a"
+    },
+    {
+      "original_path": "research/amv/chart2.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/chart2.py",
+      "bytes": 7085,
+      "sha256": "f83915982513100bd10d72474c087cc498f3ead94356ad29850e86fc3597f414",
+      "git_blob": "59cd3650e8847a4ce0db30191d695865a8a98028"
+    },
+    {
+      "original_path": "research/amv/chart20.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/chart20.py",
+      "bytes": 7250,
+      "sha256": "649c69dc1b2870029de6cec1da0790c20144f711fff691753b78eda0927120f4",
+      "git_blob": "ab5454aab4ce933513a8e8d83b619464ad57babf"
+    },
+    {
+      "original_path": "research/amv/chart21.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/chart21.py",
+      "bytes": 6046,
+      "sha256": "6f147dd8553c04590b0141001fdf2132b0934e8f9fe7788cd4d6dd7247fcb117",
+      "git_blob": "0746bb90888ff1a5b2577b5e63aa60ce9347ac43"
+    },
+    {
+      "original_path": "research/amv/chart3.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/chart3.py",
+      "bytes": 8017,
+      "sha256": "10b387ac8a280557ba88ccc64a9cef11541cfbee42cb21dc0290b22f298a6c82",
+      "git_blob": "2ee710bac4f680a36c36a8d9e0119167465cf1e2"
+    },
+    {
+      "original_path": "research/amv/chart5.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/chart5.py",
+      "bytes": 5767,
+      "sha256": "444a9dda5d27a46350997a2765fb2e861940577de6d7d2bd5960c950c0568409",
+      "git_blob": "7bcb3117dcc385afbabe4ea06d069e340b543804"
+    },
+    {
+      "original_path": "research/amv/chart6.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/chart6.py",
+      "bytes": 4533,
+      "sha256": "f9b07617066671f37e15363fb06a1df58d43e658d9c62a7a4ea0931d832030ff",
+      "git_blob": "4031c317b5c5f185f8066423230a55badc92ca52"
+    },
+    {
+      "original_path": "research/amv/chart7.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/chart7.py",
+      "bytes": 5140,
+      "sha256": "b4f7fddfe19782b0a08d26f53076dbca40258e3ef0dcfbe51f7419abfb65a953",
+      "git_blob": "fcad7a8aa5023c8fee1c6e404556ae98f3abd250"
+    },
+    {
+      "original_path": "research/amv/chart8.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/chart8.py",
+      "bytes": 5227,
+      "sha256": "9d362f99e75f101186511926786d08fcfad4b3966918c52214b85bac4292c674",
+      "git_blob": "492d69aecdb1bc7aeabb6e245debf6a73ab36786"
+    },
+    {
+      "original_path": "research/amv/chart9.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/chart9.py",
+      "bytes": 4747,
+      "sha256": "9b666c4f2800e055dff87f5603c35a95b0e8bc06352c1cd855fdd3af5f004c7a",
+      "git_blob": "9f4a016934ac3d14eb37c6d039aa0265d52065e7"
+    },
+    {
+      "original_path": "research/amv/chartsens.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/chartsens.py",
+      "bytes": 4140,
+      "sha256": "f61bb912ee4796b8bf125b9e3437fce9d2586ac93475a5c3860070e3623c54d5",
+      "git_blob": "e975185f3dfdc7beaa2ee92399354d1027ecced6"
+    },
+    {
+      "original_path": "research/amv/clone_repo.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/clone_repo.py",
+      "bytes": 1585,
+      "sha256": "91434cb9b696c9b9fbb82d2741e5c4c0a9c7ed6e20518a901e9c4bd1da5cdd22",
+      "git_blob": "cfe4eccbcc202bfd7fc3ee7fb51784b521083730"
+    },
+    {
+      "original_path": "research/amv/compare_64d.md",
+      "archived_path": "archive/research/2026-12-08/research-amv/compare_64d.md",
+      "bytes": 6785,
+      "sha256": "c470c986555ff8c98fcc202891a3a07dff39adb10cd080cd338ad1522303c854",
+      "git_blob": "f00a1da26f8db355ddf85a0626b9c7d4e7c8bc14"
+    },
+    {
+      "original_path": "research/amv/compare_amv.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/compare_amv.py",
+      "bytes": 2421,
+      "sha256": "69a2f47d5b561e60f5a839ab0e019b92e7b6cf3c7943bcdf119db65e83a1f1cb",
+      "git_blob": "0186c1308671e67a1d23a45899dfbbc7840ac4e1"
+    },
+    {
+      "original_path": "research/amv/dbg_lever.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/dbg_lever.py",
+      "bytes": 1444,
+      "sha256": "2a1d8f33ec6e6de18f91d8f8abf6926bb7ac5f26f3ecaeb155bce558ef5c29fb",
+      "git_blob": "75102e54feef2f6063a21cc9a2094a5441c16b60"
+    },
+    {
+      "original_path": "research/amv/dbg2.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/dbg2.py",
+      "bytes": 1248,
+      "sha256": "5461443296511878125d95b10a103cfee518bc61d5e02f1cef83512f4977648d",
+      "git_blob": "91ab056e753ba97961df7c39ac39d247f4396c90"
+    },
+    {
+      "original_path": "research/amv/dbg3.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/dbg3.py",
+      "bytes": 1743,
+      "sha256": "ed666e8d806f26ec00a18dd32e6074ddc75cef740775ac91d2178c48140ed9b8",
+      "git_blob": "479a7e3d776a21fd2c5d6be9f25aeddba0c33fd6"
+    },
+    {
+      "original_path": "research/amv/dbg4.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/dbg4.py",
+      "bytes": 961,
+      "sha256": "ffff5aec16f3f2ed000710a732cb874f98c2fcc2795f763f13c8537127bcb1bf",
+      "git_blob": "ecdf3c49e1d23462418d1cf749d75e3fc4ea64cf"
+    },
+    {
+      "original_path": "research/amv/dbg5.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/dbg5.py",
+      "bytes": 1078,
+      "sha256": "818b102cd50a9e75b9c608302d583ff424661307329cf7ad52027282fc2e9df5",
+      "git_blob": "779f2ed035dbeff82a6a9c3e328d5b3b3f51b97f"
+    },
+    {
+      "original_path": "research/amv/diag_jumps.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/diag_jumps.py",
+      "bytes": 693,
+      "sha256": "5371152d7c03ad3cc6c9a8fe482addff988f74279b9ca697a3ac269463c6e7b6",
+      "git_blob": "7b71cbdb0230ab24faa840a2dd8275229637ad4a"
+    },
+    {
+      "original_path": "research/amv/diag2.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/diag2.py",
+      "bytes": 1115,
+      "sha256": "495ededd9e90bd579d39329cee79862b94ff608b600692420db36e63d32511bc",
+      "git_blob": "3738cf1dd11c274a19cea5db93d0d4685fdd95f0"
+    },
+    {
+      "original_path": "research/amv/diag3.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/diag3.py",
+      "bytes": 3241,
+      "sha256": "45c6169ee9eb0565cc4306b1c43b998e3a61b8e0f0a75df21c78965eac4a0569",
+      "git_blob": "1a28d5f82cc5b9e445c1ddbdc9369d7c74fdb5f3"
+    },
+    {
+      "original_path": "research/amv/diag4.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/diag4.py",
+      "bytes": 2557,
+      "sha256": "00a9bd294748e5bac53450f4aae56898fc56afebbf8ce5b70e28d5da299cb1df",
+      "git_blob": "597d120084d27294b8fdb8d6b8f1b1e035a5be02"
+    },
+    {
+      "original_path": "research/amv/diag5.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/diag5.py",
+      "bytes": 721,
+      "sha256": "89dac1a857d900f870ff793d5093f69d901d4731fdc1e972588561b137b70a5c",
+      "git_blob": "9a4115dd8e0de62edbbf60121facc3fb3974c74d"
+    },
+    {
+      "original_path": "research/amv/diag6.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/diag6.py",
+      "bytes": 910,
+      "sha256": "ced332bd8dc5b8e10fcc5ad21624cd51b1ab792c9f0d98fa015fd4260de65c7f",
+      "git_blob": "31702684dc1caa4da7f7799bfe2142f6c6f74473"
+    },
+    {
+      "original_path": "research/amv/diag7.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/diag7.py",
+      "bytes": 4459,
+      "sha256": "9eadbd76756e54c7a8e548d5ffeb6b34cc3bee274b2b2b316a76c4453515eb65",
+      "git_blob": "059f179d480f5c3c7bc844a45a77d1b7ba5364a8"
+    },
+    {
+      "original_path": "research/amv/diag8.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/diag8.py",
+      "bytes": 2493,
+      "sha256": "7108a699c67a73912e1fb6cafd449874843f62dd931d97f6295216069aec39b2",
+      "git_blob": "243947b063e57f6efc8add372e175d9ced454093"
+    },
+    {
+      "original_path": "research/amv/diag9.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/diag9.py",
+      "bytes": 1716,
+      "sha256": "e799f582c80ca1a7618e999e7685e73aa69bfc8d50b212d95b08e1157a4494ee",
+      "git_blob": "2d829f5472a02632fa0c6ef39555e14790ed1ff8"
+    },
+    {
+      "original_path": "research/amv/div_blend.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/div_blend.py",
+      "bytes": 3211,
+      "sha256": "effc48efd0e4534a9e3bd309e84e53abc6cffa502fb53c11449dcc633e834d9b",
+      "git_blob": "65fa68ce0aadedb7cd66b73126e3b1e230c39327"
+    },
+    {
+      "original_path": "research/amv/entries.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/entries.py",
+      "bytes": 1850,
+      "sha256": "eb92fecc58c272ee460064a4d2fa90c113cb69b78f0b4b2489a31a8c49b48685",
+      "git_blob": "1beb2204ee420594b51a278eb02ddb2d3928da51"
+    },
+    {
+      "original_path": "research/amv/entry_grid.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/entry_grid.py",
+      "bytes": 3680,
+      "sha256": "a43dcb75bd1182a3c3071b36076575cb3a49f0c602096e0f09c36bb9a9bcdfc0",
+      "git_blob": "2ea2e42df5c8902c6506af6aeef9f55b2795573e"
+    },
+    {
+      "original_path": "research/amv/fetch_div.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/fetch_div.py",
+      "bytes": 1695,
+      "sha256": "886f1a2adb60020d1413503eea51f91d2a1ceb1e55791dbb8f469934b707d275",
+      "git_blob": "2816330eb4d090d41bc4b9fd04a8243712e63cb4"
+    },
+    {
+      "original_path": "research/amv/fetch_div2.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/fetch_div2.py",
+      "bytes": 1456,
+      "sha256": "fc4d8bdbac3611af69e8a86ab25c62b05fb0a954136f4d827c583b1630c4e11f",
+      "git_blob": "5db9836e2cbeafa556e4922f1a8bdd7d01cdd022"
+    },
+    {
+      "original_path": "research/amv/fetch_div3.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/fetch_div3.py",
+      "bytes": 1388,
+      "sha256": "092b96917ce2b0fd34b1817eced3dc59c658656e909254657d89612f84c17bf4",
+      "git_blob": "e2d0f82200b7cad8f13270095b020f22bf4a3a16"
+    },
+    {
+      "original_path": "research/amv/fetch_more.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/fetch_more.py",
+      "bytes": 1428,
+      "sha256": "6e61ccf70a53aa1edfd08d9e02d1ed74a38f18900572a83e622de375d70c29d0",
+      "git_blob": "f70428b9f2fd1d43108167822435df9fa93511e7"
+    },
+    {
+      "original_path": "research/amv/fetch_more2.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/fetch_more2.py",
+      "bytes": 1359,
+      "sha256": "7fac5d8b61bc907b72e3e0ea899273aa87dc520b037320978915c5709ddd4b7c",
+      "git_blob": "49b2dd4932234acd33923b8b6bfabb359052c393"
+    },
+    {
+      "original_path": "research/amv/fetch_official.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/fetch_official.py",
+      "bytes": 627,
+      "sha256": "9c11139b9117687c4ca12115104085a2341ab5eab445b5799b791a095f11f52e",
+      "git_blob": "ee9a6393a2132e141047f8bd4155fd2fe59d5fb7"
+    },
+    {
+      "original_path": "research/amv/fetch_prices.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/fetch_prices.py",
+      "bytes": 1244,
+      "sha256": "b6ee5134a8f6702e21aff8f7d77aee34a384f93613faf04fdcfff5968d524f82",
+      "git_blob": "f54a38f2a2382e2ddfb7a80865da1ffb8e9cf3aa"
+    },
+    {
+      "original_path": "research/amv/final_spec.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/final_spec.py",
+      "bytes": 3002,
+      "sha256": "f17b8c97f72a6c0799b43c8dab344d2b787c9821121616da84e943f9a320068f",
+      "git_blob": "0701f465ce6fce60894b323ebac1eab69822bb1c"
+    },
+    {
+      "original_path": "research/amv/fix_bull.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/fix_bull.py",
+      "bytes": 1607,
+      "sha256": "ed234ba102acf782d6934e65ba5e3f5df73e09cbd2a2651349c3eb7c07f1aa7f",
+      "git_blob": "774f4e2edfae77bee65fcad85b4d47a14ecbe610"
+    },
+    {
+      "original_path": "research/amv/floor2d_x15.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/floor2d_x15.py",
+      "bytes": 1685,
+      "sha256": "548672b9d884e0ef1e0c3992a8acc8f5b4e2d26d31d827fb57a42e89f30c222c",
+      "git_blob": "d7425606004d57b0759f6cd62f49cdb46ed4a40e"
+    },
+    {
+      "original_path": "research/amv/floor2d_year.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/floor2d_year.py",
+      "bytes": 1945,
+      "sha256": "00e9284e4a53e742d1c155d4d6bd5c0111418d6e2c4a16f0bfa7f337764cd637",
+      "git_blob": "4510dddb755819737d54cb58605c4f8665f600c8"
+    },
+    {
+      "original_path": "research/amv/floor2d.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/floor2d.py",
+      "bytes": 3068,
+      "sha256": "c5505156f0c71671479c4c22b678e5fadcc3f64212b3abee5b6d6d28d1e21423",
+      "git_blob": "f1295ead7bc25c2c503a2f9a90f75739d9bfda6a"
+    },
+    {
+      "original_path": "research/amv/floor500.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/floor500.py",
+      "bytes": 1864,
+      "sha256": "10f7c62702174119d06b03b308f404aefd6627a6698084215d57d192f7d8d92f",
+      "git_blob": "ffaf0d0b41edf6652cc2c8583c15ab83743def98"
+    },
+    {
+      "original_path": "research/amv/get_codes.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/get_codes.py",
+      "bytes": 1293,
+      "sha256": "655a58101a680539aacae17d9f6d4f71d0a6f6db595bbee14437ec402084dfb3",
+      "git_blob": "b0c1ae5566963507b5bf77e88196667372d3c638"
+    },
+    {
+      "original_path": "research/amv/gh_repos.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/gh_repos.py",
+      "bytes": 565,
+      "sha256": "d7acd1601d4e1fd1ddd720aef85b60c75c70df9c4665d6eb2b5017e76cdb7d2e",
+      "git_blob": "0ac63a3666b42702e4f96ba725638fae43c3d1a4"
+    },
+    {
+      "original_path": "research/amv/gh_search.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/gh_search.py",
+      "bytes": 1008,
+      "sha256": "5ec734d3c20b975a1cf73e4725e279772a868a20e0c41f3de328031a223e81e5",
+      "git_blob": "67d5a5d96ad4788e4d492b978b1f28a911fe7844"
+    },
+    {
+      "original_path": "research/amv/lever.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/lever.py",
+      "bytes": 5995,
+      "sha256": "bfaf2fd4f44feec56377af7f0f08f1891b12bfd4228cf56fdd1a8d1a6dcef6b6",
+      "git_blob": "e8da05773849fb726b8a67f86015476cb9a99b02"
+    },
+    {
+      "original_path": "research/amv/lever2.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/lever2.py",
+      "bytes": 5809,
+      "sha256": "c6868133e43199b4ac74466ecabf564f44b8b47bc3c799da90b788b22c9f3776",
+      "git_blob": "83f5f409fc613e95b7d32ab7905235331d00e6ee"
+    },
+    {
+      "original_path": "research/amv/lever3.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/lever3.py",
+      "bytes": 5182,
+      "sha256": "ead84becad689f7046a5222c45d249c0756973f1c3242234551a96805f19f8a2",
+      "git_blob": "46c29f4ad0bd8b6edaa14e2217b7582cf82d3730"
+    },
+    {
+      "original_path": "research/amv/lever4.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/lever4.py",
+      "bytes": 4289,
+      "sha256": "1b6f7a254a1a7423d1510f4968e0332058a5a9c39cdaa9c65bca3acb667a26df",
+      "git_blob": "8cb010e946ffdb99a6f2d78184f6c22619771eb0"
+    },
+    {
+      "original_path": "research/amv/lever5.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/lever5.py",
+      "bytes": 3130,
+      "sha256": "a93b2c8161f8d1719fb6aae4ea6e216eef871188d2b5885a80fd0513d155f47b",
+      "git_blob": "11258526fc32252322f802c4b02b151c3dc47062"
+    },
+    {
+      "original_path": "research/amv/loc_stats.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/loc_stats.py",
+      "bytes": 1248,
+      "sha256": "e4b174cf3aae8199bd3a849d8b04c45e6c010bdd58b56b6596eacb4c8f26a67e",
+      "git_blob": "2968d6aa6956a4769aefc22ef4378000759db76a"
+    },
+    {
+      "original_path": "research/amv/ma_sweep2.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/ma_sweep2.py",
+      "bytes": 1959,
+      "sha256": "c8e486a488bd209cacaeaaec83f0ab7f808366ae8489937e70b5bece5819a2e8",
+      "git_blob": "2ff5d0950b6ccc9b9649bf6aecf28efe70773a57"
+    },
+    {
+      "original_path": "research/amv/macd_exit.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/macd_exit.py",
+      "bytes": 3559,
+      "sha256": "cff95432ff9ee8a67e34072e387165fe040250469f7689faee090753ad78f63f",
+      "git_blob": "1b1100825712d80eb2ebb12502bc2cac41c2c2b0"
+    },
+    {
+      "original_path": "research/amv/macd_filter.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/macd_filter.py",
+      "bytes": 1450,
+      "sha256": "5e46368d4a811d35d7b09ed72ddf4dfe33f343db0e76b6115781fe19401c6085",
+      "git_blob": "6b4c78113910a3268815d4c8ee80d0fe22d365ad"
+    },
+    {
+      "original_path": "research/amv/macd0.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/macd0.py",
+      "bytes": 3522,
+      "sha256": "b47c9345117f0930ebeef72c4e6ab9b34061fb6d9692a33ceec17f802c567a17",
+      "git_blob": "40fd9cab56f7334a2c55395ab9a8fe18d9017f78"
+    },
+    {
+      "original_path": "research/amv/multi_etf.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/multi_etf.py",
+      "bytes": 3022,
+      "sha256": "78add3541030c616624043e17330ea3f601a9c29f0a53c09301586ae11f0b519",
+      "git_blob": "c15ca7cd801f033b122dd2b24bac7454b3526a53"
+    },
+    {
+      "original_path": "research/amv/multi_etf2.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/multi_etf2.py",
+      "bytes": 2964,
+      "sha256": "c101de899f576eb09a4ced569b9c15feca6b454c5ad15d8d27cebf58173f2462",
+      "git_blob": "fd248eb5e1e0c1beb7948338d60f8faef1488a7d"
+    },
+    {
+      "original_path": "research/amv/nav_profile.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/nav_profile.py",
+      "bytes": 3371,
+      "sha256": "42b819c3eeb97e408a0a5d806a0cdb4097067a4cc94091d4c244712874e207da",
+      "git_blob": "2f5339fd9b9055fca90bcb1fa4f1f6851748296d"
+    },
+    {
+      "original_path": "research/amv/part1.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/part1.py",
+      "bytes": 1437,
+      "sha256": "712272bd298e71b4b51483c1bbca8d5d8b338f4ba5349888e722c8780280eb92",
+      "git_blob": "ccc9155cd5074d4f10cf50f9ddfca2e03376fa56"
+    },
+    {
+      "original_path": "research/amv/part2.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/part2.py",
+      "bytes": 2432,
+      "sha256": "6ac0cb0a43843ca43ff3ae8578efff4f5d1a996a78ebb158fe508b722b3eb7e4",
+      "git_blob": "07eb7ed9acbf28146f2864bf7d5a64e485dda2b7"
+    },
+    {
+      "original_path": "research/amv/part3.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/part3.py",
+      "bytes": 2033,
+      "sha256": "2d68f36ae3ebe07f976a5480c8f28d8a4fcf9447e761ecdf2ab1fff882c6873f",
+      "git_blob": "39a620af09e4ed1f8fbff41aa775a2eee492b69f"
+    },
+    {
+      "original_path": "research/amv/peak_sweep.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/peak_sweep.py",
+      "bytes": 2548,
+      "sha256": "c24b709a52dc821bf4b388f93e92a1138de8e5526e4066e10377b4c6f4eeb340",
+      "git_blob": "3764d553e27ce10888e7472c75a2d03e15e57eb1"
+    },
+    {
+      "original_path": "research/amv/perm_final.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/perm_final.py",
+      "bytes": 1594,
+      "sha256": "a7be2c133d726eb83edec35e84185d4dcabe2426b41b2698a5996bf0d9b2f7f0",
+      "git_blob": "cc99b926f47a589869932a4c320d6b71d3f62c00"
+    },
+    {
+      "original_path": "research/amv/probe_klines.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/probe_klines.py",
+      "bytes": 1110,
+      "sha256": "7ae978df1ef99a3a3f991cc2a5317a803ab4aa29fbacafe5dda5392ddfe73c5b",
+      "git_blob": "aaee40408cbb974673113749fbe0e8ff13210088"
+    },
+    {
+      "original_path": "research/amv/probe_readme.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/probe_readme.py",
+      "bytes": 605,
+      "sha256": "1dc909f2d7fbccf3632b08a5de9dbe2d7afa2bb626e61f3693f3f728ec9fc9c3",
+      "git_blob": "f49a2749c378a4cfad31ee8abdfd47b1c4acc8ec"
+    },
+    {
+      "original_path": "research/amv/probe_repo.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/probe_repo.py",
+      "bytes": 758,
+      "sha256": "5b0fc6a8edb507eeab4bc37833dd533547694c9e27abbcbae80f4ea68adb6184",
+      "git_blob": "4f6a2c036d72b689c1013b25253743e6d7ab7e4e"
+    },
+    {
+      "original_path": "research/amv/README.md",
+      "archived_path": "archive/research/2026-12-08/research-amv/README.md",
+      "bytes": 2979,
+      "sha256": "bab0d0d996a3c86569fa7c6ac41900505418704cb3289c808fe39a441da896c4",
+      "git_blob": "54b3a237251bdf4ee45f0d23a889014ed34511ad"
+    },
+    {
+      "original_path": "research/amv/regime.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/regime.py",
+      "bytes": 2772,
+      "sha256": "fd17fcee466451f2693d008d1ade550f0a6e4c75b91cd720b355167c7a275b98",
+      "git_blob": "4290b67267e141ecfca4e941cc9899912874ec92"
+    },
+    {
+      "original_path": "research/amv/repo_probe.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/repo_probe.py",
+      "bytes": 1126,
+      "sha256": "5b3503922fdadd50e42d0c7276fff05779caf05aec606c6f4aeefaa4747feae9",
+      "git_blob": "b2aa0147e9a7283b1c8e056210ce7f6eba30c7f8"
+    },
+    {
+      "original_path": "research/amv/repo_README.md",
+      "archived_path": "archive/research/2026-12-08/research-amv/repo_README.md",
+      "bytes": 12722,
+      "sha256": "efc80f0421a65b9409a2531436e36a2c1ab3c8a7e7a7a3ba7632e079fff2749a",
+      "git_blob": "8440a4fc0de23c0f15b30ca070ae2bbf7a8710ab"
+    },
+    {
+      "original_path": "research/amv/report_data.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/report_data.py",
+      "bytes": 2054,
+      "sha256": "10f02bb308acd123a68318d6e53ed4264b77af301c513a998b8ec96f35aac6df",
+      "git_blob": "f85a54f3c899ad9f2aaad2fd01e37e2c2ec3b763"
+    },
+    {
+      "original_path": "research/amv/roll5.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/roll5.py",
+      "bytes": 1868,
+      "sha256": "aeb3e2d27cc5dbabc71f0a8209fd3d6f6e8edd8ae68768dc0b8683da4430fc03",
+      "git_blob": "bc71e3b0998597e5f54ec8b1885d46b2a81755c1"
+    },
+    {
+      "original_path": "research/amv/sec13.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/sec13.py",
+      "bytes": 4124,
+      "sha256": "cb5ec51df06ab76b9b234bdc1073ef88444e19c05e273f5b766b59f5c61f152f",
+      "git_blob": "4290ca0c294c58bb9d05fb1f48fcfd94f9aa6bc6"
+    },
+    {
+      "original_path": "research/amv/sec14.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/sec14.py",
+      "bytes": 3988,
+      "sha256": "f67caff7afd25edc74321ac5049b83a3d58ddbbfda9cb6fb172bf06036e18fc5",
+      "git_blob": "1bfecfa978ab5e09f45dc7576f896e8bdd531cc5"
+    },
+    {
+      "original_path": "research/amv/sec15.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/sec15.py",
+      "bytes": 5497,
+      "sha256": "216b758ec984b9e9fd9f8afd53203783075866aeab66cd6f9cf723291a2bdc8b",
+      "git_blob": "b4dcceb714fe24b3653a14560a72b9967fbdbd30"
+    },
+    {
+      "original_path": "research/amv/sec16.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/sec16.py",
+      "bytes": 4684,
+      "sha256": "0e9ab8c188b0a74e165df551ac4e1d6c28521166a640dd88e5d5b4c82e6b0322",
+      "git_blob": "c3ed5b1db87451ea70a1461702d205c5a87a5b98"
+    },
+    {
+      "original_path": "research/amv/sec17.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/sec17.py",
+      "bytes": 3736,
+      "sha256": "f902ac7378d17770a88b4e77181bdd356dd7d1bdaa22a625e599114f93541201",
+      "git_blob": "5dd1cfc2d5686aadd2b40b0d55efcb5f57ec6714"
+    },
+    {
+      "original_path": "research/amv/sec18.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/sec18.py",
+      "bytes": 3864,
+      "sha256": "2f9a94f27d2fa6e5e93231cfef7b3e5d68524fb87eccd2d56838569ba6935d5c",
+      "git_blob": "ff5b243a253bb998fa8ff105f77683310cf1b9d0"
+    },
+    {
+      "original_path": "research/amv/sec19.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/sec19.py",
+      "bytes": 3976,
+      "sha256": "529573565c0772c8d10399e24c3afa3f499065b2178c91b94b819f4c29e64cfe",
+      "git_blob": "81d9d33bc1a9a8ec827a556d17b181cfc8f9df70"
+    },
+    {
+      "original_path": "research/amv/sec20.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/sec20.py",
+      "bytes": 3304,
+      "sha256": "8b5ecb598ebfe7b3ebb85d10b51cd299a5aa188af621412aab60f41d5fa5b9bc",
+      "git_blob": "c58332afabe0dc157c6369116a3e88988a527241"
+    },
+    {
+      "original_path": "research/amv/sec21.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/sec21.py",
+      "bytes": 4001,
+      "sha256": "d62a8d90d3d6a93a173b4aa1cf162e1eacc88a0f48619442bb47b860c99a0334",
+      "git_blob": "37f85f966f3d1f7789a6a2f7a8b3ba07f911c6c9"
+    },
+    {
+      "original_path": "research/amv/sec22.md",
+      "archived_path": "archive/research/2026-12-08/research-amv/sec22.md",
+      "bytes": 3364,
+      "sha256": "630f6f387d34a9374036f600b58c0315fb2a86daaf8816f96483def2a546e57d",
+      "git_blob": "579766edfcb6db6b20343be1c220a236f7c90342"
+    },
+    {
+      "original_path": "research/amv/sec23.md",
+      "archived_path": "archive/research/2026-12-08/research-amv/sec23.md",
+      "bytes": 4739,
+      "sha256": "b3379b645cbb7a6ce2b0ab1eb33c9753c6a1d1522788cefcf58b1f0d66bc2ec4",
+      "git_blob": "1ced5684b3bb9086bfad9aade9e685e285d92b26"
+    },
+    {
+      "original_path": "research/amv/sec24.md",
+      "archived_path": "archive/research/2026-12-08/research-amv/sec24.md",
+      "bytes": 5033,
+      "sha256": "a9cfb3e5f5b74aeedaccd9ad4579e9f10c7ba2cfe4c6659ce110de63ad8304f0",
+      "git_blob": "f4b20795e99e380adc348d13a196601a5c5ef845"
+    },
+    {
+      "original_path": "research/amv/sec25.md",
+      "archived_path": "archive/research/2026-12-08/research-amv/sec25.md",
+      "bytes": 2790,
+      "sha256": "e4fd5cfcc5d51529afe7a24dd8ac569cf23d66c859314a8e083b5de9d2fb4ce0",
+      "git_blob": "89ed5fd64fdfb1412160bec67c83d480598ce314"
+    },
+    {
+      "original_path": "research/amv/sec26.md",
+      "archived_path": "archive/research/2026-12-08/research-amv/sec26.md",
+      "bytes": 4070,
+      "sha256": "024bc1e0c6a1281319fd5825ef06476f052bfe994238e7770589d6f587ee5018",
+      "git_blob": "86121c8ac6ba8d02ff68e407ddc0f29ceb17711c"
+    },
+    {
+      "original_path": "research/amv/sec27.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/sec27.py",
+      "bytes": 4009,
+      "sha256": "7f97b6b191d6db8ca0306390466c4aba8c42e00da6f56151140fec5976da8338",
+      "git_blob": "ade5915bd7503c60de2119ca11ddb983ab44498a"
+    },
+    {
+      "original_path": "research/amv/sec28.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/sec28.py",
+      "bytes": 2889,
+      "sha256": "c8d94cfcb9ffa2792af683e143766cea0405fb70124fcddf06c961276b67270d",
+      "git_blob": "72349d2a68ad2973019712635c3b6cfd3de86376"
+    },
+    {
+      "original_path": "research/amv/sec29.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/sec29.py",
+      "bytes": 3494,
+      "sha256": "9c6b0d2f2ba135cff33c9cdd1cfb7af45c51c3d257bc92f4eada104391849421",
+      "git_blob": "0a6e6ed7f4dd6fadd3c183aceb32f6afe04daf51"
+    },
+    {
+      "original_path": "research/amv/sens.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/sens.py",
+      "bytes": 3652,
+      "sha256": "8e7e00ff045d47530c7e6b60fbfe4ce3e1bc45fd076eeb304319bcc65616d92c",
+      "git_blob": "0f790ecf58f3ba3bb91a4314aa3b357ca748a077"
+    },
+    {
+      "original_path": "research/amv/sens2.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/sens2.py",
+      "bytes": 1691,
+      "sha256": "2db5b5f64cc01658fc7c4613bcbc6bed514b64de09e5d2187cdf3685492f72d5",
+      "git_blob": "d4ab79df657adf69a5dd9e2c8197b8b6e93fa2cf"
+    },
+    {
+      "original_path": "research/amv/slowbull.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/slowbull.py",
+      "bytes": 4029,
+      "sha256": "d0223e1ec318a2c7e6ca8cfb865bebb1f45ae914f4531bed2bd4692b33343a90",
+      "git_blob": "d9319671b5c8a847a5355c5bcc0d6d0153e17a5e"
+    },
+    {
+      "original_path": "research/amv/slowbull0.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/slowbull0.py",
+      "bytes": 2416,
+      "sha256": "d04d14db1b565ce7dcb286b5730ff3ed2f55ca7e4ebad6d2a26bfd36a9186e28",
+      "git_blob": "b841d89a95adcec1e67958946fc33b16c91d84a4"
+    },
+    {
+      "original_path": "research/amv/smoke.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/smoke.py",
+      "bytes": 1083,
+      "sha256": "58b024c69808a9ae4f54270962ea7a69dd140605919a984570b35367bcb84d2c",
+      "git_blob": "df2aea7aa41e30886f44f3f5c98c6b41d028789b"
+    },
+    {
+      "original_path": "research/amv/test3.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/test3.py",
+      "bytes": 2183,
+      "sha256": "1ab3ec12ec0bfc4eb37a52ba561094de832046089ea08bf9ed73e4baf09f2e86",
+      "git_blob": "ad2c92d7e8880b2b99f531a48b32c350e265b718"
+    },
+    {
+      "original_path": "research/amv/test4.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/test4.py",
+      "bytes": 717,
+      "sha256": "f21300ad32c04711cded67e898ebf0acbe68a3c11c36e64efa5c58fecf48e4eb",
+      "git_blob": "0a945599439acd266d4c1f99d7584e068fb6d91f"
+    },
+    {
+      "original_path": "research/amv/test5.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/test5.py",
+      "bytes": 1079,
+      "sha256": "f20737e6cb14727714c1fe27f755685209901a1e00fcc8463ccca494043987f8",
+      "git_blob": "41d013211b75577dc7e8a59e176784d3247f4b13"
+    },
+    {
+      "original_path": "research/amv/test6.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/test6.py",
+      "bytes": 1170,
+      "sha256": "2cf6ff0f77fa41f4b812e8932f7b269e7d5aa8f3e646882306a5453065c3fe9e",
+      "git_blob": "061a5606fbcc3ab70a28c5b852835277cc474e38"
+    },
+    {
+      "original_path": "research/amv/ts_amv.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/ts_amv.py",
+      "bytes": 3524,
+      "sha256": "7fc107921a5296d015fba8082489508b7693d9516ad09c810a14ddc511088939",
+      "git_blob": "19d9d50baebf39e81804546e841b17b89c6f6627"
+    },
+    {
+      "original_path": "research/amv/ts_api.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/ts_api.py",
+      "bytes": 1572,
+      "sha256": "975c6a2b64728f7f1d51ff15e7aea4d0b8e7c496746ea501296908a99119512f",
+      "git_blob": "258f1db5f4dc0a8d761c6d9b2a3d91eb6f227cc9"
+    },
+    {
+      "original_path": "research/amv/ts_check.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/ts_check.py",
+      "bytes": 3834,
+      "sha256": "15ddfbe3a18cb826733e58ddd071ec198c89d92d56375cfb080249e50a3f6685",
+      "git_blob": "154bab3960e3cfd9dc81ed362100ab94ad64e68c"
+    },
+    {
+      "original_path": "research/amv/ts_etf_clean.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/ts_etf_clean.py",
+      "bytes": 2409,
+      "sha256": "1d47e58de52fc8bf4b252b210c37e5d3cbb6666fe786fb55b90d66d80aac771b",
+      "git_blob": "ff9a85b937857ba064292e00717bf477ab66f7c4"
+    },
+    {
+      "original_path": "research/amv/ts_fetch.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/ts_fetch.py",
+      "bytes": 2167,
+      "sha256": "aee318dbd09ff235932bb63506fbeffe9af9e339dc622fd5bbf173414439f436",
+      "git_blob": "bc95691b032380f68d9842845051c57a41eced76"
+    },
+    {
+      "original_path": "research/amv/validate.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/validate.py",
+      "bytes": 1675,
+      "sha256": "954540703b731baeace92a5982716b9d2c565cce0361ac410f7668b7e32bd004",
+      "git_blob": "65f6f13978666b25180450d6c81b6ac5e55d6c4b"
+    },
+    {
+      "original_path": "research/amv/win_compare.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/win_compare.py",
+      "bytes": 2406,
+      "sha256": "23ea68665918913fdd6e6bd85a5b84366eb3e44c272741113badd1d58d7949c7",
+      "git_blob": "5b9af758330a64f352765947391d9376d4856f65"
+    },
+    {
+      "original_path": "research/amv/win5.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/win5.py",
+      "bytes": 4051,
+      "sha256": "b8abb79d20347934ebab6eef034a77e6683e4ecdf4bb5af271eac4971c37116a",
+      "git_blob": "873087a83e47d0815b609394cf718b027831f1d0"
+    },
+    {
+      "original_path": "research/amv/yearly2.py",
+      "archived_path": "archive/research/2026-12-08/research-amv/yearly2.py",
+      "bytes": 1304,
+      "sha256": "b7e8be9d7ec69c6ff0dab94d1f635ba4bbb785d8ce8488c988819103c4b9cc98",
+      "git_blob": "d0d3bedabccd86a6ba71538a1aad634fa4a204b9"
+    },
+    {
+      "original_path": "app/factors/__init__.py",
+      "archived_path": "archive/research/2026-12-08/legacy-code/app/factors/__init__.py",
+      "bytes": 47,
+      "sha256": "15ac9c1eb4f5f607b2ba828a9cf46189cb06d25016cffa90fe46a4d0fc9ac819",
+      "git_blob": "db9452a1355733af5bc11918e0e6cd806e6ff6ac"
+    },
+    {
+      "original_path": "app/factors/engine.py",
+      "archived_path": "archive/research/2026-12-08/legacy-code/app/factors/engine.py",
+      "bytes": 7428,
+      "sha256": "71df11a4630e8348a08a28ad19d5ab99ace5432973d63bf1de445e640abf26ed",
+      "git_blob": "dcb78fda0b6e54c3eac7ea69357fec0166e83809"
+    },
+    {
+      "original_path": "app/factors/models.py",
+      "archived_path": "archive/research/2026-12-08/legacy-code/app/factors/models.py",
+      "bytes": 1163,
+      "sha256": "a9658cf3a4f814078cb2a03bb2089dd2957e8f91615973928aaa8df1b203ad41",
+      "git_blob": "7a113b4b8d50a2f32bd7193df32b0782bf4b1a6a"
+    },
+    {
+      "original_path": "app/factors/registry.py",
+      "archived_path": "archive/research/2026-12-08/legacy-code/app/factors/registry.py",
+      "bytes": 6072,
+      "sha256": "2667aa2730ad3a2a1967e259d352903976932c8a45dc28c93a9f6cd0f462d300",
+      "git_blob": "a9cb92436cc2b28baf24c4d0b692044af9a5ecc5"
+    },
+    {
+      "original_path": "app/portfolio_engine/__init__.py",
+      "archived_path": "archive/research/2026-12-08/legacy-code/app/portfolio_engine/__init__.py",
+      "bytes": 34,
+      "sha256": "8bd6aeb2f73b3191a900292db5b9813bc55fdef04427d99303f8a99c7552a7d2",
+      "git_blob": "8da2844f2f4d700650695a8942de1b72dbc10c13"
+    },
+    {
+      "original_path": "app/portfolio_engine/account.py",
+      "archived_path": "archive/research/2026-12-08/legacy-code/app/portfolio_engine/account.py",
+      "bytes": 4041,
+      "sha256": "e86cb20763e48f10e58c0e22a0e4e6c3eb1e19e0120516a6f99c69e4bdd398e1",
+      "git_blob": "6a503d91d8818e39e5eccd01b96a3ec4e73435fe"
+    },
+    {
+      "original_path": "app/portfolio_engine/engine.py",
+      "archived_path": "archive/research/2026-12-08/legacy-code/app/portfolio_engine/engine.py",
+      "bytes": 6992,
+      "sha256": "791c344243e02600b6eaa0866ba424dea2f086ea8b1ed2ec7c3a359f5d8884ba",
+      "git_blob": "c0b2689b1ee6ce823c3fd57f16beb7ff7a52ce19"
+    },
+    {
+      "original_path": "app/portfolio_engine/models.py",
+      "archived_path": "archive/research/2026-12-08/legacy-code/app/portfolio_engine/models.py",
+      "bytes": 4999,
+      "sha256": "52ae690a5abf3f23aa9beb5344b785661f1cb49346e773e189fc535f7af2d884",
+      "git_blob": "6e785c9ec4d513656774f7cecb37e59836f0a048"
+    },
+    {
+      "original_path": "app/backtest/models.py",
+      "archived_path": "archive/research/2026-12-08/legacy-code/app/backtest/models.py",
+      "bytes": 1142,
+      "sha256": "c0300592bb840b23b9ff50b64b5ade01043bb21133ad35ab9f88dace9bc21a07",
+      "git_blob": "eb6cc6204f6e3613101c8a7fb674829f1a567a8f"
+    },
+    {
+      "original_path": "app/backtest/portfolio.py",
+      "archived_path": "archive/research/2026-12-08/legacy-code/app/backtest/portfolio.py",
+      "bytes": 4868,
+      "sha256": "77dc62caabc26b3ce7618cc08ca6530437802c0d7340bb7543a736df4ca2b5d4",
+      "git_blob": "70dc2475d4c79766c95122a5163cbb7ad8eebfd8"
+    },
+    {
+      "original_path": "app/backtest/walkforward.py",
+      "archived_path": "archive/research/2026-12-08/legacy-code/app/backtest/walkforward.py",
+      "bytes": 13733,
+      "sha256": "b30ce1bb1db873f3ed107138a8bb898c8fb3af598483cf0b7b8f428a48799f71",
+      "git_blob": "9ee6a05e5eee0adbb9adcb0a8a7f0efde3c98fdd"
+    },
+    {
+      "original_path": "app/screener/engine.py",
+      "archived_path": "archive/research/2026-12-08/legacy-code/app/screener/engine.py",
+      "bytes": 3253,
+      "sha256": "2ca44dd5184c47ab12f9e7acf0fae2e1636c3effe65d96e7f8128a08a174767b",
+      "git_blob": "4cb54291934da26fcfde9c4a82c957afd999f82e"
+    },
+    {
+      "original_path": "app/screener/models.py",
+      "archived_path": "archive/research/2026-12-08/legacy-code/app/screener/models.py",
+      "bytes": 2158,
+      "sha256": "30b4219458fdba241b4ae200d74d25860afd7674ed8c95167d9a762cad9dda0c",
+      "git_blob": "65cf9ed1f528f9b5e4ab81642a671e4b4a7a3182"
+    },
+    {
+      "original_path": "app/screener/rules.py",
+      "archived_path": "archive/research/2026-12-08/legacy-code/app/screener/rules.py",
+      "bytes": 2418,
+      "sha256": "fc8093f40804128d5b9a295a8c92f38da24cca3976ea19e9a333911853149089",
+      "git_blob": "35f480410f7e31e77a7eff00df05421f8561d30e"
+    },
+    {
+      "original_path": "app/signals/service.py",
+      "archived_path": "archive/research/2026-12-08/legacy-code/app/signals/service.py",
+      "bytes": 32488,
+      "sha256": "6a1c88048be002ae06aa81b1fd539d59b1a32a9b7b09998ff0dd8fda133bb0d6",
+      "git_blob": "96af637351ee6160f2258202be8f8bd77ce90bd3"
+    },
+    {
+      "original_path": "app/signals/configuration.py",
+      "archived_path": "archive/research/2026-12-08/legacy-code/app/signals/configuration.py",
+      "bytes": 4683,
+      "sha256": "db6d43f2dfcd5b6374640151dd83b982ba776b3198c9e6c99cae8990ba964512",
+      "git_blob": "60f596a4e64534397db10800a56e01fdf088129c"
+    },
+    {
+      "original_path": "scripts/operations/daily_signal.py",
+      "archived_path": "archive/research/2026-12-08/legacy-code/scripts/operations/daily_signal.py",
+      "bytes": 3966,
+      "sha256": "bd63c4494b7bc015117134b8f77f2a681bdd7cfd869f37b73ce98284912b7cac",
+      "git_blob": "80aa3050b528215f1ccffc1e65df9101ac71a92a"
+    },
+    {
+      "original_path": "scripts/research/run_amv.py",
+      "archived_path": "archive/research/2026-12-08/legacy-code/scripts/research/run_amv.py",
+      "bytes": 4497,
+      "sha256": "23c9f0144d17b44dc4aa434bd53467b390ff3515075599f5c6dd3c4226968e4b",
+      "git_blob": "94a21716824abcb1ac6113b23a4bc8544c4b4023"
+    },
+    {
+      "original_path": "scripts/research/walkforward.py",
+      "archived_path": "archive/research/2026-12-08/legacy-code/scripts/research/walkforward.py",
+      "bytes": 4559,
+      "sha256": "5426d63d5cb06ca19bf0548a742127eeb8c5ce695e6f9cc3b3b1d8c7c100e089",
+      "git_blob": "921dc4a0e250215b2fd70e45ac49491c404288fe"
+    }
+  ]
+}

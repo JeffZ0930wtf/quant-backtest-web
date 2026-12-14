@@ -1,0 +1,576 @@
+"use strict";
+
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
+
+class Element {
+  constructor(id) {
+    this.id = id;
+    this.dataset = {};
+    this.listeners = {};
+    this._value = "";
+    this.multiple = false;
+    this.checked = false;
+    this.disabled = false;
+    this.hidden = false;
+    this.textContent = "";
+    this.style = {};
+    this._html = "";
+    this.options = [];
+  }
+  get value() {
+    return this.multiple ? (this.options.find((option) => option.selected) || {}).value || "" : this._value;
+  }
+  set value(value) {
+    this._value = String(value ?? "");
+    if (this.multiple) {
+      for (const option of this.options) option.selected = option.value === this._value && !option.disabled;
+    }
+  }
+  get selectedOptions() { return this.options.filter((option) => option.selected); }
+  addEventListener(name, handler) { (this.listeners[name] ||= []).push(handler); }
+  async trigger(name, supplied = {}) {
+    const event = Object.assign({ target: this, preventDefault() {} }, supplied);
+    return Promise.all((this.listeners[name] || []).map((handler) => handler(event)));
+  }
+  set innerHTML(value) {
+    const current = this.value;
+    this._html = String(value);
+    this.options = [...this._html.matchAll(/<option value="([^"]*)"([^>]*)>/g)]
+      .map((match) => ({ value: match[1], disabled: /\sdisabled(?:\s|$)/.test(match[2]), selected: false }));
+    if (this.multiple) {
+      this._value = "";
+      return;
+    }
+    if (!this.options.some((option) => option.value === current && !option.disabled)) {
+      this.value = (this.options.find((option) => !option.disabled) || {}).value || "";
+    } else {
+      this.value = current;
+    }
+  }
+  get innerHTML() { return this._html; }
+  focus() {}
+  scrollIntoView() {}
+  querySelector() { return null; }
+}
+
+function deferred() {
+  let resolve;
+  const promise = new Promise((done) => { resolve = done; });
+  return { promise, resolve };
+}
+
+function appRouterHarness(initialHash = "#/backtest") {
+  const source = fs.readFileSync(path.resolve(__dirname, "../app/web/static/app.js"), "utf8");
+  const declaration = (name) => {
+    const start = source.indexOf("  function " + name + "(");
+    if (start < 0) return null;
+    const end = source.indexOf("\n  }", start);
+    assert.ok(end > start, "could not locate app.js function " + name);
+    return source.slice(start, end + 4);
+  };
+  const calls = [];
+  const state = { route: "backtest" };
+  let hash = initialHash;
+  let onHashChange = null;
+  const location = {};
+  Object.defineProperty(location, "hash", {
+    get: () => hash,
+    set: (value) => {
+      const previous = hash;
+      hash = String(value || "");
+      if (hash !== previous && onHashChange) queueMicrotask(onHashChange);
+    },
+  });
+  const windowObject = {
+    location,
+    addEventListener(name, handler) {
+      if (name === "hashchange") onHashChange = handler;
+    },
+  };
+  const routes = Object.fromEntries(["market", "backtest", "strategies", "screen", "data", "settings"]
+    .map((name, index) => [name, { index: String(index + 1).padStart(2, "0"), title: name, subtitle: "" }]));
+  const scope = {
+    window: windowObject,
+    history: { replaceState(_state, _title, value) { hash = String(value || ""); } },
+    state,
+    ROUTES: routes,
+    ROUTE_ALIASES: { portfolio: "backtest" },
+    showRoute(route) {
+      state.route = route;
+      calls.push(route);
+    },
+  };
+  const declarations = ["routeFromHash", "bindRouter", "navigateWorkspace"]
+    .map(declaration).filter(Boolean).join("\n");
+  const appRouter = vm.runInNewContext(declarations +
+    "; ({ routeFromHash, bindRouter, navigateWorkspace: " +
+    (declaration("navigateWorkspace") ? "navigateWorkspace" : "showRoute") + " })", scope);
+  const start = () => {
+    appRouter.bindRouter();
+    scope.showRoute(appRouter.routeFromHash());
+  };
+  const flushHashChange = () => new Promise((resolve) => setImmediate(resolve));
+  return { appRouter, calls, location, start, state, flushHashChange };
+}
+
+function boot(api, options = {}) {
+  const ids = [
+    "con-task-empty", "con-task-table", "con-task-body", "con-task-detail", "con-task-refresh",
+    "con-screen-plan-summary", "con-screen-plan-results", "con-screen-plan-head", "con-screen-plan-status",
+    "con-screen-plan-body", "con-screen-plan-warnings", "con-screen-plan-strategy",
+    "con-screen-plan-refresh", "con-screen-plan-save", "con-screen-plan-load", "con-screen-plan",
+    "con-screen-revision", "con-screen-mode", "con-screen-plan-name", "con-screen-run-date",
+    "con-screen-factors", "con-screen-factor-params", "con-screen-factor-universe", "con-screen-factor-codes",
+    "con-screen-indicators", "con-screen-filters", "con-screen-sort", "con-screen-limit",
+    "con-screen-strategy-base", "con-screen-strategy-params", "con-screen-strategy-label",
+    "con-config-strategy", "con-config-universe", "con-config-params", "con-config-append", "con-config-existing",
+    "con-signal-summary", "con-signal-position", "con-signal-explanation",
+    "con-signal-backtest", "con-signal-backtest-status", "con-signal-load-run",
+    "con-compare-run", "con-replay-check", "con-replay-run", "con-replay-target",
+    "con-replay-data-change", "con-replay-source-change", "con-replay-detail",
+    "con-compare-error",
+    "con-maintenance-progress", "con-maintenance-progress-bar", "con-maintenance-progress-text",
+    "con-maintenance-result", "con-maintenance-status", "con-maintenance-refresh",
+  ];
+  const nodes = new Map(ids.map((id) => [id, new Element(id)]));
+  nodes.get("con-screen-factors").multiple = true;
+  const mountOptions = typeof options === "function" ? { showWorkspace: options } : options;
+  global.document = {
+    getElementById: (id) => nodes.get(id) || null,
+    querySelectorAll: (selector) => mountOptions.querySelectorAll ? mountOptions.querySelectorAll(selector) : [],
+  };
+  global.window = {};
+  const source = path.resolve(__dirname, "../app/web/static/consolidation.js");
+  delete require.cache[require.resolve(source)];
+  require(source);
+  window.QBWConsolidation.mount(Object.assign({ api }, mountOptions));
+  return nodes;
+}
+
+async function clickResult(nodes, kind, id) {
+  const button = { dataset: { conTaskResult: kind, conResultId: id } };
+  const target = { closest(selector) { return selector === "[data-con-task-result]" ? button : null; } };
+  await nodes.get("con-task-body").trigger("click", { target });
+  await new Promise((resolve) => setImmediate(resolve));
+}
+
+async function workspaceNavigationSemantics() {
+  const router = appRouterHarness("#/backtest");
+  router.start();
+  router.appRouter.navigateWorkspace("strategies");
+  await router.flushHashChange();
+  assert.equal(router.location.hash, "#/strategies");
+  assert.equal(router.state.route, "strategies");
+
+  router.state.route = "backtest";
+  const callCount = router.calls.length;
+  router.appRouter.navigateWorkspace("strategies");
+  assert.equal(router.location.hash, "#/strategies");
+  assert.equal(router.state.route, "strategies",
+    "same-hash fallback must reconcile a stale in-memory route without changing the hash");
+  assert.equal(router.calls.length, callCount + 1);
+
+  router.location.hash = "#/backtest"; // click sidebar link
+  await router.flushHashChange();
+  assert.equal(router.state.route, "backtest");
+
+  router.appRouter.navigateWorkspace("data");
+  await router.flushHashChange();
+  const reloaded = appRouterHarness(router.location.hash);
+  reloaded.start();
+  assert.equal(reloaded.state.route, "data", "reload must restore the workspace represented by the hash");
+}
+
+async function screenRecovery() {
+  const calls = [];
+  const createdStrategies = [];
+  const secondCreate = deferred();
+  let createCount = 0;
+  const oldUser = { key: "old", label: "Old strategy", params: { ma_window: 7 }, universe: ["000002.SZ"] };
+  const oldDescriptor = { id: "user:old", key: "old", kind: "user", label: "Old strategy",
+    capabilities: { backtest: true }, universe: { mode: "input" } };
+  const outcome = {
+    screen_id: "screen-persisted", mode: "expression", as_of: "20251231",
+    payload: { results: [{ rank: 1, asset: "000003.SZ", fields: { score: 2.1 } }] },
+    selection_snapshot: {
+      plan_id: "plan-fixed", plan_revision: "rev-plan", as_of: "20251231",
+      universe_mode: "fixed", assets: ["000003.SZ", "000001.SZ"],
+    },
+  };
+  const tasks = { tasks: [{
+    task_id: "task-screen", kind: "screen", status: "succeeded",
+    result_ref: { kind: "screen", id: "screen-persisted" },
+  }] };
+  const api = async (url, options = {}) => {
+    calls.push({ url, options });
+    if (url.startsWith("/tasks?")) return tasks;
+    if (url === "/backtests") return [];
+    if (url === "/screen/results/screen-persisted") return outcome;
+    if (url === "/strategies" && options.method === "POST") {
+      createCount += 1;
+      const strategy = { key: "screen-pool-" + createCount, label: options.body.label,
+        params: {}, universe: options.body.universe, selection_source: options.body.selection_source };
+      createdStrategies.push(strategy);
+      const response = { strategy };
+      return createCount === 2 ? secondCreate.promise.then(() => response) : response;
+    }
+    if (url === "/strategy-catalog") return { strategies: [
+      { id: "buy_and_hold", key: "buy_and_hold", kind: "builtin", label: "Buy and hold",
+        capabilities: { backtest: true }, universe: { mode: "input" } },
+      oldDescriptor,
+      ...createdStrategies.map((strategy) => ({ id: "user:" + strategy.key, key: strategy.key,
+        kind: "user", label: strategy.label, capabilities: { backtest: true },
+        universe: { mode: "input" } })),
+    ] };
+    if (url === "/strategy-configurations") return { configurations: [] };
+    if (url === "/strategies") return { user: [oldUser, ...createdStrategies] };
+    throw new Error("Unexpected API call " + url);
+  };
+  const opened = [];
+  const router = appRouterHarness();
+  router.start();
+  const nodes = boot(api, {
+    showWorkspace(workspace) {
+      opened.push(workspace);
+      router.appRouter.navigateWorkspace(workspace);
+    },
+  });
+  await nodes.get("con-task-refresh").trigger("click");
+  await clickResult(nodes, "screen", "screen-persisted");
+  await router.flushHashChange();
+  assert.ok(nodes.get("con-screen-plan-summary").textContent.includes("screen-persisted"));
+  assert.ok(nodes.get("con-screen-plan-status").textContent.includes("screen-persisted"));
+  assert.ok(!nodes.get("con-screen-plan-status").textContent.includes("尚无已保存"));
+  assert.equal(nodes.get("con-screen-plan-strategy").disabled, false);
+  assert.ok(opened.includes("screen"));
+  assert.equal(router.location.hash, "#/screen");
+  assert.equal(router.state.route, "screen");
+  router.location.hash = "#/backtest"; // sidebar anchor
+  await router.flushHashChange();
+  assert.equal(router.state.route, "backtest", "the backtest sidebar must work after opening a screen result");
+  nodes.get("con-config-strategy").value = "user:old";
+  nodes.get("con-config-params").value = '{"ma_window":7}';
+  await nodes.get("con-config-strategy").trigger("change");
+  await nodes.get("con-screen-plan-strategy").trigger("click");
+  const create = calls.find((call) => call.url === "/strategies" && call.options.method === "POST");
+  assert.deepEqual(create.options.body.universe, ["000003.SZ", "000001.SZ"]);
+  assert.equal(create.options.body.screen_id, "screen-persisted");
+  assert.equal(nodes.get("con-config-strategy").value, "user:screen-pool-1");
+  assert.equal(nodes.get("con-config-params").value, "{}",
+    "auto-selecting a fixed-pool strategy must install its own canonical params");
+  assert.equal(nodes.get("con-config-append").disabled, true,
+    "a previous strategy revision cannot remain appendable after a new strategy is selected");
+
+  const lateCreate = nodes.get("con-screen-plan-strategy").trigger("click");
+  await new Promise((resolve) => setImmediate(resolve));
+  nodes.get("con-config-strategy").value = "user:old";
+  await nodes.get("con-config-strategy").trigger("change");
+  nodes.get("con-config-params").value = '{"manual":true}';
+  secondCreate.resolve();
+  await lateCreate;
+  assert.equal(nodes.get("con-config-strategy").value, "user:old",
+    "late fixed-pool creation must not replace a user's newer strategy choice");
+  assert.equal(nodes.get("con-config-params").value, '{"manual":true}',
+    "late fixed-pool creation must not replace manually edited parameters");
+  assert.equal(calls.some((call) => call.url.includes("/screen/plans/") && call.options.method === "POST"), false);
+}
+
+async function factorRegistryRefreshPreservesSelection() {
+  const calls = [];
+  let saveCount = 0;
+  let firstPlan = null;
+  const otherPlan = {
+    plan_id: "plan-other", name: "Other factor plan", mode: "factor", revision: "rev-other",
+    request: {
+      trade_date: "20251231", universe: { type: "all_a", codes: [] },
+      factors: [{ id: "factor-b", params: { window: 5 } }],
+      indicators: [], filters: [], sort: [], limit: 7,
+    },
+  };
+  const factors = [
+    { id: "factor-a", name: "Factor A", kind: "single", status: "available", default_params: {} },
+    { id: "factor-b", name: "Factor B", kind: "single", status: "available", default_params: {} },
+  ];
+  const api = async (url, options = {}) => {
+    calls.push({ url, options });
+    if (url === "/factors") return { factors };
+    if (url === "/screen/plans" && options.method === "POST") {
+      saveCount += 1;
+      firstPlan = {
+        plan_id: "plan-first", name: options.body.name, mode: "factor",
+        revision: "rev-first-" + saveCount, request: options.body.request,
+      };
+      return { plan: firstPlan };
+    }
+    if (url === "/screen/plans") return {
+      plans: [
+        ...(firstPlan ? [firstPlan] : []),
+        { plan_id: otherPlan.plan_id, name: otherPlan.name, mode: otherPlan.mode, revision: otherPlan.revision },
+      ],
+    };
+    if (url === "/screen/plans/plan-first/versions") return {
+      versions: [{ revision: firstPlan.revision, created_at: "2026-12-08", mode: "factor" }],
+    };
+    if (url === "/screen/plans/plan-other/versions") return {
+      versions: [{ revision: otherPlan.revision, created_at: "2026-12-08", mode: "factor" }],
+    };
+    if (url.startsWith("/screen/plans/plan-other?")) return { plan: otherPlan };
+    if (url === "/strategy-catalog") return { strategies: [] };
+    if (url === "/strategy-configurations") return { configurations: [] };
+    if (url === "/strategies") return { user: [] };
+    throw new Error("Unexpected API call " + url);
+  };
+  const nodes = boot(api);
+  nodes.get("con-screen-mode").value = "factor";
+  nodes.get("con-screen-plan-name").value = "Factor plan";
+  nodes.get("con-screen-run-date").value = "20251231";
+  nodes.get("con-screen-factor-universe").value = "all_a";
+  nodes.get("con-screen-limit").value = "20";
+
+  await nodes.get("con-screen-plan-refresh").trigger("click");
+  const factorsSelect = nodes.get("con-screen-factors");
+  const selectFactors = (ids) => {
+    for (const option of factorsSelect.options) option.selected = ids.includes(option.value) && !option.disabled;
+  };
+  const selectedFactorIds = () => factorsSelect.selectedOptions.map((option) => option.value);
+  selectFactors(["factor-a", "factor-b"]);
+  await nodes.get("con-screen-plan-save").trigger("click");
+  assert.deepEqual(selectedFactorIds(), ["factor-a", "factor-b"],
+    "saving a factor plan refreshes its registry and must retain the full selected set");
+  assert.deepEqual(calls.find((call) => call.url === "/screen/plans" && call.options.method === "POST")
+    .options.body.request.factors.map((factor) => factor.id), ["factor-a", "factor-b"]);
+
+  await nodes.get("con-screen-plan-refresh").trigger("click");
+  assert.deepEqual(selectedFactorIds(), ["factor-a", "factor-b"],
+    "an explicit refresh must retain every still-available factor");
+  await nodes.get("con-screen-plan-save").trigger("click");
+  const saves = calls.filter((call) => call.url === "/screen/plans" && call.options.method === "POST");
+  assert.equal(saves[1].options.body.plan_id, "plan-first");
+  assert.deepEqual(saves[1].options.body.request.factors.map((factor) => factor.id), ["factor-a", "factor-b"],
+    "the append request after refresh must still contain A+B");
+
+  selectFactors([]);
+  await nodes.get("con-screen-plan-refresh").trigger("click");
+  assert.deepEqual(selectedFactorIds(), [], "refresh must not auto-select a factor when selection was empty");
+
+  nodes.get("con-screen-plan").value = "plan-other";
+  await nodes.get("con-screen-plan").trigger("change");
+  nodes.get("con-screen-revision").value = "rev-other";
+  await nodes.get("con-screen-plan-load").trigger("click");
+  assert.deepEqual(selectedFactorIds(), ["factor-b"],
+    "explicitly loading another plan replaces the previous factor selection with that plan's set");
+}
+
+async function signalRecovery() {
+  const calls = [];
+  const record = {
+    signal_run_id: "signal-persisted", as_of: "20251231", revision: "rev-signal",
+    action: "hold", position: { in_position: true }, ledger: { in_position: false },
+    backtest_association: { available: true },
+    backtest_request: { signal_run_id: "signal-persisted", end_date: "20251231" },
+  };
+  const api = async (url, options = {}) => {
+    calls.push({ url, options });
+    if (url.startsWith("/tasks?")) return { tasks: [{
+      task_id: "task-signal", kind: "signal", status: "succeeded",
+      result_ref: { kind: "signal", id: "signal-persisted" },
+    }] };
+    if (url === "/backtests") return [];
+    if (url === "/signals/legacy-signal") return {
+      as_of: "20251231", action: "hold", position: { in_position: true }, ledger: { in_position: false },
+    };
+    if (url === "/signals/runs/signal-persisted") return record;
+    if (url === "/backtest/run" && options.method === "POST") return { backtest_id: "linked" };
+    throw new Error("Unexpected API call " + url);
+  };
+  const router = appRouterHarness("#/backtest");
+  router.start();
+  const opened = [];
+  const results = [];
+  const nodes = boot(api, {
+    showWorkspace(workspace) {
+      opened.push(workspace);
+      router.appRouter.navigateWorkspace(workspace);
+    },
+    openBacktestResult(result, identity) {
+      router.appRouter.navigateWorkspace("backtest");
+      results.push({ result, identity });
+    },
+  });
+  await nodes.get("con-task-refresh").trigger("click");
+  await clickResult(nodes, "signal_legacy", "legacy-signal");
+  await router.flushHashChange();
+  assert.equal(router.location.hash, "#/strategies");
+  assert.equal(router.state.route, "strategies", "legacy signal detail must use the strategies route");
+  await clickResult(nodes, "signal", "signal-persisted");
+  await router.flushHashChange();
+  assert.ok(nodes.get("con-signal-summary").textContent.includes("rev-signal"));
+  assert.ok(opened.includes("strategies"));
+  await nodes.get("con-signal-backtest").trigger("click");
+  const linked = calls.find((call) => call.url === "/backtest/run" && call.options.method === "POST");
+  assert.deepEqual(linked.options.body, record.backtest_request);
+  assert.equal(results.length, 1);
+  assert.equal(results[0].identity.backtestId, "linked",
+    "linked runs must pass the saved history identity with the immediate result");
+  await router.flushHashChange();
+  assert.equal(router.location.hash, "#/backtest");
+  assert.equal(router.state.route, "backtest", "linked signal backtest opens the backtest route");
+}
+
+async function replayResultIdentity() {
+  const calls = [];
+  const results = [];
+  const router = appRouterHarness("#/screen");
+  router.start();
+  const api = async (url, options = {}) => {
+    calls.push({ url, options });
+    if (url === "/backtests/source/replay" && options.body.check_only) {
+      return { source_backtest_id: "source", replayable: true, exact_available: true,
+        required_permissions: [] };
+    }
+    if (url === "/backtests/source/replay" && options.body.check_only === false) {
+      return { backtest_id: "child", task_id: "task-child", result: { metrics: {} },
+        replay: { mode: "derived", source_backtest_id: "source" } };
+    }
+    throw new Error("Unexpected API call " + url);
+  };
+  const nodes = boot(api, {
+    querySelectorAll: () => [{ value: "source" }],
+    openBacktestResult(result, identity) {
+      router.appRouter.navigateWorkspace("backtest");
+      results.push({ result, identity });
+    },
+  });
+  await nodes.get("con-replay-check").trigger("click");
+  await nodes.get("con-replay-run").trigger("click");
+  await router.flushHashChange();
+  assert.equal(results.length, 1);
+  assert.equal(results[0].identity.backtestId, "child",
+    "replay must pass its child history identity instead of only the in-memory payload");
+  assert.equal(router.location.hash, "#/backtest");
+  assert.equal(router.state.route, "backtest", "replay child results return to the backtest route");
+  assert.equal(calls.length, 2);
+}
+
+async function maintenanceRecovery() {
+  const calls = [];
+  const maintenance = { maintenance_id: "maint-persisted", status: "partial",
+    counts: { completed: 1 }, errors: [{ message: "safe failure" }] };
+  const api = async (url) => {
+    calls.push(url);
+    if (url.startsWith("/tasks?")) return { tasks: [{
+      task_id: "task-maint", kind: "data_update", status: "succeeded",
+      legacy_ref: { kind: "data_update", id: "maint-persisted" },
+    }] };
+    if (url === "/backtests") return [];
+    if (url === "/tasks/task-maint") return {
+      task_id: "task-maint", kind: "data_update", status: "succeeded",
+      progress: { done: 1, total: 1, message: "finished" },
+    };
+    if (url === "/data/maintenance/runs/maint-persisted") return maintenance;
+    if (url === "/tasks?kind=data_update&limit=10") return { tasks: [] };
+    throw new Error("Unexpected API call " + url);
+  };
+  const opened = [];
+  const router = appRouterHarness("#/backtest");
+  router.start();
+  const nodes = boot(api, {
+    showWorkspace(workspace) {
+      opened.push(workspace);
+      router.appRouter.navigateWorkspace(workspace);
+    },
+  });
+  await nodes.get("con-task-refresh").trigger("click");
+  await clickResult(nodes, "data_update", "maint-persisted");
+  await router.flushHashChange();
+  assert.ok(nodes.get("con-maintenance-result").textContent.includes("maint-persisted"));
+  assert.ok(opened.includes("data"));
+  assert.equal(router.location.hash, "#/data");
+  assert.equal(router.state.route, "data");
+  await nodes.get("con-maintenance-refresh").trigger("click");
+  assert.ok(calls.includes("/tasks/task-maint"));
+  assert.equal(calls.includes("/tasks?kind=data_update&limit=10"), false,
+    "refreshing a restored batch must not rediscover the latest task");
+  router.location.hash = "#/backtest";
+  await router.flushHashChange();
+  assert.equal(router.state.route, "backtest", "the backtest sidebar must work after opening a maintenance result");
+}
+
+async function backtestTaskNavigation() {
+  const router = appRouterHarness("#/strategies");
+  router.start();
+  const opened = [];
+  const api = async (url) => {
+    if (url.startsWith("/tasks?")) return { tasks: [{
+      task_id: "task-backtest", kind: "backtest", status: "succeeded",
+      result_ref: { kind: "backtest", id: "backtest-persisted" },
+    }] };
+    if (url === "/backtests") return [];
+    throw new Error("Unexpected API call " + url);
+  };
+  const nodes = boot(api, {
+    openBacktest(backtestId) {
+      router.appRouter.navigateWorkspace("backtest");
+      opened.push(backtestId);
+    },
+  });
+  await nodes.get("con-task-refresh").trigger("click");
+  await clickResult(nodes, "backtest", "backtest-persisted");
+  await router.flushHashChange();
+  assert.deepEqual(opened, ["backtest-persisted"]);
+  assert.equal(router.location.hash, "#/backtest");
+  assert.equal(router.state.route, "backtest", "direct task backtest details return to the backtest route");
+}
+
+async function resultIdentityRaces() {
+  const a = deferred(), b = deferred();
+  const response = (screenId) => ({
+    screen_id: screenId,
+    mode: "expression",
+    as_of: "20251231",
+    payload: { results: [] },
+    selection_snapshot: {
+      plan_id: "plan-" + screenId, plan_revision: "rev-" + screenId,
+      as_of: "20251231", universe_mode: "fixed", assets: ["000001.SZ"],
+    },
+  });
+  const api = async (url) => {
+    if (url === "/screen/results/screen-A") return a.promise;
+    if (url === "/screen/results/screen-B") return b.promise;
+    if (url === "/strategy-catalog") return { strategies: [] };
+    if (url === "/strategy-configurations") return { configurations: [] };
+    if (url === "/strategies") return { user: [] };
+    throw new Error("Unexpected API call " + url);
+  };
+  const nodes = boot(api, () => {});
+  await clickResult(nodes, "screen", "screen-A");
+  await clickResult(nodes, "screen", "screen-B");
+  b.resolve(response("screen-B"));
+  await new Promise((resolve) => setImmediate(resolve));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.ok(nodes.get("con-screen-plan-summary").textContent.includes("screen-B"));
+  a.resolve(response("screen-A"));
+  await new Promise((resolve) => setImmediate(resolve));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.ok(nodes.get("con-screen-plan-summary").textContent.includes("screen-B"),
+    "late screen A must not replace the currently opened screen B");
+  assert.equal(nodes.get("con-screen-plan-strategy").disabled, false);
+}
+
+(async () => {
+  await workspaceNavigationSemantics();
+  await screenRecovery();
+  await factorRegistryRefreshPreservesSelection();
+  await signalRecovery();
+  await replayResultIdentity();
+  await maintenanceRecovery();
+  await backtestTaskNavigation();
+  await resultIdentityRaces();
+  process.stdout.write("I2 recovery, factor refresh, and workspace hash navigation tests passed\n");
+})().catch((error) => {
+  process.stderr.write((error && error.stack) || String(error));
+  process.exitCode = 1;
+});

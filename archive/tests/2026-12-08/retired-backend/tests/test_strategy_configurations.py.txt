@@ -1,0 +1,513 @@
+from __future__ import annotations
+
+import json
+import shutil
+from pathlib import Path
+
+import pandas as pd
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+import app.strategy.catalog as catalog_module
+import app.strategy.versions as versions_module
+from app.api.routes.strategy_configurations import router as configuration_router
+from app.strategy import loader
+from app.strategy.catalog import StrategyCatalog
+from app.strategy.resolution import (
+    ConfigurationDriftError,
+    ConfigurationNotFoundError,
+    ConfigurationValidationError,
+    resolve_strategy_configuration,
+)
+from app.strategy.versions import StrategyVersionStore
+
+
+USER_SOURCE_V1 = '''# PRIVATE_SOURCE_SENTINEL
+from app.strategy.api import Strategy
+
+
+class SavedStrategy(Strategy):
+    key = "saved"
+    label = "Saved Strategy"
+    description = "A simple user strategy."
+    params = {"window": 10}
+
+    def on_bar(self, ctx):
+        if self.param("window", 10) > 0:
+            return
+'''
+
+USER_SOURCE_V2 = USER_SOURCE_V1.replace('"window": 10', '"window": 12').replace(
+    "PRIVATE_SOURCE_SENTINEL", "PRIVATE_SOURCE_SENTINEL_V2"
+)
+
+
+def _client(strategy_dir: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
+    monkeypatch.setattr(loader, "STRATEGY_DIR", strategy_dir)
+    app = FastAPI()
+    app.include_router(configuration_router)
+    return TestClient(app)
+
+
+def _make_reference_data(monkeypatch: pytest.MonkeyPatch) -> None:
+    dates = pd.date_range("2026-01-01", periods=20)
+    price = pd.DataFrame(
+        {"open": 1.0, "high": 1.1, "low": 0.9, "close": 1.0},
+        index=dates,
+    )
+    amv = pd.Series([1.0] * len(dates), index=dates)
+    monkeypatch.setattr(catalog_module, "load_price_frame", lambda price_code: price)
+    monkeypatch.setattr(catalog_module, "load_amv_series", lambda *args, **kwargs: amv)
+
+
+def test_catalog_discovery_keeps_broken_user_source_visible_without_creating_store(tmp_path: Path) -> None:
+    strategy_dir = tmp_path / "missing-strategies"
+    catalog = StrategyCatalog(strategy_dir=strategy_dir)
+
+    strategies = catalog.list()
+
+    assert not strategy_dir.exists()
+    by_id = {item.id: item for item in strategies}
+    assert "builtin:amv-0amv" in by_id
+    assert "builtin:buy-and-hold" in by_id
+    assert "portfolio:ma-volume-breakout" in by_id
+    assert by_id["portfolio:ma-volume-breakout"].capabilities["edit_source"] is False
+
+    strategy_dir.mkdir(parents=True)
+    (strategy_dir / "broken.py").write_text("class Broken(:\n", encoding="utf-8")
+    broken = StrategyCatalog(strategy_dir=strategy_dir).get("user:broken")
+
+    assert broken.kind == "user"
+    assert broken.capabilities["edit_source"] is True
+    assert broken.capabilities["backtest"] is False
+    assert "source" not in broken.to_dict()
+    assert "PRIVATE_SOURCE_SENTINEL" not in json.dumps(broken.to_dict())
+
+
+def test_catalog_metadata_does_not_echo_credential_like_description(tmp_path: Path) -> None:
+    strategy_dir = tmp_path / "strategies"
+    strategy_dir.mkdir()
+    source = USER_SOURCE_V1.replace("A simple user strategy.", "Bearer SECRET_SENTINEL")
+    (strategy_dir / "saved.py").write_text(source, encoding="utf-8")
+
+    descriptor = StrategyCatalog(strategy_dir=strategy_dir).get("user:saved")
+
+    assert descriptor.to_dict()["description"] == ""
+    assert "SECRET_SENTINEL" not in json.dumps(descriptor.to_dict())
+
+def _copy_fingerprint_fixture_tree(tmp_path: Path) -> Path:
+    repository_root = Path(__file__).resolve().parents[1]
+    fixture_root = tmp_path / "fingerprint-fixture"
+    for relative in ("app/strategy/registry.py", "app/strategy/b1_gate.py", "app/strategy/amv.py"):
+        source = repository_root / relative
+        target = fixture_root / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source, target)
+    return fixture_root
+
+
+def test_b1_and_preset_fingerprints_detect_amv_file_byte_drift(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fixture_root = _copy_fingerprint_fixture_tree(tmp_path)
+    monkeypatch.setattr(catalog_module, "PROJECT_ROOT", fixture_root)
+    strategy_dir = tmp_path / "strategies"
+    strategy_dir.mkdir()
+    (strategy_dir / "b1_preset.py").write_text(
+        """from app.strategy.api import PresetStrategy
+
+
+class B1Preset(PresetStrategy):
+    key = "b1_preset"
+    label = "B1 preset"
+    description = "Fixture preset"
+    base = "b1-gate"
+    params = {}
+    universe = ["600000.SH"]
+""",
+        encoding="utf-8",
+    )
+    store = StrategyVersionStore(strategy_dir=strategy_dir)
+    b1_saved = store.save("builtin:b1-gate", params={}, universe=["600000.SH"])
+    preset_saved = store.save("user:b1_preset", params={}, universe=[])
+    before = StrategyCatalog(strategy_dir=strategy_dir)
+    preset_before = before.get("user:b1_preset")
+    amv_copy = fixture_root / "app/strategy/amv.py"
+    amv_copy.write_bytes(amv_copy.read_bytes() + b"\n# isolated fixture drift\n")
+    after = StrategyCatalog(strategy_dir=strategy_dir)
+
+    assert after.get("builtin:b1-gate").source_fingerprint != b1_saved.source_fingerprint
+    assert after.get("user:b1_preset").engine_fingerprint != preset_before.engine_fingerprint
+    with pytest.raises(ConfigurationDriftError) as b1_drift:
+        resolve_strategy_configuration(b1_saved.configuration_id, store=store)
+    with pytest.raises(ConfigurationDriftError) as preset_drift:
+        resolve_strategy_configuration(preset_saved.configuration_id, store=store)
+    assert any(item["component"] == "strategy_source" for item in b1_drift.value.drift)
+    assert any(item["component"] == "execution_engine" for item in preset_drift.value.drift)
+
+
+def test_sensitive_effective_universes_are_rejected_before_storage_or_http_output(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    secret = "Bearer SECRET_SENTINEL"
+    strategy_dir = tmp_path / "strategies"
+    strategy_dir.mkdir()
+    (strategy_dir / "preset_secret.py").write_text(
+        """from app.strategy.api import PresetStrategy
+
+
+class SecretPreset(PresetStrategy):
+    key = "preset_secret"
+    label = "Safe preset"
+    description = "A preset with an invalid universe declaration"
+    base = "ma5-cross"
+    params = {}
+    universe = ["Bearer SECRET_SENTINEL"]
+""",
+        encoding="utf-8",
+    )
+    store = StrategyVersionStore(strategy_dir=strategy_dir)
+
+    with pytest.raises(ConfigurationValidationError) as stored:
+        store.save("builtin:ma5-cross", params={}, universe=[secret])
+    assert secret not in str(stored.value)
+    client = _client(strategy_dir, monkeypatch)
+    catalog = client.get("/strategy-catalog")
+    unsafe_input = client.post(
+        "/strategy-configurations",
+        json={"strategy_id": "builtin:ma5-cross", "params": {}, "universe": [secret]},
+    )
+    unsafe_preset = client.post(
+        "/strategy-configurations",
+        json={"strategy_id": "user:preset_secret", "params": {}, "universe": []},
+    )
+    summaries = client.get("/strategy-configurations")
+
+    assert catalog.status_code == 200
+    assert unsafe_input.status_code == 400
+    assert unsafe_preset.status_code == 400
+    assert secret not in unsafe_input.text + unsafe_preset.text + summaries.text
+    assert "SECRET_SENTINEL" not in catalog.text
+    assert summaries.json()["configurations"] == []
+    assert not (strategy_dir / ".qbw").exists()
+
+def test_catalog_signal_capability_tracks_effective_reference_readiness(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _make_reference_data(monkeypatch)
+    strategy_dir = tmp_path / "strategies"
+    store = StrategyVersionStore(strategy_dir=strategy_dir)
+    catalog = StrategyCatalog(strategy_dir=strategy_dir)
+
+    descriptor = catalog.get("builtin:amv-0amv")
+    saved = store.save(
+        "builtin:amv-0amv",
+        params={},
+        universe=["etf:512100.SH"],
+        label="AMV profile",
+    )
+    assert descriptor.capabilities["signal"] is True
+    assert descriptor.signal_blockers == []
+    assert saved.to_dict()["capabilities"]["signal"] is True
+
+    monkeypatch.setattr(catalog_module, "load_price_frame", lambda price_code: pd.DataFrame())
+    refreshed = store.get(saved.configuration_id)
+
+    assert refreshed.revision == saved.revision
+    assert refreshed.to_dict()["capabilities"]["signal"] is False
+    assert refreshed.to_dict()["signal_blockers"]
+
+    unsupported = store.save(
+        "builtin:amv-0amv",
+        params={"two_day_exit": 4.0, "two_day_floor": 1.5},
+        universe=["etf:512100.SH"],
+        label="Unsupported signal profile",
+    )
+    assert unsupported.revision != saved.revision
+    assert unsupported.to_dict()["capabilities"]["signal"] is False
+    assert any(item["code"] == "unsupported_two_day_exit" for item in unsupported.to_dict()["signal_blockers"])
+
+
+def test_save_uses_effective_defaults_stable_configuration_and_immutable_revisions(tmp_path: Path) -> None:
+    store = StrategyVersionStore(strategy_dir=tmp_path / "strategies")
+    strategy_id = "builtin:ma5-cross"
+    first = store.save(
+        strategy_id,
+        params={"ma_window": 7},
+        universe=["etf:510300.SH"],
+        label="MA configuration",
+    )
+    repeated = store.save(
+        strategy_id,
+        params={"ma_window": 7},
+        universe=["etf:510300.SH"],
+        label="MA configuration",
+        configuration_id=first.configuration_id,
+    )
+
+    assert repeated.configuration_id == first.configuration_id
+    assert repeated.revision == first.revision
+    assert repeated.created_at == first.created_at
+    assert repeated.params == {"ma_window": 7}
+    assert repeated.universe == ["etf:510300.SH"]
+
+    second = store.save(
+        strategy_id,
+        params={"ma_window": 9},
+        universe=["etf:510300.SH"],
+        label="MA configuration",
+        configuration_id=first.configuration_id,
+    )
+    separate = store.save(
+        strategy_id,
+        params={"ma_window": 9},
+        universe=["etf:510300.SH"],
+        label="MA configuration",
+    )
+
+    assert second.revision != first.revision
+    assert separate.configuration_id != second.configuration_id
+    assert separate.revision == second.revision
+    assert [item.revision for item in store.list_versions(first.configuration_id)] == [second.revision, first.revision]
+    assert store.get(first.configuration_id).revision == second.revision
+    assert "source" not in second.to_dict()
+    assert "source_path" not in second.to_dict()
+
+
+def test_user_revision_keeps_frozen_source_after_edit_and_deletion(tmp_path: Path) -> None:
+    strategy_dir = tmp_path / "strategies"
+    strategy_dir.mkdir()
+    source_path = strategy_dir / "saved.py"
+    source_path.write_text(USER_SOURCE_V1, encoding="utf-8")
+    store = StrategyVersionStore(strategy_dir=strategy_dir)
+
+    first = store.save(
+        "user:saved",
+        params={"window": 20},
+        universe=["etf:512100.SH"],
+        label="Saved user strategy",
+    )
+    source_path.write_text(USER_SOURCE_V2, encoding="utf-8")
+    second = store.save(
+        "user:saved",
+        params={"window": 30},
+        universe=["etf:512100.SH"],
+        label="Saved user strategy",
+        configuration_id=first.configuration_id,
+    )
+
+    resolved_v1 = resolve_strategy_configuration(
+        first.configuration_id,
+        first.revision,
+        store=store,
+    )
+    source_path.unlink()
+    resolved_after_delete = resolve_strategy_configuration(
+        first.configuration_id,
+        first.revision,
+        store=store,
+    )
+
+    assert second.revision != first.revision
+    assert resolved_v1.source == USER_SOURCE_V1
+    assert resolved_after_delete.source == USER_SOURCE_V1
+    assert resolved_after_delete.strategy_name == "saved"
+    assert resolved_after_delete.execution_entry == "unified"
+    assert resolved_after_delete.to_snapshot()["schema_version"] == 1
+    assert "source" not in resolved_after_delete.to_snapshot()
+    assert USER_SOURCE_V1 not in json.dumps(resolved_after_delete.to_snapshot())
+
+
+def test_portfolio_rule_rejects_ignored_overrides_and_resolves_original_engine(tmp_path: Path) -> None:
+    store = StrategyVersionStore(strategy_dir=tmp_path / "strategies")
+
+    with pytest.raises(ConfigurationValidationError):
+        store.save(
+            "portfolio:ma-volume-breakout",
+            params={"max_positions": 2},
+            universe=[],
+        )
+    with pytest.raises(ConfigurationValidationError):
+        store.save(
+            "portfolio:ma-volume-breakout",
+            params={},
+            universe=["999999.SZ"],
+        )
+
+    saved = store.save("portfolio:ma-volume-breakout", params={}, universe=[])
+    resolved = resolve_strategy_configuration(saved.configuration_id, store=store)
+
+    assert resolved.execution_entry == "portfolio_rule"
+    assert resolved.strategy_name == "ma-volume-breakout"
+    assert resolved.universe == ["000001.SZ", "600000.SH", "601799.SH"]
+    assert resolved.capabilities["backtest"] is True
+    assert resolved.capabilities["edit_source"] is False
+
+
+def test_resolver_reports_drift_without_mutating_and_hides_source_from_snapshot(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    strategy_dir = tmp_path / "strategies"
+    store = StrategyVersionStore(strategy_dir=strategy_dir)
+    saved = store.save(
+        "builtin:ma5-cross",
+        params={"ma_window": 7},
+        universe=["etf:510300.SH"],
+        label="MA configuration",
+    )
+    original = catalog_module.fingerprints_for
+    monkeypatch.setattr(
+        catalog_module,
+        "fingerprints_for",
+        lambda strategy_id, *, kind, engine: (
+            "f" * 64,
+            original(strategy_id, kind=kind, engine=engine)[1],
+        ),
+    )
+
+    with pytest.raises(ConfigurationDriftError) as rejected:
+        resolve_strategy_configuration(saved.configuration_id, store=store)
+
+    allowed = resolve_strategy_configuration(
+        saved.configuration_id,
+        store=store,
+        allow_source_drift=True,
+    )
+    current = store.get(saved.configuration_id)
+    snapshot = allowed.to_snapshot()
+
+    assert rejected.value.drift
+    assert allowed.drift[0]["component"] == "strategy_source"
+    assert allowed.revision == saved.revision
+    assert current.revision == saved.revision
+    assert snapshot["schema_version"] == 1
+    assert "source" not in snapshot
+    assert "PRIVATE_SOURCE_SENTINEL" not in json.dumps(snapshot)
+
+
+def test_strategy_configuration_endpoints_return_safe_metadata(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    strategy_dir = tmp_path / "strategies"
+    strategy_dir.mkdir()
+    (strategy_dir / "saved.py").write_text(USER_SOURCE_V1, encoding="utf-8")
+    client = _client(strategy_dir, monkeypatch)
+
+    catalog_response = client.get("/strategy-catalog")
+    created_response = client.post(
+        "/strategy-configurations",
+        json={
+            "strategy_id": "user:saved",
+            "params": {"window": 20},
+            "universe": ["etf:512100.SH"],
+            "label": "Saved user strategy",
+        },
+    )
+    assert catalog_response.status_code == 200
+    assert created_response.status_code == 200, created_response.text
+    configuration = created_response.json()["configuration"]
+    configuration_id = configuration["configuration_id"]
+    revision = configuration["revision"]
+
+    detail = client.get(f"/strategy-configurations/{configuration_id}")
+    versions = client.get(f"/strategy-configurations/{configuration_id}/versions")
+    summaries = client.get("/strategy-configurations")
+    combined = json.dumps(
+        [catalog_response.json(), created_response.json(), detail.json(), versions.json(), summaries.json()]
+    )
+
+    assert detail.status_code == 200
+    assert versions.status_code == 200
+    assert summaries.status_code == 200
+    assert detail.json()["configuration"]["revision"] == revision
+    assert versions.json()["versions"][0]["revision"] == revision
+    assert "PRIVATE_SOURCE_SENTINEL" not in combined
+    assert "source_path" not in combined
+
+
+def test_invalid_identifiers_and_sensitive_metadata_do_not_echo_or_create_paths(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    strategy_dir = tmp_path / "strategies"
+    client = _client(strategy_dir, monkeypatch)
+    store = StrategyVersionStore(strategy_dir=strategy_dir)
+
+    unsafe = client.post(
+        "/strategy-configurations",
+        json={"strategy_id": "../../outside", "params": {}, "universe": []},
+    )
+    sensitive = client.post(
+        "/strategy-configurations",
+        json={
+            "strategy_id": "builtin:ma5-cross",
+            "params": {"api_token": "SECRET_SENTINEL"},
+            "universe": ["etf:510300.SH"],
+        },
+    )
+    invalid_path = client.get("/strategy-configurations/not-a-configuration")
+
+    assert unsafe.status_code in {400, 404}
+    assert sensitive.status_code == 400
+    assert invalid_path.status_code in {400, 404}
+    assert "../../outside" not in unsafe.text
+    assert "SECRET_SENTINEL" not in sensitive.text
+    assert not (strategy_dir / ".qbw").exists()
+    with pytest.raises(ConfigurationNotFoundError):
+        store.get("../outside")
+
+
+def test_failed_latest_pointer_write_preserves_previous_revision(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    store = StrategyVersionStore(strategy_dir=tmp_path / "strategies")
+    first = store.save(
+        "builtin:ma5-cross",
+        params={"ma_window": 7},
+        universe=["etf:510300.SH"],
+        label="MA configuration",
+    )
+    original = versions_module._atomic_write
+
+    def fail_latest(path: Path, content: str) -> None:
+        if path.name == "latest.json":
+            raise OSError("PRIVATE_PATH_SENTINEL")
+        original(path, content)
+
+    monkeypatch.setattr(versions_module, "_atomic_write", fail_latest)
+    with pytest.raises(ConfigurationValidationError):
+        store.save(
+            "builtin:ma5-cross",
+            params={"ma_window": 9},
+            universe=["etf:510300.SH"],
+            label="MA configuration",
+            configuration_id=first.configuration_id,
+        )
+
+    assert store.get(first.configuration_id).revision == first.revision
+    assert [item.revision for item in store.list_versions(first.configuration_id)] == [first.revision]
+    assert "PRIVATE_PATH_SENTINEL" not in json.dumps(store.list())
+
+
+def test_legacy_loader_source_crud_remains_independent_of_version_store(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    strategy_dir = tmp_path / "strategies"
+    monkeypatch.setattr(loader, "STRATEGY_DIR", strategy_dir)
+    saved = loader.save_source("saved", USER_SOURCE_V1)
+    store = StrategyVersionStore(strategy_dir=strategy_dir)
+
+    revision = store.save(
+        "user:saved",
+        params={"window": 20},
+        universe=["etf:512100.SH"],
+        configuration_id=None,
+    )
+    loader.save_source("saved", USER_SOURCE_V2)
+
+    assert saved.key == "saved"
+    assert loader.read_source("saved") == USER_SOURCE_V2
+    assert store.read_source(revision.configuration_id, revision.revision) == USER_SOURCE_V1
+    assert "source_path" not in revision.to_dict()

@@ -1,0 +1,144 @@
+"""「另存为我的策略」：生成普通 strategies/*.py 的内置策略包装。"""
+
+from __future__ import annotations
+
+import pytest
+from starlette.testclient import TestClient
+
+from app.api.routes.backtest_execution import (
+    BacktestRunIn,
+    StrategyRefIn,
+)
+from app.backtest.adapters import _resolve_strategy, _resolve_universe
+from app.main import create_app
+from app.strategy import loader, strategy_factory
+from app.strategy.api import PresetStrategy
+
+
+@pytest.fixture()
+def strategy_dir(tmp_path, monkeypatch):
+    path = tmp_path / "strategies"
+    monkeypatch.setattr(loader, "STRATEGY_DIR", path)
+    return path
+
+
+def test_factory_writes_plain_python_wrapper(strategy_dir) -> None:
+    saved = strategy_factory.create_strategy(
+        label="我的 AMV v5",
+        base="amv-v5-portfolio",
+        params={
+            "sleeves": "idx500:1",
+            "rebalance": "daily",
+            "two_day_exit": 3.4,
+            "initial_cash": 123456,
+        },
+        universe=["index:000905.SH"],
+    )
+    assert saved["key"].startswith("amv_v5_portfolio_")
+    assert saved["label"] == "我的 AMV v5"
+    assert saved["base"] == "amv-v5-portfolio"
+    assert "initial_cash" not in saved["params"]
+    assert "name" not in saved["params"]
+    assert saved["params"]["entry_threshold"] == 4.0
+    assert saved["universe"] == ["index:000905.SH"]
+
+    path = loader.source_path(saved["key"])
+    assert path.exists()
+    source = path.read_text(encoding="utf-8")
+    assert "from app.strategy.api import PresetStrategy" in source
+    assert "initial_cash" not in source
+    assert "\"name\"" not in source
+    assert "class Preset_" in source
+
+    compiled = loader.compile_strategy(source, key=saved["key"])
+    assert isinstance(compiled, PresetStrategy)
+    assert compiled.base == "amv-v5-portfolio"
+    assert compiled.ui_kind == "amv-v5-portfolio"
+    assert compiled.params["sleeves"] == "idx500:1"
+    assert compiled.universe == ["index:000905.SH"]
+    compiled.validate_base()
+
+    listing = loader.list_user_strategies()
+    assert [item["key"] for item in listing] == [saved["key"]]
+    assert listing[0]["base"] == "amv-v5-portfolio"
+    assert listing[0]["universe"] == ["index:000905.SH"]
+
+
+def test_factory_rejects_bad_base_params_and_label(strategy_dir) -> None:
+    with pytest.raises(ValueError, match="基础策略不存在"):
+        strategy_factory.create_strategy(label="坏策略", base="no-such", params={})
+
+    with pytest.raises(ValueError, match="不支持的参数"):
+        strategy_factory.create_strategy(
+            label="坏参数",
+            base="amv-v5-portfolio",
+            params={"no_such_knob": 1},
+        )
+
+    with pytest.raises(ValueError, match="策略名称不能为空"):
+        strategy_factory.create_strategy(label="  ", base="buy-and-hold", params={})
+
+
+def test_saved_strategy_resolves_and_declares_universe(strategy_dir) -> None:
+    saved = strategy_factory.create_strategy(
+        label="我的买入持有",
+        base="buy-and-hold",
+        params={},
+        universe=["etf:510300.SH"],
+    )
+    ref = StrategyRefIn(name=saved["key"])
+    kind, spec = _resolve_strategy(ref)
+    assert kind == saved["key"]
+    assert isinstance(spec, PresetStrategy)
+    universe = _resolve_universe(kind, spec, BacktestRunIn(strategy=ref))
+    assert universe == ["etf:510300.SH"]
+
+    derived = strategy_factory.create_strategy(
+        label="我的 v5 单腿",
+        base="amv-v5-portfolio",
+        params={"sleeves": "idx500:1", "rebalance": "daily"},
+    )
+    ref2 = StrategyRefIn(name=derived["key"])
+    kind2, spec2 = _resolve_strategy(ref2)
+    assert kind2 == derived["key"]
+    assert _resolve_universe(kind2, spec2, BacktestRunIn(strategy=ref2)) == ["index:000905.SH"]
+
+
+def test_api_creates_lists_validates_and_deletes_user_strategy(strategy_dir) -> None:
+    client = TestClient(create_app())
+    response = client.post(
+        "/strategies",
+        json={
+            "label": "我的 V5",
+            "base": "amv-v5-portfolio",
+            "params": {"sleeves": "idx500:1", "rebalance": "daily"},
+            "universe": ["index:000905.SH"],
+        },
+    )
+    assert response.status_code == 200, response.text
+    created = response.json()["strategy"]
+    key = created["key"]
+
+    catalog = client.get("/strategies").json()
+    assert "presets" not in catalog
+    listed = next(item for item in catalog["user"] if item["key"] == key)
+    assert listed["base"] == "amv-v5-portfolio"
+    assert listed["ui"]["universe"]["mode"] == "derived"
+    assert "initial_cash" not in listed["params"]
+
+    source = client.get("/strategies/" + key).json()["source"]
+    validated = client.post("/strategies/validate", json={"source": source})
+    assert validated.status_code == 200
+    body = validated.json()
+    assert body["ok"] is True
+    assert body["warnings"]
+
+    missing = client.post(
+        "/strategies",
+        json={"label": "坏", "base": "no-such", "params": {}, "universe": []},
+    )
+    assert missing.status_code == 400
+
+    deleted = client.delete("/strategies/" + key)
+    assert deleted.status_code == 200
+    assert key not in {item["key"] for item in client.get("/strategies").json()["user"]}

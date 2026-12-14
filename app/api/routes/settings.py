@@ -9,10 +9,18 @@ from __future__ import annotations
 import json
 import urllib.error
 import urllib.request
+from typing import Any
 
 from fastapi import APIRouter, Request
-from pydantic import BaseModel, Field
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, ConfigDict, Field
 
+from app.backtest.environment import (
+    deserialize_environment,
+    load_default_environment_with_source,
+    save_default_environment,
+    serialize_environment,
+)
 from app.core.config import PROJECT_ROOT, Settings, get_settings
 from app.core.secrets import (
     SECRETS_PATH,
@@ -41,6 +49,11 @@ class SettingsPatch(BaseModel):
 
 class TokenTestRequest(BaseModel):
     token: str | None = None
+
+
+class EngineEnvironmentIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    environment: dict[str, object]
 
 
 def _settings_view(settings: Settings) -> dict[str, object]:
@@ -114,6 +127,27 @@ def _probe_token(token: str) -> dict[str, object]:
 @router.get("/settings")
 def read_settings(request: Request) -> dict[str, object]:
     return _settings_view(request.app.state.settings)
+
+
+@router.get("/settings/engine-environment")
+def read_engine_environment(request: Request) -> Any:
+    try:
+        environment, source = load_default_environment_with_source(request.app.state.settings)
+    except (TypeError, ValueError) as exc:
+        return JSONResponse(status_code=500, content={"detail": str(exc)})
+    return {"environment": serialize_environment(environment), "source": source}
+
+
+@router.put("/settings/engine-environment")
+def update_engine_environment(body: EngineEnvironmentIn, request: Request) -> Any:
+    try:
+        environment = deserialize_environment(body.environment)
+        saved = save_default_environment(request.app.state.settings, environment)
+    except (TypeError, ValueError) as exc:
+        return JSONResponse(status_code=400, content={"detail": str(exc)})
+    except OSError as exc:
+        return JSONResponse(status_code=500, content={"detail": f"Cannot save engine environment: {exc}"})
+    return {"environment": serialize_environment(saved), "source": "stored"}
 
 
 @router.put("/settings")
