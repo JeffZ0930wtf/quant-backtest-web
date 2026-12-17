@@ -9,8 +9,7 @@ import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
-from dataclasses import asdict, dataclass, field
-from pathlib import Path
+from dataclasses import dataclass, field
 from typing import Any, Callable
 
 from app.backtest import adapters
@@ -19,10 +18,11 @@ from app.backtest.commands import BacktestCancelled, ExecutionError, RunCommand,
 from app.backtest.run_settings import ExpectedSourceChanged, ResolvedRunSettings, prepare_run_settings
 from app.strategy_runtime import loader
 from app.strategy_runtime.loader import StrategyNotFoundError, StrategyRetiredError
-from app.strategy_runtime.snapshots import create_run_snapshot
 from app.backtest.runs import BacktestRunRecord, BacktestRunStatus, BacktestRunStore, validate_backtest_id
 from app.core.config import Settings
-from app.tasks.models import TaskNotFoundError, TaskValidationError, validate_public_dict
+from app.tasks.models import (
+    TaskNotFoundError, TaskValidationError, is_sensitive_key, validate_public_dict, validate_public_scalar,
+)
 from app.tasks.service import TaskService
 
 
@@ -688,32 +688,20 @@ def _make_submission_task_snapshot(
         }
     else:
         summary = copy.deepcopy(submission_summary)
-    reasons: set[str] = set()
     snapshot = {
-        "submission": _filter_public(summary, reasons),
+        "submission": summary,
         "submission_fingerprint": fingerprint,
     }
     if request_snapshot is not None:
         snapshot["request_snapshot"] = request_snapshot
-    return _safe_snapshot(snapshot)
+    return _task_metadata(snapshot)
 
 
 def _prepared_submission_snapshot(command: RunCommand, settings: Settings) -> dict[str, Any] | None:
     prepared = command.prepared_settings
     if not isinstance(prepared, ResolvedRunSettings):
         return None
-    return create_run_snapshot(
-        key=prepared.key,
-        source=prepared.source,
-        params=prepared.strategy.params,
-        scope=prepared.scope.model_dump(mode="json"),
-        requirements=asdict(prepared.requirements),
-        policy=prepared.policy_value,
-        data_provenance={},
-        artifact_dir=Path(settings.paths.result_dir) / "snapshots",
-        initial_cash=float(prepared.request["initial_cash"]),
-        request=prepared.request,
-    )
+    return adapters.prepared_snapshot(prepared, settings)
 
 
 def _task_error(detail: Any) -> dict[str, str]:
@@ -813,7 +801,7 @@ def _make_request_snapshot(
 
 
 def _safe_replay_context(value: Any) -> dict[str, Any]:
-    if not isinstance(value, dict) or set(value) != {
+    if not isinstance(value, dict) or set(value) - {"reference_versions"} != {
         "source_backtest_id",
         "mode",
         "accepted_changes",
@@ -869,7 +857,15 @@ def _safe_replay_context(value: Any) -> dict[str, Any]:
                 "reason": reason,
             }
         )
+    versions = value.get("reference_versions", {})
+    if not isinstance(versions, dict) or any(
+        not isinstance(key, str) or not re.fullmatch(r"(?:members|valuation|sw|tracking|all):[a-zA-Z0-9_.]+", key)
+        or not isinstance(digest, str) or not safe_hash.fullmatch(digest)
+        for key, digest in versions.items()
+    ):
+        raise ValueError("Invalid reference versions")
     return {
+        **({"reference_versions": dict(versions)} if versions else {}),
         "source_backtest_id": source_id,
         "mode": value["mode"],
         "accepted_changes": {"data": changes["data"], "source": changes["source"]},
@@ -1067,6 +1063,7 @@ def _validate_replay_observation(
     return _safe_replay_context(
         {
             "source_backtest_id": validation["source_backtest_id"],
+            "reference_versions": lineage.get("reference_versions", {}),
             "mode": "derived" if accepted_data or accepted_source else "exact",
             "accepted_changes": {"data": accepted_data, "source": accepted_source},
             "drift": drift,
@@ -1157,12 +1154,36 @@ def _make_task_snapshot(
         universe = request.get("universe")
         if isinstance(universe, list) and universe:
             snapshot["universe"] = universe
-    return _safe_snapshot(snapshot)
+    return _task_metadata(snapshot)
+
+
+def _task_metadata(snapshot: dict[str, Any]) -> dict[str, Any]:
+    """Keep progress records small. The linked experiment owns the full frozen inputs."""
+    public = _safe_snapshot(snapshot)
+
+    def compact(node: dict[str, Any]) -> None:
+        for key, value in list(node.items()):
+            if key in {"universe", "assets"} and isinstance(value, list) and len(value) > 128:
+                encoded = json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+                node[key + "_ref"] = {"count": len(value), "sha256": hashlib.sha256(encoded.encode()).hexdigest()}
+                del node[key]
+            elif isinstance(value, dict) and key != "params":
+                compact(value)
+
+    compact(public)
+    return public
 
 
 def _safe_snapshot(value: Any) -> dict[str, Any]:
     reasons: set[str] = set()
-    safe = _filter_public(value, reasons)
+    try:
+        safe = _filter_public(value, reasons)
+    except TaskValidationError:
+        return {
+            "schema_version": 1,
+            "request_metadata_status": "omitted_unsafe_fields",
+            "replayability": {"status": "incomplete", "reason_codes": ["unsafe_metadata_omitted"]},
+        }
     if not isinstance(safe, dict):
         return {"schema_version": 1}
     replayability = safe.get("replayability")
@@ -1171,30 +1192,12 @@ def _safe_snapshot(value: Any) -> dict[str, Any]:
         reason_codes.update(reasons)
         replayability["reason_codes"] = sorted(reason_codes)
         replayability["status"] = "incomplete"
-    accepted_source: bool | None = None
-    lineage = safe.get("lineage")
-    accepted_changes = lineage.get("accepted_changes") if isinstance(lineage, dict) else None
-    if isinstance(accepted_changes, dict) and type(accepted_changes.get("source")) is bool:
-        accepted_source = accepted_changes.pop("source")
-    try:
-        validated = validate_public_dict(safe, label="request_snapshot")
-        if accepted_source is not None:
-            validated["lineage"]["accepted_changes"]["source"] = accepted_source
-        return validated
-    except TaskValidationError:
-        # Request metadata must never make a valid calculation fail. Fall back to
-        # the stable public envelope if an adapter adds an unsupported value.
-        return {
-            "schema_version": 1,
-            "request_metadata_status": "omitted_unsafe_fields",
-            "replayability": {
-                "status": "incomplete",
-                "reason_codes": ["unsafe_metadata_omitted"],
-            },
-        }
+    return safe
 
 
 def _filter_public(value: Any, reasons: set[str], *, _path: tuple[str, ...] = ()) -> Any:
+    if len(_path) > 32:
+        raise TaskValidationError("Request metadata is nested too deeply")
     if isinstance(value, dict):
         output: dict[str, Any] = {}
         for key, item in value.items():
@@ -1208,9 +1211,7 @@ def _filter_public(value: Any, reasons: set[str], *, _path: tuple[str, ...] = ()
                 if item is not None and item != "":
                     reasons.add("raw_source_omitted")
                 continue
-            try:
-                validate_public_dict({key: None}, label="metadata")
-            except TaskValidationError:
+            if is_sensitive_key(key):
                 reasons.add("unsafe_metadata_omitted")
                 if "source" in re.sub(r"[^a-z0-9]", "", key.casefold()):
                     reasons.add("raw_source_omitted")
@@ -1231,7 +1232,7 @@ def _filter_public(value: Any, reasons: set[str], *, _path: tuple[str, ...] = ()
         return output
     if value is None or type(value) in {bool, int, float, str}:
         try:
-            validate_public_dict({"value": value}, label="metadata")
+            validate_public_scalar(value, label="metadata")
             return value
         except TaskValidationError:
             reasons.add("unsafe_metadata_omitted")

@@ -16,6 +16,7 @@ config/verification.toml
 /strategies/*
 !/strategies/0AMV_multidx.py
 !/strategies/b1-gate-v5.py
+!/strategies/blocks/
 /amv_bt/data/
 /amv_bt/.ts_token
 /amv_bt/ts_probe.py

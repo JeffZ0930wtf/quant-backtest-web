@@ -47,6 +47,10 @@ def normalize_security_code(asset_type: AssetType | str, input_text: str) -> str
     if value.startswith(prefix):
         value = value.split(":", 1)[1].strip()
 
+    # Accept exchange-qualified BSE listings from the stock master. Do not
+    # infer a new exchange for bare codes or expand the default trading scope.
+    if active_type == AssetType.STOCK and re.fullmatch(r"(?:[48]\d{5}|92\d{4})\.BJ", value):
+        return value
     match = _CODE_PATTERN.fullmatch(value)
     if match is None:
         raise ValueError(_code_format_message(active_type))

@@ -69,7 +69,7 @@ class RollingMean:
         total = self._sum + adjusted
         self._compensation_add = total - self._sum - adjusted
         self._sum = total
-        if bool(np.signbit(value)):
+        if math.copysign(1.0, value) < 0:
             self._negative += 1
         if value == self._previous:
             self._consecutive += 1
@@ -85,7 +85,7 @@ class RollingMean:
         total = self._sum + adjusted
         self._compensation_remove = total - self._sum - adjusted
         self._sum = total
-        if bool(np.signbit(value)):
+        if math.copysign(1.0, value) < 0:
             self._negative -= 1
 
 
@@ -183,6 +183,9 @@ class PctChange:
         self._filled.append(current)
         if current != current or previous != previous:
             return math.nan
+        if previous != 0.0:
+            return current / previous - 1.0
+        # Preserve IEEE 0/0 and signed-zero division without a per-bar error context.
         with np.errstate(divide="ignore", invalid="ignore"):
             return float(np.float64(current) / np.float64(previous) - 1.0)
 

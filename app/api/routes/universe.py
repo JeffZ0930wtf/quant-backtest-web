@@ -6,6 +6,9 @@
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 from fastapi import APIRouter, HTTPException, Query, Request
 
 from app.universe.pit import PitUniverse, normalize_date
@@ -52,7 +55,11 @@ async def universe_status(request: Request) -> dict[str, object]:
     coverage = universe.coverage()
     settings = request.app.state.settings
     data_dir = settings.paths.data_dir
-    from pathlib import Path
+    manifest = Path(data_dir) / "universe/pit/catalog.json"
+    if manifest.is_file():
+        facts = json.loads(manifest.read_text(encoding="utf-8")).get("stock_facts")
+        if facts:
+            coverage["stock_facts"] = {key: value for key, value in facts.items() if key != "sha256"}
 
     daily_root = Path(data_dir) / "stock" / "daily"
     local_count = len([p for p in daily_root.glob("code=*")]) if daily_root.exists() else 0
@@ -63,7 +70,7 @@ async def universe_status(request: Request) -> dict[str, object]:
             "ready": bool(coverage.get("has_basic")),
             "next_step": ""
             if coverage.get("has_basic")
-            else "先跑 python scripts/ingestion/build_universe.py",
+            else "先跑 python -m scripts.ingestion.sync_universes",
         }
     )
     return coverage

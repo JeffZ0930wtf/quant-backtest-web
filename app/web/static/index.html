@@ -3,17 +3,22 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="dark">
-  <meta name="qbw-build" content="20261214u">
+  <meta name="color-scheme" content="dark light">
+  <script>
+    try {
+      if (localStorage.getItem("qbw.theme") === "light") document.documentElement.dataset.theme = "light";
+    } catch {}
+  </script>
+  <meta name="qbw-build" content="20261216b">
   <title>qbw · 本地量化回测</title>
-  <link rel="stylesheet" href="/static/styles.css?v=20261214u">
-  <link rel="stylesheet" href="/static/workspaces.css?v=20261214u">
-  <link rel="stylesheet" href="/static/backtest.css?v=20261214u">
-  <link rel="stylesheet" href="/static/strategies.css?v=20261214u">
-  <link rel="stylesheet" href="/static/experiments.css?v=20261214u">
+  <link rel="stylesheet" href="/static/styles.css?v=20261216b">
+  <link rel="stylesheet" href="/static/workspaces.css?v=20261216b">
+  <link rel="stylesheet" href="/static/backtest.css?v=20261216b">
+  <link rel="stylesheet" href="/static/strategies.css?v=20261216b">
+  <link rel="stylesheet" href="/static/experiments.css?v=20261216b">
   <script src="/static/vendor/lightweight-charts/lightweight-charts.standalone.production.js" defer></script>
-  <script src="/static/consolidation.js?v=20261214u" defer></script>
-  <script src="/static/app.js?v=20261214u" defer></script>
+  <script src="/static/consolidation.js?v=20261216b" defer></script>
+  <script src="/static/app.js?v=20261216b" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main">跳到主要内容</a>
@@ -75,6 +80,13 @@
           <span class="badge" id="health-badge" data-tone="muted">服务状态 —</span>
           <span class="badge" id="data-badge" data-tone="muted">行情更新至 —</span>
           <span class="badge" id="scheduler-badge" data-tone="muted">自动更新 —</span>
+          <button type="button" id="theme-toggle" class="btn btn-sm" aria-label="切换到亮色模式">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+              <g class="theme-sun"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19m0-14-1.5 1.5m-11 11L5 19"/></g>
+              <path class="theme-moon" d="M20.7 14A9 9 0 0 1 10 3.3 9 9 0 1 0 20.7 14Z"/>
+            </svg>
+            <span id="theme-label">亮色</span>
+          </button>
         </div>
       </header>
 

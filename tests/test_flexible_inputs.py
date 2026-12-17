@@ -219,3 +219,62 @@ def test_lazy_bars_match_eager_prices_and_warmup_including_suspension(tmp_path, 
     cols = ["trade_date", "open", "high", "low", "close", "volume", "amount"]
     for key, frame in lazy.bar_source.load(list(lazy.bars)):
         pd.testing.assert_frame_equal(frame[cols], eager.bars[key][cols])
+
+
+def test_daily_session_index_is_incremental_and_uses_only_pinned_files(tmp_path, monkeypatch):
+    from app.market.input_providers.calendar_index import refresh_calendar_index
+    from app.market.input_providers.warehouse import WarehouseBars
+
+    store = warehouse(tmp_path)
+    settings = Settings(paths=PathSettings(data_dir=tmp_path))
+    request = DataRequirements(universe="all_a", bars=BarRequest(("close",), lookback=1))
+    raw = prepare_engine_data(request, scope(), settings)
+    assert refresh_calendar_index(tmp_path) == {"indexed": 3, "scanned": 3}
+    assert refresh_calendar_index(tmp_path)["scanned"] == 0
+    reads = []
+    old = WarehouseBars._dates
+
+    def observe(self, key):
+        reads.append(key)
+        return old(self, key)
+
+    monkeypatch.setattr(WarehouseBars, "_dates", observe)
+    cached = prepare_engine_data(request, scope(), settings)
+    assert not reads
+    for key in raw.bars:
+        pd.testing.assert_frame_equal(raw.bars[key], cached.bars[key])
+    path = store.daily_bars_path(B.asset_type, B.code)
+    replacement = pd.read_parquet(path).iloc[:-2]
+    replacement.to_parquet(path, index=False)
+    fresh = prepare_engine_data(request, scope(), settings)
+    assert reads == [B.key]
+    assert fresh.bars[B.key].trade_date.tolist() != cached.bars[B.key].trade_date.tolist()
+    with pytest.raises(RuntimeError, match="input changed"):
+        list(cached.bar_source.load([B.key]))
+    assert refresh_calendar_index(tmp_path) == {"indexed": 3, "scanned": 1}
+    reads.clear()
+    prepare_engine_data(request, scope(), settings)
+    assert not reads
+    next((tmp_path / "indexes").glob("*.npz")).write_bytes(b"incomplete")
+    prepare_engine_data(request, scope(), settings)
+    assert set(reads) == {A.key, B.key, C.key}
+
+
+def test_tiny_price_cache_evicts_related_state_and_can_reload(tmp_path, monkeypatch):
+    warehouse(tmp_path)
+    monkeypatch.setattr("app.backtest.engine.price_cache_budget", lambda: 1)
+
+    class Probe(DecisionStrategy):
+        def requirements(self):
+            return DataRequirements(universe="all_a", bars=BarRequest(("close",), lookback=1))
+
+        def on_close(self, ctx):
+            first = ctx.history(A, 1)
+            ctx.history(C, 1)
+            pd.testing.assert_frame_equal(first, ctx.history(A, 1))
+
+    engine = run(tmp_path, Probe())
+    assert list(engine._price_cache) == [A.key]
+    assert engine._price_bytes == engine._price_sizes[A.key]
+    assert engine.price_loads >= 3
+    assert C.key not in engine._close_indexes

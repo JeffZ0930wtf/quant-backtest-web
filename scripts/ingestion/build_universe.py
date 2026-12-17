@@ -40,12 +40,9 @@ if str(ROOT) not in sys.path:
 from app.core.config import get_settings  # noqa: E402
 from app.core.secrets import resolve_tushare_token  # noqa: E402
 from app.data.providers.tushare_provider import HttpTushareClient  # noqa: E402
+from app.data.stock_facts import fetch_stock_basic as load_stock_master  # noqa: E402
 
 _RATE_LOCK = threading.Lock()
-
-BASIC_FIELDS = (
-    "ts_code,symbol,name,area,industry,market,exchange,list_status,list_date,delist_date,is_hs"
-)
 
 
 def build_client() -> HttpTushareClient:
@@ -57,15 +54,7 @@ def build_client() -> HttpTushareClient:
 
 
 def fetch_stock_basic(client: HttpTushareClient) -> pd.DataFrame:
-    frames = []
-    for status in ("L", "D", "P"):
-        frame = client.query("stock_basic", list_status=status, fields=BASIC_FIELDS)
-        frame["list_status"] = status
-        frames.append(frame)
-        print(f"  stock_basic list_status={status}: {len(frame)} 行")
-    merged = pd.concat(frames, ignore_index=True)
-    merged = merged.sort_values("ts_code").reset_index(drop=True)
-    return merged
+    return load_stock_master(client.query)
 
 
 def fetch_namechange(

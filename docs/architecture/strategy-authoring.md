@@ -2,6 +2,84 @@
 
 策略源码只描述交易决策与组合结构。根目录 `strategies/<key>.py` 中的源码是可编辑版本；统一草稿由 `app/strategy_runtime/templates/decision_strategy.py.txt` 提供，使用 `GET /strategies/template/source?key=<合法key>` 获取。不要把模板复制到前端或其他文档，也不要把未保存草稿写成活动策略。
 
+## 从想法到完整策略
+
+先把研究问题写成可验证的条件，再决定哪些组件可以直接复用，哪些需要新写。每个组件只处理自己的输入和输出。完整策略在 `strategies/<key>.py` 明确组合关系、数据需求、调用顺序、冲突优先级及成交反馈。
+
+| 阶段 | 目录 | 本项目的例子 |
+| --- | --- | --- |
+| 市场择时 | `strategies/blocks/market/` | `amv.py` 判断开关闸，`opening_bias.py` 判断首次开闸的规模，`valuation.py` 用 PE、PE TTM、PB 判断准入 |
+| 标的池 | `strategies/blocks/universe/` | 指数研究、代表 ETF、历史成分股、行业和按日期生效的名单 |
+| 标的筛选 | `strategies/blocks/selection/` | B1 候选、指数均线、排序抽样 |
+| 持仓管理 | `strategies/blocks/portfolio/` | `entry/` 买入、`holding/` 持有、`exit/` 退出、`allocation/` 仓位和轮动 |
+
+### 用历史标的池和估值构建决策
+
+在 `requirements()` 中声明数据，按需要组合。以下例子以沪深 300 的估值判断市场，以两个指数成分的并集与申万电子行业的交集作为选股范围。估值基准无需加入可交易范围。
+
+```python
+from app.backtest.data import BarRequest, DataRequirements, PoolRequest
+
+def requirements(self):
+    return DataRequirements(
+        universe="all_a", bars=BarRequest(("close",), lookback=60),
+        valuation_indices=("000300.SH",),
+        pools=(PoolRequest("focus", "(members:000300.SH | members:000905.SH) & sw:801080.SI", "weekly"),),
+    )
+
+def market_timing(self, ctx):
+    row = ctx.valuation("000300.SH")
+    return bool(row and row.pe_ttm and 0 < row.pe_ttm <= self.params["pe_max"])
+
+def direction(self, ctx, market):
+    return ctx.universe("focus")
+```
+
+示例需要在参数中声明 `pe_max`。正式策略还应说明数据有效期。现有两份策略复用 `ValuationGate`，可选择静态 PE、滚动 PE、PB 或两项同时满足。默认关闭。开启后只限制新仓和信号补仓，已有仓位继续按原规则持有、调仓或退出。阈值只属于策略。其他基本面指标仍可按 `FeatureRequest`、`FinancialRequest` 声明，通过带可见时间的横截面或历史序列交给择时组件。
+
+- `ctx.universe(name)` 返回不可变集合，元素是带资产类型的代码。传 `as_of` 可回看本次模拟中已经历的日期。空集表示无人入选，不能降级为全市场。
+- `on_universe_changed(ctx, change)` 可在开盘撮合前处理 `added` 与 `removed`。回调中所有池均已切换到本期。`ctx.universe_change(name)` 无变化时返回 `None`。持仓和挂单的处理由主策略决定。
+- `members:000300.SH` 查询指数成分，`sw:801080.SI` 查询申万行业，`tracking:000300.SH` 查询已核对的代表 ETF。支持 `all:stock`、`all:etf`、`all:index` 和单标的代码。运算符 `&`、`-` 同级且先于 `|`，可用括号指定顺序。成员资格与本地行情覆盖相互独立，实际交易仍须在已声明的行情范围内。
+- 按日、周、月更新对应 `daily`、`weekly`、`monthly`，首次取模拟首日快照。仅在策略有信号时选股，可以直接在信号分支内查询。旧版 `direction` 导入保留兼容，新增组件存入 `universe`。
+
+[数据覆盖、版本及时间口径](contracts.md#历史标的池与基本面时间规则) 属于通用执行契约。
+
+### 增加和替换一个买点
+
+假设已有候选池，只想试验「当日收盘高于昨日收盘才准买」。在 `strategies/blocks/portfolio/entry/close_up.py` 单独实现这个函数即可。
+
+```python
+def allow_entry(ctx, asset):
+    bars = ctx.history(asset, bars=2)
+    if len(bars) < 2 or str(bars.iloc[-1]["trade_date"]) != ctx.trade_date:
+        return False
+    return bool(bars.iloc[-1]["close"] > bars.iloc[-2]["close"])
+```
+
+1. 先用上涨、平盘、下跌、当日停牌和历史不足的样本单独测试这个函数。
+2. 在策略仓库另存 B1 副本。在主文件顶部用 `from strategies.blocks.portfolio.entry.close_up import allow_entry` 替换原买点导入。在策略的 `allow_entry` 中调用 `allow_entry(ctx, row["asset"])`。
+3. 移除副本中原买点的 `ENTRY_MA` 控件和 `entry_ma` 参数、校验及回看窗口引用，保留其他组件需要的预热长度。另存产生的参数字典也要同步。检查新买和补仓都经过新买点，持有与退出逻辑仍然独立。
+4. 如果只改买点，使用同一日期、复权、资金、执行环境和抽样种子比较新旧回测。记录所有主动改变的交易规则。
+
+可复用组件在自己的文件定义 `Controls`，由主文件中的 `compose` 按顺序汇总默认值和前端字段。同名参数会提示冲突。组件的运行状态应在每次策略实例化时创建。是否补回、退出和入场同时触发的顺序等由主策略明确决定。例如何时优先执行峰值止损，见 `0AMV_multidx.py` 的 `manage_positions`。
+
+### 导入、快照和发布
+
+使用合法的 Python 模块名，在文件顶部用绝对路径 `from strategies.blocks.<路径> import <名称>` 明确导入。支持别名和组件之间的依赖。不要用星号、动态导入、相对导入或在函数中临时加载其他组件。四个目录的 `__init__.py` 保留原有副本的导入入口。下划线开头的文件提供内部公共函数。
+
+`loader.available_blocks()` 按目录列出模块，不执行模块代码。回测时递归保存实际导入的依赖，每个依赖只打包一次，循环依赖会报告路径。修改共享组件会影响所有引用它的策略以后的运行。要对比新旧逻辑，应先新建组件文件，只修改实验副本的引用。历史运行仍使用当时的快照。
+
+新建文件后不需要在加载器或发布工具登记名称。正式部署时将新增的 Python 文件纳入受管源码清单，仍须校验版本、测试并演练回滚。前端策略仓库继续编辑完整策略，组件源码目前在文件目录中维护。
+
+### 手写、辅助起草与独立复核
+
+手写模板和未来的辅助起草共用 `SourceDraft`。接口见 `app/strategy_runtime/authoring.py`。本版本没有接入模型、联网调用或自动改写。
+
+- `DraftAssistant.propose` 接收研究目标、当前草稿和选用的组件，返回可编辑草稿。草稿可以是新组件，也可以是完整策略。
+- `loader.prepare_review` 只解析可编辑主文件和它静态引用的本地组件，保留源码、调用者显式提供的参数与执行假设。准备材料无需运行策略。已有的策略校验会执行 Python 源码，不能把它当作不受信任代码的隔离环境。
+- `StrategyReviewer.review` 只返回风险或冲突清单。每条包含定位、触发条件、影响、现有处理规则、建议和待确认的问题。规则不明确时明确标记，交由研究者裁决。例如减仓与补仓同日出现，应明确当日是否允许买回、何时重新检查入场资格。
+- 研究者确认后自行采用建议，重新校验、保存和回测。起草与复核均不授予修改文件或发起回测的权限。
+
 ## 策略与环境的边界
 
 策略实现 `DecisionStrategy`，声明 `key`、`label`、业务 `default_params`、`requirements()` 和 `books()`。`books()` 返回有序 `tuple[BookSpec, ...]`，描述策略逻辑分账；它不定义费用、结算、整手、缺少行情或期末处理。低层 `BacktestEngine.run` 必须收到完整 `execution_policy`；prepare/run 服务先解析引擎默认环境或历史保存环境，再应用当次覆盖，最后组合策略 books。
@@ -84,8 +162,8 @@ def select_candidates(self, ctx):
 
 ## 当前线上策略
 
-- `0AMV_multidx`：`requirements()` 声明 sleeves 对应的仓库日线与 AMV 序列；固定组合不做候选筛选。收盘 AMV 入场条件为单日涨幅达到 `entry_threshold`，或两日合计达到它且当日达到 `entry_floor`。退出顺序为 AMV 单日跌幅阈值、两日跌幅阈值、AMV 均线跌破；另以持有期间最高已观察收盘价计算 `peak_stop`。AMV 单日/两日和峰值止损在 `same_close` 卖出，均线退出通常 `next_open`；若均线退出与峰值止损同时满足，该标的按峰值止损 `same_close`。全都显式使用 `DAY`。`none` 为 sleeve 独立分账；`daily` 在 `main` 分账提交完整目标权重。当日有实际退出成交后，重新入场/组合目标延到 `next_open`。详细逻辑、反馈与参数见活动源码模块说明。
-- `b1-gate-v5`：`requirements()` 声明 AMV、仓库日线、B1 名单及按参数需要的 ST/流通市值特征。只读候选按分数降序、代码升序，要求当日收盘价和成交量为正，涨跌幅落在闭区间 [−2%, +2%] 内，并按设置检查 ST 与流通市值。补仓复用完整的入场检查，当日卖出或减仓的标的不得当日补回。gate 打开后按 `max_positions`、持仓及待入场槽位和 `Random(f"{seed}:{trade_date}")` 抽样，新入场使用 `same_close`、`DAY`。AMV 全退出高于个股退出；个股止损须连续两次收盘超过亏损阈值才确认，随后按代码顺序检查可选放量跌、影线阶段减仓、白线两日减仓、黄线两日全退和持有期限。AMV `full` 模式全退；`trim` 模式可按 `amv_stop` 全退或按 AMV 均线半减；`amv_fast_ma` 是独立的一次性收盘半减。普通个股退出和分段减仓为 `same_close`，AMV full exit 由 `amv_exit_timing` 映射到 `next_open` / `next_close`；当 `amv_liquidate=true` 时，宽兼容开关 `amv_crash_same_day` 会把任一 AMV 退出改成 `same_close` 全退。white 减仓成交并重新满足入场条件后，才允许按原槽位补仓。目标比例按运行环境归一：shadow/white 减仓在不足一手时可全清，AMV 半减不允许因取整而全清。订单都用 `DAY`。详细阶段状态及阈值见活动源码模块说明。
+- `0AMV_multidx`：`requirements()` 声明 sleeves 对应的仓库日线与 AMV 序列；固定组合默认全部通过，可用 `selection_ma` 对入场候选增加均线条件。收盘 AMV 入场条件为单日涨幅达到 `entry_threshold`，或两日合计达到它且当日达到 `entry_floor`。退出顺序为 AMV 单日跌幅阈值、两日跌幅阈值、AMV 均线跌破；另以持有期间最高已观察收盘价计算 `peak_stop`。AMV 单日/两日和峰值止损在 `same_close` 卖出，均线退出通常 `next_open`；若均线退出与峰值止损同时满足，该标的按峰值止损 `same_close`。全都显式使用 `DAY`。`none` 为 sleeve 独立分账；`daily` 在 `main` 分账提交完整目标权重。当日有实际退出成交后，重新入场/组合目标延到 `next_open`。各规则与参数说明见主文件引用的组件。
+- `b1-gate-v5`：`requirements()` 声明 AMV、仓库日线、B1 名单及按参数需要的 ST/流通市值特征。只读候选按分数降序、代码升序，要求当日收盘价和成交量为正，涨跌幅落在闭区间 [−2%, +2%] 内，并按设置检查 ST 与流通市值。补仓复用完整的入场检查，当日卖出或减仓的标的不得当日补回。gate 打开后按 `max_positions`、持仓及待入场槽位和 `Random(f"{seed}:{trade_date}")` 抽样，新入场使用 `same_close`、`DAY`。AMV 全退出高于个股退出；个股止损须连续两次收盘超过亏损阈值才确认，随后按代码顺序检查可选放量跌、影线阶段减仓、白线两日减仓、黄线两日全退和持有期限。AMV `full` 模式全退；`trim` 模式可按 `amv_stop` 全退或按 AMV 均线半减；`amv_fast_ma` 是独立的一次性收盘半减。普通个股退出和分段减仓为 `same_close`，AMV full exit 由 `amv_exit_timing` 映射到 `next_open` / `next_close`；当 `amv_liquidate=true` 时，宽兼容开关 `amv_crash_same_day` 会把任一 AMV 退出改成 `same_close` 全退。white 减仓成交并重新满足入场条件后，才允许按原槽位补仓。目标比例按运行环境归一：shadow/white 减仓在不足一手时可全清，AMV 半减不允许因取整而全清。订单都用 `DAY`。详细的状态转换和阈值见持仓管理组件。
 
 ### 参数单位速查
 

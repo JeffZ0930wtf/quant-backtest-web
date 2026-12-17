@@ -7,6 +7,7 @@ import pandas as pd
 from app.data.storage.duckdb_market_data import DuckDBMarketData
 from app.market.scope import AssetRef, AssetType
 from app.universe.models import UniverseDefinition, UniverseResult
+from app.universe.pit import PitUniverse
 
 
 @dataclass(frozen=True)
@@ -35,8 +36,15 @@ class UniverseService:
 
         data = self.market_data.stock_basic()
         raw_count = len(data)
-        filtered = self._apply_stock_basic_filters(data, universe)
         warnings: list[str] = []
+        store = self.market_data.store
+        if store.stock_basic_read_path != store.stock_basic_path:
+            snapshot = PitUniverse.from_dir(store.base_dir).codes_as_of(
+                trade_date, exclude_st=universe.exclude_st, exclude_suspended=False
+            )
+            data = data[data.ts_code.isin(snapshot.codes)]
+            warnings.extend(snapshot.warnings)
+        filtered = self._apply_stock_basic_filters(data, universe)
 
         if universe.local_data_only:
             before = len(filtered)

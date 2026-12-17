@@ -538,12 +538,12 @@ def test_b1_shadow_stage_advances_only_after_fill_not_rejection() -> None:
     assert first["reason"] == "shadow_bear"
     assert first["timing"] == "same_close"
     assert first["tif"] == "DAY"
-    assert strategy._positions[asset.key].shadow_stage == 0
+    assert strategy.orders.positions[asset.key].shadow_stage == 0
     strategy.on_order(ctx, _order_view(
         ctx, order_id=first["order_id"], asset=asset.key, side="sell",
         reason="shadow_bear", status="rejected",
     ))
-    assert strategy._positions[asset.key].shadow_stage == 0
+    assert strategy.orders.positions[asset.key].shadow_stage == 0
 
     ctx2 = _RecordingContext(dates[61], bars, amv, [position])
     strategy.on_close(ctx2)
@@ -560,7 +560,7 @@ def test_b1_shadow_stage_advances_only_after_fill_not_rejection() -> None:
             event_time=EventTime(dates[61], "close", 2),
         ),
     )
-    assert strategy._positions[asset.key].shadow_stage == 2
+    assert strategy.orders.positions[asset.key].shadow_stage == 2
 
 
 def test_b1_white_rearm_waits_for_fill_and_readds_from_current_selection() -> None:
@@ -597,13 +597,13 @@ def test_b1_white_rearm_waits_for_fill_and_readds_from_current_selection() -> No
     assert first["reason"] == "white_trim"
     assert first["timing"] == "same_close"
     assert not [command for command in ctx.commands if command["kind"] == "buy"]
-    assert not strategy._positions[asset.key].rearm
-    assert strategy._positions[asset.key].below_white >= 2
+    assert not strategy.orders.positions[asset.key].rearm
+    assert strategy.orders.positions[asset.key].below_white >= 2
     strategy.on_order(ctx, _order_view(
         ctx, order_id=first["order_id"], asset=asset.key, side="sell",
         reason="white_trim", status="rejected",
     ))
-    assert not strategy._positions[asset.key].rearm
+    assert not strategy.orders.positions[asset.key].rearm
 
     ctx2 = _RecordingContext(
         dates[22], bars, amv,
@@ -624,7 +624,7 @@ def test_b1_white_rearm_waits_for_fill_and_readds_from_current_selection() -> No
             event_time=EventTime(dates[22], "close", 2),
         ),
     )
-    assert strategy._last_sell_dates[asset.key] == dates[22]
+    assert strategy.orders.last_sell_dates[asset.key] == dates[22]
     assert not [command for command in ctx2.commands if command["kind"] == "buy"]
 
     strategy._gate_open = True
@@ -689,11 +689,11 @@ def test_b1_readd_requires_open_gate_and_full_current_day_candidate_filters(
         _RecordingContext(dates[0], bars, amv),
         FillView(asset.key, "main", "buy", dates[0], 10.0, 900.0, 0.0, "fixture", 900.0),
     )
-    strategy._positions[asset.key].rearm = True
-    strategy._last_sell_dates[asset.key] = dates[1]
+    strategy.orders.positions[asset.key].rearm = True
+    strategy.orders.last_sell_dates[asset.key] = dates[1]
     strategy._gate_open = True
     if case == "pending_sell":
-        strategy._pending_sales["unfilled-trim"] = {
+        strategy.orders.pending_sales["unfilled-trim"] = {
             "asset": asset.key,
             "reason": "white_trim",
             "timing": "same_close",
@@ -730,7 +730,7 @@ def test_b1_next_close_full_sell_blocks_same_day_reentry_but_allows_next_day() -
     position = PositionView(asset.key, "main", 900.0, 900.0, 10.0, 10.0, dates[0], 10.0, 10.0)
     fill_ctx = _RecordingContext(dates[1], bars, amv, [position])
     order_id = "next-close-full-exit"
-    strategy._pending_sales[order_id] = {
+    strategy.orders.pending_sales[order_id] = {
         "asset": asset.key,
         "reason": "amv_stop",
         "timing": "next_close",
@@ -752,7 +752,7 @@ def test_b1_next_close_full_sell_blocks_same_day_reentry_but_allows_next_day() -
             event_time=EventTime(dates[1], "close", 0),
         ),
     )
-    assert strategy._last_sell_dates[asset.key] == dates[1]
+    assert strategy.orders.last_sell_dates[asset.key] == dates[1]
 
     same_day = _RecordingContext(
         dates[1], bars, amv,

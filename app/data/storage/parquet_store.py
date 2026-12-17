@@ -125,8 +125,13 @@ class MarketDataStore:
     ) -> BatchWriteResult:
         return self.upsert_daily_basic_batch(data, overwrite=overwrite)
 
+    @property
+    def stock_basic_read_path(self) -> Path:
+        current = self.base_dir / "universe" / "stock_basic.parquet"
+        return current if current.is_file() else self.stock_basic_path
+
     def has_stock_basic(self) -> bool:
-        return self.stock_basic_path.exists()
+        return self.stock_basic_read_path.exists()
 
     def has_trade_calendar(self, exchange: str = "SSE") -> bool:
         return self.trade_calendar_path(exchange).exists()

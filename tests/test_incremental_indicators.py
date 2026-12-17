@@ -212,8 +212,8 @@ def test_b1_position_history_reads_only_new_rows_after_initial_indicator_state()
 
 
 def test_b1_incremental_position_indicators_match_full_pandas_recipe_across_chunks() -> None:
-    strategy_class = _b1_strategy_class()
-    module = sys.modules[strategy_class.__module__]
+    from strategies.blocks.portfolio.exit.b1_indicators import PositionIndicatorState
+
     dates = pd.bdate_range("2024-01-01", periods=132).strftime("%Y%m%d").tolist()
     close = 10.0 + np.arange(len(dates), dtype=float) / 100.0
     close[[7, 8, 51, 99]] = np.nan
@@ -232,7 +232,7 @@ def test_b1_incremental_position_indicators_match_full_pandas_recipe_across_chun
         }
     )
 
-    state = module._PositionIndicatorState()
+    state = PositionIndicatorState()
     observed: list[dict[str, object]] = []
     for start, end in ((0, 37), (37, 91), (91, len(history))):
         for index in range(start, end):

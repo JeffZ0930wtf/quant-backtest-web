@@ -37,6 +37,14 @@ class PinnedFile:
                 "size": size, "mtime_ns": modified, "file_version": list(self.version)}
 
 
+def read_dates(pinned: PinnedFile) -> list:
+    with pq.ParquetFile(pinned.path) as file:
+        column = file.read(columns=["trade_date"], use_threads=False)["trade_date"]
+        dates = column.to_pandas(use_threads=False).tolist()
+    pinned.check()
+    return dates
+
+
 def read_batch(keys: list[str], read: Callable) -> Iterator:
     """Bound concurrent file reads and preserve request order, including exceptions."""
     if len(keys) < 2:
@@ -65,26 +73,31 @@ class WarehouseBars:
         self.canonical: set[str] = set()
 
     def _dates(self, key: str) -> list:
-        pinned = self.files[key]
-        with pq.ParquetFile(pinned.path) as file:
-            column = file.read(columns=["trade_date"], use_threads=False)["trade_date"]
-            dates = column.to_pandas(use_threads=False).tolist()
-        pinned.check()
-        return dates
+        return read_dates(self.files[key])
 
-    def calendars(self, report: Callable[[str], None]) -> dict[str, pd.DataFrame]:
+    def calendars(self, report: Callable[[str], None], *, directory: Path | None = None) -> dict[str, pd.DataFrame]:
+        from app.market.input_providers.calendar_index import CalendarIndex
+
+        index = CalendarIndex.open(directory) if directory else None
+        segments = {key: index.lookup(key, pinned) if index else None for key, pinned in self.files.items()}
+        missing = [key for key, segment in segments.items() if segment is None]
+        raw = read_batch(missing, self._dates)
         calendars = {}
         keys = list(self.files)
         tokens = {}
-        for i, (key, values) in enumerate(zip(keys, read_batch(keys, self._dates)), 1):
-            # Intern validated dates across the universe instead of parsing each row.
-            for value in set(values).difference(tokens):
-                tokens[value] = normalize_daily_date(value)
-            dates = sorted(map(tokens.__getitem__, values))
-            if dates == values:
+        for i, key in enumerate(keys, 1):
+            if segments[key] is not None:
+                dates = index.tokens.take(segments[key]).tolist()
                 self.canonical.add(key)
+            else:
+                values = next(raw)
+                for value in set(values).difference(tokens):
+                    tokens[value] = normalize_daily_date(value)
+                dates = sorted(map(tokens.__getitem__, values))
+                if dates == values:
+                    self.canonical.add(key)
             end = bisect_right(dates, self.scope.end_date) if self.scope.end_date else len(dates)
-            if len(set(dates[:end])) != end:
+            if segments[key] is None and len(set(dates[:end])) != end:
                 raise ValueError(f"daily input for {key} has duplicate bar dates")
             start = 0
             if self.scope.start_date:
@@ -96,7 +109,7 @@ class WarehouseBars:
         return calendars
 
     def _read(self, key: str) -> pd.DataFrame:
-        from app.market.strategy_inputs import _normalize_bars
+        from app.market.strategy_inputs import _normalize_bars, _with_volume_column
 
         pinned = self.files[key]
         pinned.check()
@@ -107,12 +120,13 @@ class WarehouseBars:
             raw = file.read(columns=columns, use_threads=False).to_pandas(use_threads=False)
         pinned.check()
         start, end = self.windows[key]
+        raw = _with_volume_column(raw)
         # A normal warehouse file already has sorted, validated, numeric day bars.
         # The calendar scan did the expensive per-day validation for this version.
         required = ("open", "high", "low", "close")
         if (key in self.canonical and "volume" in raw and all(name in raw for name in required)
                 and all(pd.api.types.is_numeric_dtype(raw[c]) for c in raw if c != "trade_date")):
-            frame = raw.drop(columns=["vol"], errors="ignore")
+            frame = raw.drop(columns=["vol"]) if "vol" in raw else raw
         else:
             frame = _normalize_bars(raw, key)
         # Match the original adjustment anchor, including forward-filled factors

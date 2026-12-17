@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 from copy import deepcopy
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
+from time import perf_counter
 from typing import Any, Callable
 
 from app.backtest.analysis import analyze_trades
+from app.backtest.worker import needs_worker, run_worker
 from app.backtest.data import DataRequirements, EngineData
 from app.backtest.engine import BacktestEngine
 from app.backtest.orders import ExecutionPolicy
@@ -42,6 +44,7 @@ class AdapterContext:
     source_guard: dict[str, Any] | None = None
     source_guard_observation: dict[str, Any] | None = None
     _progress: Callable[[int, int | None, str], None] | None = None
+    runtime_stats: dict[str, Any] | None = None
 
     def begin_backtest(
         self,
@@ -94,73 +97,76 @@ def run_unified(
     if configuration is not None:
         raise ExecutionError(410, {"detail": "Saved configuration execution is retired; select an active strategy source"})
     prepared = context.prepared_settings or prepare_run_settings(payload, context.settings)
-    strategy = prepared.strategy
-    key = prepared.key
-    source = prepared.source
-    requirements = prepared.requirements
-    policy = prepared.execution_policy
-    serialized_policy = prepared.policy_value
-    scope = prepared.scope
-    normalized_request = prepared.request
-    initial_cash = float(normalized_request["initial_cash"])
-    artifact_dir = Path(context.settings.paths.result_dir) / "snapshots"
-    snapshot = create_run_snapshot(
-        key=key,
-        source=source,
-        params=strategy.params,
-        scope=scope.model_dump(mode="json"),
-        requirements=asdict(requirements),
-        policy=serialized_policy,
-        data_provenance={},
-        artifact_dir=artifact_dir,
-        initial_cash=initial_cash,
-        request=normalized_request,
-    )
+    snapshot = prepared_snapshot(prepared, context.settings)
     lineage = context.request_snapshot.get("lineage")
     if isinstance(lineage, dict):
         snapshot["lineage"] = lineage
-    context.begin_backtest(
-        key,
-        scope.model_dump(mode="json"),
-        request_snapshot=snapshot,
+    context.begin_backtest(prepared.key, snapshot["scope"], request_snapshot=snapshot)
+    if needs_worker(prepared.requirements):
+        return run_worker(context, prepared)
+    return execute_prepared(context, prepared)
+
+
+def prepared_snapshot(
+    prepared: ResolvedRunSettings, settings: Settings, *,
+    requirements: DataRequirements | None = None, provenance: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """One schema for queued, opened and fully resolved requests."""
+    identities = (provenance or {}).get("input_identities", {})
+    return create_run_snapshot(
+        key=prepared.key,
+        source=prepared.source,
+        params=prepared.strategy.params,
+        scope=prepared.scope.model_dump(mode="json"),
+        requirements=asdict(requirements or prepared.requirements),
+        policy=prepared.policy_value,
+        data_provenance=provenance or {},
+        input_identities=identities if isinstance(identities, (dict, list)) else {},
+        helper_identities=_helper_identities(requirements) if requirements is not None else {},
+        artifact_dir=Path(settings.paths.result_dir) / "snapshots",
+        initial_cash=float(prepared.request["initial_cash"]),
+        request=prepared.request,
     )
 
+
+def execute_prepared(context: AdapterContext, prepared: ResolvedRunSettings) -> dict[str, Any]:
+    """The same data, decision and execution path runs locally and in a bounded worker."""
+    start = perf_counter()
+    strategy = prepared.strategy
+    scope = prepared.scope
+    requirements = prepared.requirements
+    lineage = context.request_snapshot.get("lineage")
+    if isinstance(lineage, dict) and lineage.get("reference_versions"):
+        requirements = replace(requirements, reference_versions=tuple(sorted(lineage["reference_versions"].items())))
+    initial_cash = float(prepared.request["initial_cash"])
     progress = context.report_progress if context._progress is not None else None
     if progress is None:
         data = prepare_engine_data(requirements, scope, context.settings)
     else:
         data = prepare_engine_data(requirements, scope, context.settings, progress=progress)
+    ready = perf_counter()
     provenance = data.provenance if isinstance(data.provenance, dict) else {}
-    input_identities = provenance.get("input_identities", {})
-    snapshot = create_run_snapshot(
-        key=key,
-        source=source,
-        params=strategy.params,
-        scope=scope.model_dump(mode="json"),
-        requirements=asdict(requirements),
-        policy=serialized_policy,
-        data_provenance=provenance,
-        input_identities=input_identities if isinstance(input_identities, (dict, list)) else {},
-        helper_identities=_helper_identities(requirements),
-        engine_identity="app.backtest.engine.BacktestEngine",
-        artifact_dir=artifact_dir,
-        initial_cash=initial_cash,
-        request=normalized_request,
-    )
+    snapshot = prepared_snapshot(prepared, context.settings, requirements=requirements, provenance=provenance)
     if isinstance(lineage, dict):
         snapshot["lineage"] = lineage
     context.update_request_snapshot(snapshot)
 
     engine_options: dict[str, Any] = {
         "initial_cash": initial_cash,
-        "execution_policy": policy,
+        "execution_policy": prepared.execution_policy,
     }
     if progress is not None:
         engine_options["progress"] = progress
-    result = BacktestEngine().run(strategy, data, scope, **engine_options)
+    engine = BacktestEngine()
+    run_start = perf_counter()
+    result = engine.run(strategy, data, scope, **engine_options)
+    run_end = perf_counter()
     result_payload = result.to_dict()
     _enrich_result_payload(result_payload, scope)
     result_payload["trade_analysis"] = analyze_trades(result.trades)
+    if context.runtime_stats is not None:
+        context.runtime_stats.update(prepare_seconds=ready - start, engine_seconds=run_end - run_start,
+                                     price_loads=engine.price_loads, price_cache_bytes=engine.price_budget)
     return result_payload
 
 

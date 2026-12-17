@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import duckdb
+import numpy as np
 import pandas as pd
 import pyarrow.parquet as pq
 
@@ -16,6 +17,15 @@ def _quote_identifier(name: str) -> str:
     return '"' + name.replace('"', '""') + '"'
 
 
+def _adjustment_factors(data: pd.DataFrame) -> np.ndarray:
+    if "adj_factor" not in data:
+        return np.ones(len(data), dtype=float)
+    factors = data["adj_factor"].to_numpy(dtype=float, na_value=np.nan, copy=False)
+    if np.isnan(factors).any():
+        factors = pd.Series(factors, copy=False).ffill().bfill().fillna(1.0).to_numpy()
+    return factors
+
+
 def _apply_adjustment(
     data: pd.DataFrame,
     adjust_mode: AdjustMode,
@@ -25,29 +35,29 @@ def _apply_adjustment(
     if "close" not in data.columns:
         return data
 
-    result = data.copy()
-    raw_close = result["close"].astype(float)
-    if "adj_factor" in result.columns:
-        factor = result["adj_factor"].astype(float).ffill().bfill()
-    else:
-        factor = pd.Series(1.0, index=result.index)
-    factor = factor.fillna(1.0)
-
+    factors = _adjustment_factors(data)
     anchor = 1.0
-    if adjust_mode is AdjustMode.QFQ and not factor.empty:
-        last_factor = float(factor.iloc[-1])
-        anchor = last_factor if math.isfinite(last_factor) and last_factor != 0 else 1.0
+    if adjust_mode is AdjustMode.QFQ and len(factors):
+        last = float(factors[-1])
+        if math.isfinite(last) and last != 0.0:
+            anchor = last
 
-    for column in ("open", "high", "low", "close"):
-        if column in result.columns:
-            result[column] = result[column].astype(float) * factor / anchor
-    result["raw_close"] = raw_close
-
-    if requested_fields is not None:
-        keep = set(requested_fields) | {"raw_close", "close"}
-        result = result[[column for column in result.columns if column in keep]]
-
-    return result
+    # Project first. Keep multiply-then-divide order for bitwise parity at signal thresholds.
+    keep = None if requested_fields is None else set(requested_fields) | {"close", "raw_close"}
+    raw_close = data["close"].to_numpy(dtype=float, na_value=np.nan, copy=True)
+    columns = {}
+    for name in data.columns:
+        if keep is not None and name not in keep:
+            continue
+        if name == "raw_close":
+            columns[name] = raw_close
+        elif name in ("open", "high", "low", "close"):
+            prices = raw_close if name == "close" else data[name].to_numpy(dtype=float, na_value=np.nan, copy=False)
+            columns[name] = prices * factors / anchor
+        else:
+            columns[name] = data[name].array.copy()
+    columns["raw_close"] = raw_close
+    return pd.DataFrame(columns, index=data.index, copy=False)
 
 
 @dataclass(frozen=True)
@@ -55,7 +65,7 @@ class DuckDBMarketData:
     store: MarketDataStore
 
     def stock_basic(self, *, fields: list[str] | None = None) -> pd.DataFrame:
-        return self._select_from_parquet(self.store.stock_basic_path, fields=fields)
+        return self._select_from_parquet(self.store.stock_basic_read_path, fields=fields)
 
     def trade_calendar(
         self,

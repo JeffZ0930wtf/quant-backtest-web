@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Query
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict
 
+from app.core.config import get_settings
+from app.universe.catalog import catalog as reference_catalog
 from app.strategy_runtime import catalog, loader
-from app.strategy_runtime.template import generate_strategy_template
+from app.strategy_runtime.template import new_strategy_draft
 
 
 router = APIRouter(tags=["backtest"])
@@ -36,7 +39,21 @@ class ValidateIn(BaseModel):
 
 @router.get("/strategies")
 def strategies_list() -> dict[str, Any]:
-    return {"strategies": catalog.list_strategies()}
+    strategies = catalog.list_strategies()
+    settings = get_settings()
+    entries = reference_catalog(Path(settings.project_root) / settings.paths.data_dir)
+    choices = {}
+    for key, entry in entries.items():
+        kind, code = key.split(":", 1)
+        if kind not in {"members", "valuation", "sw"}:
+            continue
+        level = entry["level"] + " · " if kind == "sw" else ""
+        choices.setdefault(kind, []).append({"value": code, "label": f"{level}{entry['label']} · {code}"})
+    for strategy in strategies:
+        for field in strategy.get("ui", {}).get("parameters", {}).values():
+            if isinstance(field, dict) and field.get("catalog") in choices:
+                field["options"] = sorted(choices[field["catalog"]], key=lambda x: x["label"])
+    return {"strategies": strategies}
 
 
 @router.post("/strategies")
@@ -69,7 +86,8 @@ def strategies_validate(body: ValidateIn) -> Any:
 @router.get("/strategies/template/source")
 def strategies_template(key: str = Query(...)) -> Any:
     try:
-        return {"key": loader._validated_key(key), "source": generate_strategy_template(key)}
+        draft = new_strategy_draft(key)
+        return {"key": draft.name, "source": draft.source}
     except ValueError as exc:
         return JSONResponse(status_code=400, content={"detail": str(exc)})
 

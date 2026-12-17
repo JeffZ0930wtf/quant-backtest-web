@@ -515,8 +515,34 @@ def _daily_update(
     b1_stage = None
     b1_outputs: list[str] = []
     if not options["skip_bars"] and stock_stage["failed"] == 0:
+        from app.market.input_providers.calendar_index import refresh_calendar_index
+
+        try:
+            payload["calendar_index"] = refresh_calendar_index(store.base_dir)
+        except Exception as exc:
+            errors.append(_safe_item_error("calendar_index", type(exc).__name__))
         b1_stage, b1_errors, b1_outputs = _refresh_b1_panel(store, progress)
         errors.extend(b1_errors)
+
+    reference_stage = None
+    if (not prerequisite_failed and not options["skip_bars"]
+            and (store.base_dir / "universe/pit/catalog.json").is_file()):
+        from app.data.reference_sync import sync_references
+
+        gate = _RateGate(3)
+        progress(0, 1, "更新上市退市、ST 变更、历史标的池与估值")
+        try:
+            today = pd.Timestamp.now(tz="Asia/Shanghai").strftime("%Y%m%d")
+            count = sync_references(store.base_dir, lambda api, **kw: _query(provider, api, gate=gate, **kw), today)
+            metadata = json.loads((store.base_dir / "universe/pit/catalog.json").read_text(encoding="utf-8"))
+            payload["references"] = {"sources": count, "stock_facts": metadata["stock_facts"]}
+        except Exception as exc:
+            count = 0
+            errors.append(_safe_item_error("references", type(exc).__name__))
+            payload["references"] = {"status": "failed", "reason": type(exc).__name__}
+        reference_stage = dict(name="references", unit="stage", requested=1, completed=1,
+                               success=int(bool(count)), skipped=0, failed=int(not count), rows=count)
+        progress(1, 1, "标的池与估值已更新" if count else "标的池更新失败，保留上次版本")
 
     payload["days_updated"] = updated_days
     payload["elapsed_sec"] = round(time.time() - started_clock, 1)
@@ -552,6 +578,8 @@ def _daily_update(
         "failed": 1 if amv_failed else 0,
         "rows": 0,
     }
+    if reference_stage is not None:
+        stages.append(reference_stage)
     stages.append(amv_stage)
     return MaintenanceOutcome(
         counts=counts,
@@ -562,7 +590,8 @@ def _daily_update(
         outputs=(
             ["last_update.json", "series/amv/amv_partial.npy", "series/amv/calendar.json"]
             if last_update_written else []
-        ) + b1_outputs,
+        ) + b1_outputs + (["universe/stock_basic.parquet", "universe/namechange.parquet",
+                            "universe/pit/catalog.json"] if reference_stage and reference_stage["success"] else []),
         legacy_payload=payload,
     )
 

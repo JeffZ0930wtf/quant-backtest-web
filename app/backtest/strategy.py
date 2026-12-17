@@ -39,6 +39,9 @@ class DecisionStrategy:
     def on_start(self, ctx: Any) -> None:
         pass
 
+    def on_universe_changed(self, ctx: StrategyContext, change: Any) -> None:
+        """Before the opening match. The strategy chooses whether to react."""
+
     def on_open(self, ctx: StrategyContext) -> None:
         pass
 

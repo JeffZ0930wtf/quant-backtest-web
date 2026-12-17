@@ -221,10 +221,19 @@ class SourceReleaseTests(unittest.TestCase):
             self.assertEqual(path.read_bytes(), data)
             self.assert_mode(path, mode)
 
+    def test_new_component_paths_are_not_tied_to_specific_file_names(self) -> None:
+        for name in ("strategies/blocks/market.py", "strategies/blocks/market/another_model.py",
+                     "strategies/blocks/portfolio/entry/custom.py", "strategies/blocks/selection/__init__.py"):
+            with self.subTest(path=name):
+                self.assertEqual(source_release._validate_manifest_path(name), name)
+
     def test_unknown_nested_and_qbw_strategy_paths_are_rejected(self) -> None:
         for name in (
             "strategies/user-created.py",
             "strategies/nested/custom.py",
+            "strategies/blocks/selection/user.json",
+            "strategies/blocks/.hidden/secret.py",
+            "strategies/blocks/portfolio/test.py.bak",
             "strategies/.qbw/snapshots/user-rule.json",
         ):
             with self.subTest(path=name):

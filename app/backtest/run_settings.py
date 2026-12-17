@@ -129,7 +129,7 @@ def prepare_run_settings(payload: Mapping[str, Any], settings: Settings) -> Reso
     """Resolve source, effective params, scope and execution policy in one place."""
     body = _unified_request(payload)
     if body.strategy.source is not None:
-        source = body.strategy.source
+        source = loader.freeze_source(body.strategy.source)
         validation = loader.validate_source(source)
         key = validation["key"]
         requested_name = body.strategy.name
@@ -141,7 +141,7 @@ def prepare_run_settings(payload: Mapping[str, Any], settings: Settings) -> Reso
         if not body.strategy.name:
             raise ValueError("strategy.name or strategy.source is required")
         key = loader.canonical_key(body.strategy.name)
-        source = loader.read_source(key)
+        source = loader.freeze_source(loader.read_source(key))
         validation = loader.validate_source(source, key=key)
 
     source_hash = hashlib.sha256(source.encode("utf-8")).hexdigest()
@@ -158,6 +158,14 @@ def prepare_run_settings(payload: Mapping[str, Any], settings: Settings) -> Reso
     requirements = strategy.requirements()
     if not isinstance(requirements, DataRequirements):
         raise TypeError("DecisionStrategy.requirements() must return DataRequirements")
+
+    if requirements.pools or requirements.valuation_indices:
+        from app.universe.catalog import describe
+
+        data_dir = Path(settings.paths.data_dir)
+        if not data_dir.is_absolute():
+            data_dir = Path(settings.project_root) / data_dir
+        notices.extend(describe(data_dir, requirements, body.end_date))
 
     policy = body.execution_policy
     if policy is None:

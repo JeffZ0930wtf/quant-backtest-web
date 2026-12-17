@@ -125,7 +125,7 @@ class PitUniverse:
             if not code:
                 continue
             start = _single_date(getattr(row, "start_date", None))
-            end = _single_date(getattr(row, "end_date", None))
+            end = _single_date(getattr(row, "end_date", None)) or 99991231
             ranges.setdefault(code, []).append((start, end))
         return ranges
 

@@ -17,6 +17,7 @@ from app.strategy_runtime.loader import (
     StrategyRetiredError,
     StrategySourceError,
     canonical_key,
+    freeze_source,
     load_source,
     read_source,
     validate_source,
@@ -151,6 +152,12 @@ class ReplayService:
             },
             "drift": inspection["drift"],
         }
+        identities = snapshot["inputs"].get("identities", [])
+        versions = {item["asset"]: item["sha256"] for item in identities
+                    if isinstance(item, dict) and item.get("kind") in {"valuation", "members", "sw", "tracking", "all"}
+                    and str(item.get("asset", "")).startswith(item["kind"] + ":")}
+        if versions:
+            lineage["reference_versions"] = versions
         return RunCommand(
             entry="unified",
             payload=payload,
@@ -339,6 +346,7 @@ class ReplayService:
         if not isinstance(params, dict):
             return None
         try:
+            source = freeze_source(source)
             validation = validate_source(source, key=key)
         except StrategySourceError as exc:
             error_text = str(exc)

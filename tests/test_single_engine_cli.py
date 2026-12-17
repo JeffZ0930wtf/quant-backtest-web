@@ -52,6 +52,7 @@ def test_strategy_cli_active_source_runs_once_in_shared_engine_and_persists(
         engine_calls.append((strategy, data, scope, options))
         return _Result(strategy.key)
 
+    monkeypatch.setattr(adapters, "needs_worker", lambda requirements: False)  # observe in-process calls
     monkeypatch.setattr(adapters, "prepare_engine_data", prepare)
     monkeypatch.setattr(BacktestEngine, "run", run)
 
@@ -108,6 +109,7 @@ def test_legacy_strategy_http_alias_for_active_source_uses_one_engine_call(
         engine_calls.append((strategy, data, scope, options))
         return _Result(strategy.key)
 
+    monkeypatch.setattr(adapters, "needs_worker", lambda requirements: False)  # observe in-process calls
     monkeypatch.setattr(adapters, "prepare_engine_data", prepare)
     monkeypatch.setattr(BacktestEngine, "run", run)
     with TestClient(create_app(settings)) as client:

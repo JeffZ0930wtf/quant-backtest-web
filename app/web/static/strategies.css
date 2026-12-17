@@ -84,6 +84,24 @@
   cursor: pointer;
   user-select: none;
 }
+#bt-params .stage-num {
+  color: var(--accent-strong);
+  font: 600 12px var(--mono);
+  letter-spacing: 0.04em;
+}
+#bt-params .param-count { margin-left: auto; }
+#bt-params .param-group > summary::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border: solid var(--muted);
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(-45deg);
+}
+#bt-params .param-group[open] > summary::after { transform: rotate(45deg); }
+#bt-params [data-field="direction_schedule"], #bt-params [data-field="sleeves"] { grid-column: 1 / -1; }
+#bt-params .param-field { align-content: start; }
+#bt-params .param-description { font-size: 11px; overflow-wrap: anywhere; }
 #bt-params .param-group > summary span { color: var(--faint); font-size: 10px; font-weight: 400; }
 .param-group-grid {
   display: grid;

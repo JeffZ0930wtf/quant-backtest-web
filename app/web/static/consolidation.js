@@ -490,8 +490,9 @@
     const lib = window.LightweightCharts;
     if (!lib?.createChart) { host.textContent = "曲线组件不可用，仍可查看指标和配置。"; return; }
     const chart = lib.createChart(host, {
-      autoSize: true, layout: { background: { color: "#0d141d" }, textColor: "#9baabd" },
-      grid: { vertLines: { color: "#182332" }, horzLines: { color: "#182332" } },
+      autoSize: true,
+      ...state.callbacks.chartPalette?.(),
+      layout: { ...state.callbacks.chartPalette?.().layout, background: { color: "transparent" } },
     });
     const legend = [];
     for (const [index, run] of runs.entries()) {
@@ -805,6 +806,7 @@
   }
 
   window.QBWConsolidation = {
+    themeChanged: () => state.compareChart?.applyOptions(state.callbacks.chartPalette()),
     mount,
     routeChanged,
     historyChanged,

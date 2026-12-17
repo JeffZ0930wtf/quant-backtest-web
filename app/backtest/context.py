@@ -9,7 +9,8 @@ from typing import Any
 import pandas as pd
 
 from app.backtest.account import PositionView
-from app.backtest.data import EventTime
+from app.backtest.data import EventTime, normalize_daily_date
+from app.universe.timeline import PoolChange, Valuation
 from app.backtest.orders import ExecutionTiming, FillView, OrderView, TimeInForce
 
 
@@ -24,6 +25,23 @@ class StrategyContext:
         normalized_phase = phase if phase in {"start", "open", "intrabar", "close", "finish"} else "open"
         self.event_time = event_time or EventTime(trade_date, normalized_phase, 0)
         self.params = dict(engine.strategy.params)
+
+    def _reference_day(self, as_of):
+        day = self.trade_date if as_of is None else normalize_daily_date(as_of)
+        if day > self.trade_date:
+            raise ValueError("不能读取未来标的池或估值")
+        return day
+
+    def universe(self, name: str, as_of: str | None = None) -> frozenset[str]:
+        """Snapshot at the selected simulation session, frozen between refreshes."""
+        return self.__engine.universes.members(name, self._reference_day(as_of))
+
+    def universe_change(self, name: str) -> PoolChange | None:
+        self.universe(name)
+        return self.__engine.universes.changes.get(name)
+
+    def valuation(self, code: str, as_of: str | None = None) -> Valuation | None:
+        return self.__engine.data.references.valuation(code, self._reference_day(as_of))
 
     def history(self, asset: Any, bars: int | None = None, *, after: str | None = None) -> pd.DataFrame:
         return self.__engine._context_history(asset, self.as_of, bars, after=after)

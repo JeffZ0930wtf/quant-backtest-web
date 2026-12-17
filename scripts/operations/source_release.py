@@ -115,6 +115,11 @@ def _validate_manifest_path(raw_path: Any) -> str:
     if (
         folded[0] in {"db", "data", "results", "logs", "strategies", "cache"}
         and raw_path not in _CONTROLLED_STRATEGY_PATHS
+        and not (
+            parts[:2] == ("strategies", "blocks") and len(parts) >= 3
+            and raw_path.endswith(".py") and parts[-1][:-3].isidentifier()
+            and all(part.isidentifier() for part in parts[2:-1])
+        )
     ):
         raise ReleaseError("protected path refused")
     if folded[0] == "config" and not _is_template_path(parts):

@@ -2,6 +2,12 @@
 策略决策源码骨架（待填写；本文件由模板 API 临时生成，不会自动加入活动策略目录）。
 
 当前骨架默认不选股、不定义入场或退出条件，只声明 main 分账，也不会生成订单。
+按市场择时、标的池、标的筛选、持仓管理组织决策。空名单不会自动卖出。
+选中只是候选。独立编写买入、继续持有和卖出条件，在 manage_positions 中明确冲突处理。
+组件放在 strategies/blocks/ 的 market、universe、selection 或 portfolio 子目录。
+在文件顶部明确导入实际用到的组件，例如 from strategies.blocks.market.amv import MarketTiming。
+可用 strategies.blocks._settings.compose 汇总各阶段参数，主文件负责调用次序和冲突处理。
+在 __init__ 中创建有状态的组件，每次回测独立维护观察和持仓状态。
 请按实际策略填写以下内容：
 
 1. 策略思路、适用范围与所需数据：说明资产范围、指标、特征和预热长度。
@@ -35,7 +41,7 @@
 策略只负责决策与组合结构。费用、结算、整手和行情处理由引擎环境统一设置。
 """
 
-from app.backtest.data import BarRequest, DataRequirements, FeatureRequest, FinancialRequest
+from app.backtest.data import BarRequest, DataRequirements, FeatureRequest, FinancialRequest, PoolRequest
 from app.backtest.orders import BookSpec, FillView, OrderView
 from app.backtest.strategy import DecisionStrategy
 
@@ -55,6 +61,8 @@ class NewDecisionStrategy(DecisionStrategy):
         # 示例（按需启用，财报需先提供带披露时点及修订版本的数据）：
         # return DataRequirements(
         #     universe="all_a", bars=BarRequest(("close", "volume"), lookback=60),
+        #     pools=(PoolRequest("focus", "members:000300.SH & sw:801080.SI", "weekly"),),
+        #     valuation_indices=("000300.SH",),
         #     datasets=(
         #         FeatureRequest("daily_basic", ("pe_ttm", "pb"), lookback=1),
         #         FinancialRequest(("roe", "revenue"), periods=12),
@@ -62,7 +70,21 @@ class NewDecisionStrategy(DecisionStrategy):
         # )
         return DataRequirements()
 
-    def select_candidates(self, ctx):
+    def market_timing(self, ctx):
+        # 1. 可用 ctx.valuation("000300.SH") 的 pe、pe_ttm、pb 或按披露时点可见的财报。
+        # 声明数据后再读取，明确缺失值处理。关闸后已有持仓仍要管理。
+        return True
+
+    def on_universe_changed(self, ctx, change):
+        # 开盘撮合前通知 change.added 和 change.removed，由策略自行选择是否撤单、退出。
+        pass
+
+    def direction(self, ctx, market):
+        # 2. 声明标的池后可返回 ctx.universe("focus")。None 表示不额外限制。
+        return None
+
+    def select_candidates(self, ctx, direction=None):
+        # 3. 对指定范围筛选、排序，返回当日候选。
         # 在策略决定选股时调用。以下示例需声明上面的数据。
         # values = ctx.cross_section("daily_basic")
         # reports = ctx.feature_history("financials", "stock:600000.SH")
@@ -74,10 +96,36 @@ class NewDecisionStrategy(DecisionStrategy):
         pass
 
     def on_close(self, ctx):
-        # 只有在此处明确提交，才会产生订单；示例默认保持注释状态：
-        # ctx.buy("stock:600000.SH", quantity=100, timing="next_open", tif="DAY")
-        # ctx.sell("stock:600000.SH", fraction=1.0, timing="same_close", tif="GTC")
-        pass
+        market = self.market_timing(ctx)
+        scope = self.direction(ctx, market)
+        candidates = self.select_candidates(ctx, scope) if market else []
+        self.manage_positions(ctx, market, candidates)
+
+    def allow_entry(self, ctx, asset, market):
+        # 独立判断买点，默认不开仓。
+        return False
+
+    def allow_hold(self, ctx, position):
+        # 独立判断是否继续持有，例如到期后要求盈利达到阈值。
+        return True
+
+    def exit_reason(self, ctx, position, market):
+        # 独立判断卖点，返回原因或 None。
+        return None
+
+    def manage_positions(self, ctx, market, candidates):
+        # 4. 示例用资产代码作为候选。这里由本策略决定退出优先、是否补仓和仓位分配。
+        held = set()
+        for position in ctx.positions("main"):
+            held.add(position.asset)
+            reason = self.exit_reason(ctx, position, market)
+            if reason or not self.allow_hold(ctx, position):
+                # ctx.sell(position.asset, reason=reason or "hold_end", timing="same_close", tif="GTC")
+                pass
+        for asset in candidates or ():
+            if asset not in held and self.allow_entry(ctx, asset, market):
+                # ctx.buy(asset, quantity=100, timing="next_open", tif="DAY")
+                pass
 
     def on_order(self, ctx, order: OrderView):
         # 处理等待、拒单、部分成交、过期和撤单反馈。

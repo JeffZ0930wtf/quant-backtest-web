@@ -54,7 +54,7 @@ def _warehouse_bars(context: ProviderContext) -> ProviderResult:
             for asset in _warehouse_assets(req, context.scope, directory)
         }
         source = WarehouseBars(files, context.scope, req.bars)
-        calendars = source.calendars(_report_progress)
+        calendars = source.calendars(_report_progress, directory=directory)
         return ProviderResult(
             value=calendars, bar_source=source, provider_id="qbw.local.warehouse.bars", provider_version="2",
             input_identities=tuple(f.identity(k, "daily") for k, f in files.items()),

@@ -109,7 +109,7 @@
 .developer-details {
   border: 1px solid var(--line-soft);
   border-radius: 9px;
-  background: rgba(13, 20, 29, 0.68);
+  background: rgba(var(--paper, 13, 20, 29), 0.68);
 }
 
 .screen-advanced > summary,

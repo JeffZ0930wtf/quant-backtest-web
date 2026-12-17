@@ -23,7 +23,8 @@ def test_app_serves_six_workspaces_and_current_static_build() -> None:
     assert response.status_code == 200
     assert 'lang="zh-CN"' in html
     build = html.split('name="qbw-build" content="', 1)[1].split('"', 1)[0]
-    assert build == "20261214u"
+    assert build == "20261216b"
+    assert 'id="theme-toggle"' in html
     for asset in ("styles.css", "backtest.css", "experiments.css", "strategies.css", "workspaces.css", "consolidation.js", "app.js"):
         assert f"/static/{asset}?v={build}" in html
         assert client.get(f"/static/{asset}").status_code == 200

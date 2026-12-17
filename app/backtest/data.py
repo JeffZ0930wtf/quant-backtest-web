@@ -11,6 +11,8 @@ from typing import Any, Iterator, Protocol
 
 import pandas as pd
 
+from app.universe.timeline import PoolRequest, ReferenceData
+
 
 _EVENT_PHASES = {"start", "open", "intrabar", "close", "finish"}
 
@@ -161,8 +163,13 @@ class DataRequirements:
     selection: str | None = None
     bars: BarRequest | None = None
     datasets: tuple[FeatureRequest | FinancialRequest, ...] = ()
+    pools: tuple[PoolRequest, ...] = ()
+    valuation_indices: tuple[str, ...] = ()
+    reference_versions: tuple[tuple[str, str], ...] = ()
 
     def __post_init__(self) -> None:
+        if len({p.name for p in self.pools}) != len(self.pools):
+            raise ValueError("标的池名称必须唯一")
         names = [*self.features, *(request.name for request in self.datasets)]
         if len(names) != len(set(names)) or any(not name for name in names):
             raise ValueError("feature and dataset names must be nonempty and unique")
@@ -192,7 +199,8 @@ class EngineData:
     screener: Any | None = None
     bar_source: BarSource | None = None
     datasets: dict[str, Dataset] = field(default_factory=dict)
+    references: ReferenceData = field(default_factory=ReferenceData)
 
 
-__all__ = ["BarRequest", "FeatureRequest", "FinancialRequest", "DataRequirements", "EngineData",
+__all__ = ["PoolRequest", "BarRequest", "FeatureRequest", "FinancialRequest", "DataRequirements", "EngineData",
            "EventTime", "normalize_daily_date"]

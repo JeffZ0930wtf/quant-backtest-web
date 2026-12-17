@@ -49,6 +49,7 @@ def test_http_compare_uses_current_fee_policy_and_real_nested_price_source(
             },
         )
 
+    monkeypatch.setattr(adapters, "needs_worker", lambda requirements: False)  # observe in-process calls
     monkeypatch.setattr(adapters, "prepare_engine_data", prepare)
     monkeypatch.setattr(
         BacktestEngine,

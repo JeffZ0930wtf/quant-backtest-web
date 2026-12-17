@@ -11,7 +11,7 @@ from bisect import bisect_left, bisect_right
 import json
 from contextlib import contextmanager
 from contextvars import ContextVar
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import Any, Callable, Iterator, Mapping
 
@@ -20,6 +20,8 @@ import numpy as np
 import pandas as pd
 
 from app.backtest.data import DataRequirements, EngineData, normalize_daily_date
+from app.universe.catalog import prepare_references
+from app.universe.timeline import ReferenceData
 from app.core.paths import amv_reference_data_dir, amv_series_dir
 from app.data.storage.duckdb_market_data import DuckDBMarketData
 from app.data.storage.parquet_store import MarketDataStore
@@ -76,6 +78,19 @@ def prepare_engine_data(
     excluded_assets: list[dict[str, str]] = []
     provider_runs: list[dict[str, Any]] = []
     _report_progress("初始化回测输入", progress)
+    references = ReferenceData()
+    pricing = requirements
+    if requirements.pools or requirements.valuation_indices:
+        _report_progress("读取历史标的池与估值", progress)
+        references = prepare_references(_resolve_data_dir(settings), requirements, identities)
+        if requirements.assets and references.listed_from and scope.end_date:
+            unborn = {key for key in requirements.assets if references.listed_from.get(key, "") > scope.end_date}
+            if unborn:
+                assets = tuple(k for k in requirements.assets if k not in unborn)
+                if not assets:
+                    raise ValueError("回测结束日前所选标的均未上市，请调整日期或权重")
+                pricing = replace(requirements, assets=assets)
+                excluded_assets.extend({"asset": k, "reason": "not_yet_listed"} for k in sorted(unborn))
     needs_warehouse_connection = (
         requirements.price_source == "warehouse" or "daily_basic" in requirements.features
     )
@@ -85,7 +100,7 @@ def prepare_engine_data(
             active_registry,
             "bars",
             requirements.price_source,
-            requirements,
+            pricing,
             scope,
             settings,
             bars={},
@@ -98,7 +113,7 @@ def prepare_engine_data(
         )
         bars, scope_excluded = _prepare_provider_bars(
             bars_result.value,
-            requirements,
+            pricing,
             scope,
             already_prepared=bars_result.normalized_bars,
             progress=progress,
@@ -181,6 +196,7 @@ def prepare_engine_data(
             )
 
         prepared = EngineData(
+            references=references,
             bars=bars,
             series=series,
             features=features,
@@ -621,12 +637,17 @@ def _prepare_series(
     return {"amv": values_series}
 
 
+def _with_volume_column(frame: pd.DataFrame) -> pd.DataFrame:
+    """Use the canonical field when both aliases are present. Never copy price buffers here."""
+    if "volume" not in frame and "vol" in frame:
+        return frame.rename(columns={"vol": "volume"}, copy=False)
+    return frame
+
+
 def _normalize_bars(source: pd.DataFrame, asset: str, *, date_column: str = "trade_date") -> pd.DataFrame:
     if source.empty:
         return pd.DataFrame(columns=[*_REQUIRED_BAR_COLUMNS, *_OPTIONAL_BAR_COLUMNS])
-    frame = source.copy()
-    if "volume" not in frame.columns and "vol" in frame.columns:
-        frame = frame.rename(columns={"vol": "volume"})
+    frame = _with_volume_column(source).copy()
     if date_column not in frame.columns:
         if "trade_date" in frame.columns:
             date_column = "trade_date"

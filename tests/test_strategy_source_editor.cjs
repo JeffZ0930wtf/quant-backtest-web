@@ -356,6 +356,7 @@ async function main() {
   context.applyUniverseMode = evaluate("applyUniverseMode", context);
   context.goToStrategyBacktest = evaluate("goToStrategyBacktest", context);
   context.syncStrategyActions = () => {};
+  context.syncStageControls = evaluate("syncStageControls", context);
   context.renderStrategyParams = evaluate("renderStrategyParams", context);
   context.bindBacktest = evaluate("bindBacktest", context);
   assert.deepEqual(Array.from(context.parseUniverse("")), [],

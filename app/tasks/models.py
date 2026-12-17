@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import json
 import re
+from functools import lru_cache
+from math import isfinite
 from copy import deepcopy
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
@@ -77,7 +79,8 @@ def validate_kind(kind: Any) -> str:
     return kind
 
 
-def _key_is_sensitive(key: str) -> bool:
+@lru_cache(maxsize=512)
+def is_sensitive_key(key: str) -> bool:
     normalized = re.sub(r"[^a-z0-9]", "", key.casefold())
     if any(part in normalized for part in _SENSITIVE_KEY_PARTS):
         return True
@@ -92,12 +95,16 @@ def _validate_public_value(value: Any, *, label: str, depth: int = 0) -> Any:
         for key, item in value.items():
             if not isinstance(key, str):
                 raise TaskValidationError(f"{label} keys must be strings")
-            if _key_is_sensitive(key):
+            if is_sensitive_key(key):
                 raise TaskValidationError(f"{label} contains a sensitive field")
             clean[key] = _validate_public_value(item, label=label, depth=depth + 1)
         return clean
     if isinstance(value, list):
         return [_validate_public_value(item, label=label, depth=depth + 1) for item in value]
+    return validate_public_scalar(value, label=label)
+
+
+def validate_public_scalar(value: Any, *, label: str) -> Any:
     if isinstance(value, str):
         if (
             _URL_AUTHORITY_CREDENTIALS.search(value)
@@ -107,7 +114,7 @@ def _validate_public_value(value: Any, *, label: str, depth: int = 0) -> Any:
         ):
             raise TaskValidationError(f"{label} contains credential-like text")
         return value
-    if value is None or type(value) in {bool, int, float}:
+    if value is None or type(value) in {bool, int} or (type(value) is float and isfinite(value)):
         return value
     raise TaskValidationError(f"{label} must contain only JSON-compatible values")
 

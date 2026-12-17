@@ -14,6 +14,8 @@ from types import ModuleType
 from typing import Any, Mapping
 
 from app.backtest.strategy import DecisionStrategy
+from app.strategy_runtime.authoring import ReviewRequest, SourceDraft
+from app.strategy_runtime.block_sources import bundle_source, list_blocks
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -95,9 +97,59 @@ def read_source(
         raise StrategyNotFoundError(f"Strategy source not found: {key}") from exc
 
 
-def _source_module(source: str, *, key: str, filename: str) -> ModuleType:
+def available_blocks() -> list[str]:
+    return list_blocks(PROJECT_ROOT / "strategies" / "blocks")
+
+
+def prepare_review(
+    strategy: SourceDraft, *, parameters: Mapping[str, object] | None = None,
+    execution_assumptions: Mapping[str, object] | None = None,
+) -> ReviewRequest:
+    """Collect source text only. Never import, execute, transmit, or save a draft here."""
+    if strategy.kind != "strategy":
+        raise StrategySourceError("Review requires an assembled strategy")
+    originals = {}
+    _bundle(strategy.source, originals=originals)
+    return ReviewRequest(
+        strategy=strategy,
+        components=tuple(SourceDraft("block", name, code) for name, code in originals.items()),
+        parameters=dict(parameters or {}),
+        execution_assumptions=dict(execution_assumptions or {}),
+    )
+
+
+def freeze_source(source: str) -> str:
+    """Freeze transitive component sources while preserving editable strategy files."""
+    return _bundle(source)
+
+
+def _bundle(source: str, *, originals: dict[str, str] | None = None) -> str:
+    try:
+        return bundle_source(source, PROJECT_ROOT / "strategies" / "blocks", originals=originals)
+    except (OSError, SyntaxError, ValueError) as exc:
+        raise StrategySourceError(str(exc)) from exc
+
+
+def frozen_blocks(sources: dict[str, str]) -> dict[str, ModuleType]:
+    loaded = {}
+    for name, code in sources.items():
+        loaded[name] = _source_module(code, key=f"block_{name}", filename=f"<block:{name}>", blocks=loaded)
+    return loaded
+
+
+def frozen_exports(name: str, code: str, exports: list[str]) -> tuple[Any, ...]:
+    # Existing run snapshots from the first four-file layout call this function directly.
+    module = _source_module(code, key=f"block_{name}", filename=f"<block:{name}>")
+    return tuple(getattr(module, member) for member in exports)
+
+
+def _source_module(
+    source: str, *, key: str, filename: str, blocks: dict[str, ModuleType] | None = None,
+) -> ModuleType:
     if not isinstance(source, str) or not source.strip():
         raise StrategySourceError("Strategy source is empty")
+    if blocks is None:
+        source = freeze_source(source)
     if len(source.encode("utf-8")) > 1_000_000:
         raise StrategySourceError("Strategy source is too large")
     try:
@@ -122,6 +174,8 @@ def _source_module(source: str, *, key: str, filename: str) -> ModuleType:
     module = ModuleType(module_name)
     module.__file__ = filename
     module.__package__ = ""
+    if blocks is not None:
+        module.__dict__["_qbw_blocks"] = blocks
     sys.modules[module_name] = module
     try:
         exec(code, module.__dict__)
@@ -449,7 +503,7 @@ def source_info(key: str, *, directory: str | os.PathLike[str] | None = None) ->
         "editable": True,
         "source_path": path.relative_to(display_root).as_posix(),
         "source_bytes": len(source.encode("utf-8")),
-        "source_hash": hashlib.sha256(source.encode("utf-8")).hexdigest(),
+        "source_hash": hashlib.sha256(freeze_source(source).encode("utf-8")).hexdigest(),
     }
 
 

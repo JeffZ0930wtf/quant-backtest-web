@@ -10,10 +10,12 @@ from typing import Any, Callable, Mapping
 
 import pandas as pd
 
+from app.universe.timeline import UniverseClock
 from app.backtest.account import Account
 from app.backtest.context import StrategyContext
 from app.backtest.costs import TradeCost
 from app.backtest.data import DataRequirements, EngineData, EventTime, normalize_daily_date
+from app.backtest.memory import price_cache_budget
 from app.backtest.metrics import MetricsInput, compute_metrics
 from app.backtest.execution_model import AccountView, DailyOhlcExactModel, ExecutionProposal, MarketView
 from app.backtest.orders import ExecutionPolicy, ExecutionTiming, FillView, Order, OrderView, TimeInForce, serialize_execution_policy
@@ -31,6 +33,11 @@ class _Frame:
     source: pd.DataFrame
     columns: tuple[str, ...]
     row_cache: dict[str, dict[str, Any]] = field(default_factory=dict)
+
+    def window(self, start: int, end: int, fields: tuple[str, ...]) -> pd.DataFrame:
+        """Only copy the declared columns and visible rows. Preserve nullable dtypes."""
+        data = {name: self.source[name].array[start:end] for name in ("trade_date", *fields)}
+        return pd.DataFrame(data, copy=True)
 
     def row(self, date: str) -> dict[str, Any] | None:
         cached = self.row_cache.get(date)
@@ -212,6 +219,7 @@ class BacktestEngine:
     ) -> None:
         self.strategy = strategy
         self.data = data
+        self.universes = UniverseClock(data.references)
         self.scope = scope
         self.requirements = requirements
         self.initial_cash = initial_cash
@@ -267,6 +275,10 @@ class BacktestEngine:
         first_execution_date = scope_dates[0]
         self.frames: dict[str, _Frame] = {}
         self._price_cache: OrderedDict[str, _Frame] = OrderedDict()
+        self._price_sizes: dict[str, int] = {}
+        self._price_bytes = 0
+        self.price_budget = price_cache_budget() if data.bar_source is not None else 0
+        self.price_loads = 0
         for index, (key, frame) in enumerate(prepared_frames.items(), start=1):
             self.frames[key] = _trim_warmup(frame, first_execution_date, requirements.bar_warmup)
             if progress is not None:
@@ -369,6 +381,12 @@ class BacktestEngine:
             self._phase = "open"
             self._begin_market_session(trade_date)
             previous = self._session_previous_date
+            if self.data.references.pools:
+                for change in self.universes.advance(trade_date):
+                    self._run_decision_callback(
+                        self.strategy.on_universe_changed,
+                        self._new_context(trade_date, previous, "open"), change,
+                    )
             self._drain_phase("open")
             self._run_decision_callback(
                 self.strategy.on_open,
@@ -1191,14 +1209,20 @@ class BacktestEngine:
         source = self.data.bar_source
         if source is None:
             return
-        missing = [key for key in keys if key not in self._price_cache]
+        missing = [key for key in dict.fromkeys(keys) if key not in self._price_cache]
         for key, source_frame in source.load(missing):
             dates = self.frames[key].dates
             if tuple(source_frame["trade_date"]) != dates:
                 raise ValueError(f"price calendar changed for {key}")
             self._price_cache[key] = _Frame(dates, source_frame, tuple(source_frame.columns))
-            if len(self._price_cache) > 256:
+            self.price_loads += 1
+            # Include the date strings, potential close index and per-frame overhead.
+            size = int(source_frame.memory_usage(index=True).sum()) + len(dates) * 112 + 8192
+            self._price_sizes[key] = size
+            self._price_bytes += size
+            while self._price_bytes > self.price_budget and len(self._price_cache) > 1:
                 evicted, _ = self._price_cache.popitem(last=False)
+                self._price_bytes -= self._price_sizes.pop(evicted)
                 self._close_indexes.pop(evicted, None)
 
     def _price_frame(self, key: str) -> _Frame | None:
@@ -1245,7 +1269,7 @@ class BacktestEngine:
             count = max(0, int(bars))
             start = max(start, end - count) if count else end
         if request:
-            return frame.source.iloc[start:end].loc[:, ["trade_date", *request.fields]].reset_index(drop=True).copy()
+            return frame.window(start, end, request.fields)
         records = frame.source.iloc[start:end].to_dict(orient="records")
         return pd.DataFrame(records, columns=frame.columns)
 

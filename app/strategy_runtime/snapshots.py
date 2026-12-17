@@ -88,7 +88,11 @@ def create_run_snapshot(
 
     public_requirements = _public_copy(requirements)
     public_provenance = _public_copy(data_provenance)
-    public_input_identities = _public_copy(input_identities or {})
+    # Providers often supply the exact same collection in both fields. Redact once.
+    if input_identities and data_provenance.get("input_identities") is input_identities:
+        public_input_identities = public_provenance["input_identities"]
+    else:
+        public_input_identities = _public_copy(input_identities or {})
     public_helper_identities = _public_copy(helper_identities or {})
     public_policy = _public_copy(policy)
     public_params = _public_copy(params)

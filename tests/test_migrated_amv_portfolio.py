@@ -215,6 +215,55 @@ def test_zero_weight_support_preserves_invalid_weight_rejection(sleeves) -> None
         _strategy_class()({"sleeves": sleeves})
 
 
+@pytest.mark.parametrize("rebalance", ["none", "daily"])
+@pytest.mark.parametrize(
+    "tail, expected",
+    [
+        pytest.param([108, 105, 106, 105], None, id="bounce-cancels-watch"),
+        pytest.param([108, 105, 105, 104], None, id="flat-cancels-watch"),
+        pytest.param([108, 105, 104.9], ("amv_stop", 2), id="another-decline"),
+        pytest.param([108, 105, 103], ("amv_two_day", 2), id="two-day-during-watch"),
+        pytest.param([108, 106.6, 104], ("amv_two_day", 2), id="two-day-on-shock"),
+        pytest.param([105, 99], ("amv_stop", 1), id="shock-below-ma"),
+    ],
+)
+def test_amv_shock_confirmation(rebalance, tail, expected) -> None:
+    strategy = _strategy_class()({"sleeves": "idx2000:1", "rebalance": rebalance})
+    amv = [100.0] * 9 + tail
+    dates = pd.bdate_range("2024-01-02", periods=len(amv)).strftime("%Y%m%d").tolist()
+    assets = _assets()[:1]
+    price = {field: [10.0] * len(amv) for field in ("open", "high", "low", "close")}
+    result = _run(strategy, assets, dates, _engine_data(assets, dates, {assets[0].key: price}, amv))
+
+    assert [t.trade_date for t in result.trades if t.side == "buy"] == [dates[9]]
+    sells = [(t.reason, t.trade_date) for t in result.trades if t.side == "sell"]
+    assert sells == ([] if expected is None else [(expected[0], dates[9 + expected[1]])])
+
+
+@pytest.mark.parametrize(
+    "params,close,reason",
+    [
+        ({}, 9.6, "peak_stop"),
+        ({"amv_stop_mode": "immediate"}, 10.0, "amv_stop"),
+        ({"ma_window": 20}, 10.0, "amv_stop"),
+    ],
+)
+def test_amv_shock_preserves_immediate_exits(params, close, reason) -> None:
+    strategy = _strategy_class()({"sleeves": "idx2000:1", **params})
+    amv = [100.0] * 9 + [108.0, 105.0]
+    dates = pd.bdate_range("2024-01-02", periods=len(amv)).strftime("%Y%m%d").tolist()
+    assets = _assets()[:1]
+    price = {field: [10.0] * 10 + [close] for field in ("open", "high", "low", "close")}
+    result = _run(strategy, assets, dates, _engine_data(assets, dates, {assets[0].key: price}, amv))
+
+    assert [(t.reason, t.trade_date) for t in result.trades if t.side == "sell"] == [(reason, dates[-1])]
+
+
+def test_amv_rejects_unknown_single_day_exit_mode() -> None:
+    with pytest.raises(ValueError, match="amv_stop_mode"):
+        _strategy_class()({"amv_stop_mode": "wait_forever"})
+
+
 def test_amv_two_day_exit_decides_and_fills_at_same_close_and_keeps_sleeve_books() -> None:
     strategy = _strategy_class()()
     assets = _assets()

@@ -886,21 +886,50 @@
     return `<div class="chart-empty">${escapeHtml(text)}</div>`;
   }
 
+  function chartPalette() {
+    const light = document.documentElement?.dataset?.theme === "light";
+    const grid = light ? "rgba(50,79,108,0.11)" : "rgba(148,163,184,0.06)";
+    return {
+      layout: {
+        textColor: light ? "#465f79" : "#8294ab",
+        panes: { separatorColor: light ? "#ccd9e7" : "#223041", separatorHoverColor: light ? "#91b7de" : "#456588" },
+      },
+      grid: { vertLines: { color: grid }, horzLines: { color: grid } },
+    };
+  }
+
+  function bindTheme() {
+    const button = $("theme-toggle");
+    if (!button) return;
+    function apply(light) {
+      document.documentElement.dataset.theme = light ? "light" : "dark";
+      const label = light ? "暗色" : "亮色";
+      $("theme-label").textContent = label;
+      button.title = "切换到" + label + "模式";
+      button.setAttribute("aria-label", button.title);
+      for (const chart of Object.values(state.charts)) chart?.applyOptions?.(chartPalette());
+      window.QBWConsolidation?.themeChanged?.();
+    }
+    apply(document.documentElement.dataset.theme === "light");
+    button.addEventListener("click", () => {
+      apply(document.documentElement.dataset.theme !== "light");
+      try { localStorage.setItem("qbw.theme", document.documentElement.dataset.theme); } catch {}
+    });
+  }
+
   function baseChartOptions(extra = {}) {
+    const palette = chartPalette();
     const localization = Object.assign({ locale: "zh-CN" }, extra.localization || {});
     const merged = Object.assign(
       {
         autoSize: true,
         layout: {
           background: { type: "solid", color: "transparent" },
-          textColor: "#8294ab",
+          ...palette.layout,
           fontFamily: '"Inter","Microsoft YaHei",system-ui,sans-serif',
           fontSize: 11,
         },
-        grid: {
-          vertLines: { color: "rgba(148,163,184,0.06)" },
-          horzLines: { color: "rgba(148,163,184,0.06)" },
-        },
+        grid: palette.grid,
         rightPriceScale: {
           borderColor: "rgba(148,163,184,0.16)",
           scaleMargins: { top: 0.12, bottom: 0.1 },
@@ -1544,7 +1573,7 @@
       // 切换量额等不同刻度宽度的副图时，维持用户缩放后的日期范围。
       timeScale: { ...defaults.timeScale, minBarSpacing: 0.04, lockVisibleTimeRangeOnResize: true },
       layout: { ...defaults.layout, panes: {
-        separatorColor: "#223041", separatorHoverColor: "#456588", enableResize: true,
+        ...defaults.layout.panes, enableResize: true,
       } },
     });
     if (!chart) return;
@@ -2377,13 +2406,7 @@
         catch (error) { const status = $("bt-engine-status"); if (status) status.textContent = `请检查执行设置：${errorDetail(error)}`; }
         updateBacktestEngineBrief();
       });
-      engineHost.addEventListener("change", (event) => {
-        updateBacktestFeeScheduleVisibility();
-        scheduleBacktestPreview();
-        try { saveBacktestEngineDraft(true, null, event.target); }
-        catch (error) { const status = $("bt-engine-status"); if (status) status.textContent = `请检查执行设置：${errorDetail(error)}`; }
-        updateBacktestEngineBrief();
-      });
+      engineHost.addEventListener("change", updateBacktestFeeScheduleVisibility);
       const addFeeRow = $("bt-fee-add-row");
       if (addFeeRow) addFeeRow.addEventListener("click", (event) => {
         addBacktestFeeScheduleRow();
@@ -2432,18 +2455,17 @@
     if (saveAs) saveAs.addEventListener("click", cloneStrategySource);
     const paramsHost = $("bt-params");
     if (paramsHost) {
-      paramsHost.addEventListener("input", () => {
+      const changed = (event) => {
+        // Replacing the controls may dispatch a final change for the previous strategy.
+        const owner = event.target.closest("[data-owner]")?.dataset.owner;
+        if (owner && owner !== currentStrategy()?.name) return;
+        syncStageControls(paramsHost, currentStrategy());
         applyUniverseMode();
         scheduleBacktestPreview();
         try { saveBacktestParamsDraft(); syncAdvancedParamsJson(); hideError("bt-error"); }
         catch (error) { showError("bt-error", error, "参数无效"); }
-      });
-      paramsHost.addEventListener("change", () => {
-        applyUniverseMode();
-        scheduleBacktestPreview();
-        try { saveBacktestParamsDraft(); syncAdvancedParamsJson(); hideError("bt-error"); }
-        catch (error) { showError("bt-error", error, "参数无效"); }
-      });
+      };
+      paramsHost.addEventListener("input", changed);
     }
     const assetInput = $("bt-asset");
     if (assetInput) {
@@ -2463,7 +2485,7 @@
       const input = $(id);
       if (!input) continue;
       input.addEventListener("input", scheduleBacktestPreview);
-      input.addEventListener("change", scheduleBacktestPreview);
+      // input 已覆盖文本和下拉框。失焦再监听 change 会在鼠标按下时禁用运行按钮。
     }
     $("history-body").addEventListener("click", (event) => {
       const annotation = event.target.closest("[data-history-star], [data-history-note]");
@@ -2839,6 +2861,20 @@
     if (cancel) cancel.addEventListener("click", () => dialog.close());
   }
 
+  function syncStageControls(host, strategy) {
+    const rules = strategy?.ui?.visible_when;
+    if (!rules || !host) return;
+    const values = new Map(Array.from(host.querySelectorAll("[data-param]"), node => [node.dataset.param, node.value]));
+    for (const field of host.querySelectorAll("[data-field]")) {
+      const rule = rules[field.dataset.field];
+      field.hidden = !!rule && !Object.entries(rule).every(([key, choices]) => choices.includes(values.get(key)));
+    }
+    for (const group of host.querySelectorAll(".param-group")) {
+      const count = group.querySelectorAll("[data-field]:not([hidden])").length;
+      group.querySelector(".param-count").textContent = count + " 项";
+    }
+  }
+
   function renderStrategyParams() {
     const host = $("bt-params");
     if (!host) return;
@@ -2852,13 +2888,23 @@
       return;
     }
     const groups = new Map();
-    for (const field of fields) {
+    const remaining = new Map(fields.map(field => [field.key, field]));
+    const stages = Array.isArray(strategy.ui?.stages) ? strategy.ui.stages : [];
+    for (const stage of stages) {
+      const ordered = [];
+      for (const key of stage.params) {
+        if (remaining.has(key)) ordered.push(remaining.get(key));
+        remaining.delete(key);
+      }
+      if (ordered.length) groups.set(stage.label, ordered);
+    }
+    for (const field of remaining.values()) {
       if (!groups.has(field.group)) groups.set(field.group, []);
       groups.get(field.group).push(field);
     }
-    host.innerHTML = Array.from(groups, ([group, groupFields]) => `
+    host.innerHTML = Array.from(groups, ([group, groupFields], idx) => `
       <details class="param-group" open>
-        <summary>${escapeHtml(group)} <span>${groupFields.length} 项</span></summary>
+        <summary>${stages.length ? `<b class="stage-num">${String(idx + 1).padStart(2, "0")}</b>` : ""}${escapeHtml(group)} <span class="param-count">${groupFields.length} 项</span></summary>
         <div class="param-group-grid">${groupFields.map((field) => {
           let control;
           if (field.paramType === "weights") {
@@ -2876,13 +2922,14 @@
             const max = field.max === null ? "" : ` max="${escapeHtml(field.max)}"`;
             control = `<span class="param-input-unit"><input data-param="${escapeHtml(field.key)}" data-param-type="${escapeHtml(field.paramType)}" data-param-scale="${field.scale}" type="${field.type}" step="${escapeHtml(field.step)}"${min}${max} value="${escapeHtml(String(field.value))}" spellcheck="false" autocomplete="off"${field.type === "number" ? ' inputmode="decimal"' : ""}>${field.unit ? `<em>${escapeHtml(field.unit)}</em>` : ""}</span>`;
           }
-          return `<label class="field param-field">
+          return `<label class="field param-field" data-owner="${escapeHtml(strategy.name)}" data-field="${escapeHtml(field.key)}">
             <span>${escapeHtml(field.label)}${field.showKey ? ` <span class="param-key">（${escapeHtml(field.key)}）</span>` : ""}</span>
             ${control}
             ${field.description ? `<small class="param-description">${escapeHtml(field.description)}</small>` : ""}
           </label>`;
         }).join("")}</div>
       </details>`).join("");
+    syncStageControls(host, strategy);
     applyUniverseMode();
   }
 
@@ -3011,6 +3058,7 @@
     if (host) {
       for (const [key, value] of Object.entries(params)) setStrategyParamControlValue(key, value, strategy);
     }
+    syncStageControls(host, strategy);
     const visible = new Set(Array.from(host ? host.querySelectorAll("input[data-param], select[data-param]") : []).map((control) => control.dataset.param));
     const remainder = Object.fromEntries(Object.entries(params).filter(([key]) => !visible.has(key)));
     if (input) input.value = JSON.stringify(remainder, null, 2);
@@ -3063,7 +3111,10 @@
           (weightValues[key] || (weightValues[key] = Object.create(null)))[control.dataset.weightKey] = amount;
           continue;
         }
-        if (!raw) continue;
+        if (!raw) {
+          if (meta.allow_empty) params[key] = "";
+          continue;
+        }
         const rawOriginal = strategy && strategy.params ? strategy.params[key] : undefined;
         const original = strategyParamDefaultValue(rawOriginal);
         if (meta.blank_value !== undefined && Number(raw) === Number(meta.blank_value)) continue;
@@ -3549,7 +3600,7 @@
       const status = $("bt-engine-status");
       if (status) {
         const notices = Array.isArray(prepared.notices) ? prepared.notices.map((notice) => notice && notice.message).filter(Boolean) : [];
-        status.textContent = notices.length ? notices.join("。") : state.backtestEngineNotice || "运行时将保存通用、策略和引擎设置。";
+        status.textContent = notices.length ? notices.join(" ") : state.backtestEngineNotice || "运行时将保存通用、策略和引擎设置。";
         status.title = prepared.strategy.source_hash ? `当前源码身份 ${prepared.strategy.source_hash}` : "";
       }
       const run = $("bt-run");
@@ -6768,7 +6819,7 @@
     });
   }
 
-  const BUILD = "20261214u";
+  const BUILD = "20261216b";
 
   function checkBuild() {
     const meta = document.querySelector('meta[name="qbw-build"]');
@@ -6780,6 +6831,7 @@
 
   async function init() {
     checkBuild();
+    bindTheme();
     bindGlobal();
     bindMarket();
     bindBacktest();
@@ -6803,6 +6855,7 @@
     try {
       window.QBWConsolidation?.mount?.({
         api,
+        chartPalette,
         selectedBacktests: () => Array.from(state.historySelection || []),
         strategyLabel,
         fmtAsset,

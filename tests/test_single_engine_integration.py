@@ -69,6 +69,7 @@ def test_selected_real_sources_reach_prepare_and_one_engine_run_then_persist(
     def forbidden_old_path(*_args, **_kwargs):
         raise AssertionError("retired strategy or portfolio execution path was called")
 
+    monkeypatch.setattr(adapters, "needs_worker", lambda requirements: False)  # observe in-process calls
     monkeypatch.setattr(adapters, "prepare_engine_data", prepare, raising=False)
     monkeypatch.setattr(BacktestEngine, "run", run)
     for name in ("run_strategy", "_execute", "UnifiedBacktest", "PortfolioBacktestEngine"):
@@ -143,6 +144,7 @@ def test_persist_false_runs_same_service_without_writing_history(
         calls.append(strategy.key)
         return _Result(strategy.key)
 
+    monkeypatch.setattr(adapters, "needs_worker", lambda requirements: False)  # observe in-process calls
     monkeypatch.setattr(BacktestEngine, "run", run)
 
     outcome = service.run(
@@ -179,6 +181,7 @@ def test_cli_strategy_run_uses_the_same_single_engine_service_once(tmp_path: Pat
     prepare_calls = []
     engine_calls = []
     monkeypatch.setattr(cli_module, "get_settings", lambda: settings)
+    monkeypatch.setattr(adapters, "needs_worker", lambda requirements: False)  # observe in-process calls
     monkeypatch.setattr(
         adapters,
         "prepare_engine_data",
@@ -578,7 +581,9 @@ def test_real_amv_root_source_prepares_inputs_and_runs_once_in_shared_engine(
     assert record.status is BacktestRunStatus.SUCCESS
     response_payload = {key: value for key, value in response.json().items() if key != "backtest_id"}
     assert record.result == response_payload
-    assert record.request_snapshot["strategy"]["source_hash"] == __import__("hashlib").sha256(source.encode()).hexdigest()
+    frozen = loader.freeze_source(source)
+    assert "class MarketTiming" in frozen and "from strategies.blocks." not in frozen
+    assert record.request_snapshot["strategy"]["source_hash"] == __import__("hashlib").sha256(frozen.encode()).hexdigest()
     assert "cost_bps" not in record.request_snapshot["strategy"]["params"]
     assert record.request_snapshot["policy"]["value"]["cost"]["commission_bps"] == 0.8
     assert record.request_snapshot["policy"]["value"]["cost"]["fixed_fee"] == 5
@@ -637,6 +642,7 @@ def test_http_b1_scope_expands_local_stocks_and_preserves_an_explicit_subset(
         engine_scopes.append((strategy, data, scope))
         return _Result(strategy.key)
 
+    monkeypatch.setattr(adapters, "needs_worker", lambda requirements: False)  # observe in-process calls
     monkeypatch.setattr(adapters, "prepare_engine_data", prepare)
     monkeypatch.setattr(BacktestEngine, "run", run)
     client = TestClient(create_app(settings))
@@ -913,6 +919,7 @@ def test_real_b1_root_source_runs_through_http_prepare_and_single_engine_with_lo
         engine_calls.append((strategy, data, scope))
         return actual_run(self, strategy, data, scope, **kwargs)
 
+    monkeypatch.setattr(adapters, "needs_worker", lambda requirements: False)  # observe in-process calls
     monkeypatch.setattr(adapters, "prepare_engine_data", observe_prepare)
     monkeypatch.setattr(BacktestEngine, "run", observe_run)
     codes = ["300394.SZ", "301280.SZ", "300354.SZ", "603967.SH", "002786.SZ", "300781.SZ"]
@@ -1295,6 +1302,7 @@ def test_saved_request_and_engine_result_share_the_schema_two_policy(
     policy = ExecutionPolicy(cost=DEFAULT_COST, settlement="T1", terminal="liquidate")
     serialized_policy = serialize_execution_policy(policy)
     observed: dict[str, object] = {}
+    monkeypatch.setattr(adapters, "needs_worker", lambda requirements: False)  # observe in-process calls
     monkeypatch.setattr(
         adapters,
         "prepare_engine_data",

@@ -735,7 +735,7 @@ async function testApplyingAdvancedJsonKeepsOrdinaryParams() {
     $: (id) => nodes.get(id) || null, GLOBAL_PARAM_KEYS: new Set(), scheduleBacktestPreview() {},
   };
   context.PARAM_LABELS = {};
-  for (const name of ["currentStrategy", "readJsonParams", "compatibleStrategyParams", "strategyParamDefaultValue", "strategyParamFields", "setStrategyParamControlValue", "collectParams", "saveBacktestParamsDraft", "applyBacktestJsonParams"])
+  for (const name of ["currentStrategy", "readJsonParams", "compatibleStrategyParams", "strategyParamDefaultValue", "strategyParamFields", "setStrategyParamControlValue", "collectParams", "saveBacktestParamsDraft", "syncStageControls", "applyBacktestJsonParams"])
     context[name] = evaluate(name, context);
   context.applyBacktestJsonParams();
   assert.equal(visible.value, "0.03", "applying JSON writes the value into the visible strategy control");
